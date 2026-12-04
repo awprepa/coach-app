@@ -353,11 +353,17 @@ export default function SeanceClient() {
     const doneBlocs = groups.filter(g => g.letter && (blocsTermines.has(g.letter) || blocsSkippes.has(g.letter))).length
     if (totalBlocs === 0 || doneBlocs < totalBlocs) return
     // Double verrou : ref (même montage) + localStorage (persiste même si la PWA est relancée)
+    marquerSeanceTerminee()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocsTermines, blocsSkippes, exercices])
+
+  // Marque l'événement « terminé » et prévient le coach (une seule fois par séance/semaine).
+  // Appelé automatiquement quand tous les blocs sont faits, ou par le bouton « Terminer la séance ».
+  async function marquerSeanceTerminee() {
     const storageKey = `fin_notif_${id}_${semaineActuelle}`
     if (finNotifSentRef.current || localStorage.getItem(storageKey)) return
     finNotifSentRef.current = true
     localStorage.setItem(storageKey, '1')
-    ;(async () => {
       try {
         const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1)
         const ydate = isoLocal(yesterday)
@@ -388,9 +394,23 @@ export default function SeanceClient() {
           })
         }
       } catch (e) { console.warn('[notif-seance] échec:', e) }
-    })()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocsTermines, blocsSkippes, exercices])
+  }
+
+  // Bouton de fin : enregistre ce qui a été saisi, marque la séance terminée, retour à l'accueil
+  const [finEnCours, setFinEnCours] = useState(false)
+  async function terminerSeance() {
+    if (finEnCours) return
+    setFinEnCours(true)
+    const enAttente = Object.keys(saveTimersRef.current)
+    enAttente.forEach(key => clearTimeout(saveTimersRef.current[key]))
+    saveTimersRef.current = {}
+    await Promise.all([
+      ...enAttente.map(key => saveSerieField(key.slice(0, key.lastIndexOf('-')), parseInt(key.slice(key.lastIndexOf('-') + 1)))),
+      commentaire.trim() ? saveCommentaire() : null,
+    ])
+    await marquerSeanceTerminee()
+    navigate('/client/accueil')
+  }
 
   async function fetchSeance() {
     // Si hors ligne → charger depuis IndexedDB
@@ -2495,6 +2515,15 @@ export default function SeanceClient() {
             </div>
           )}
         </div>
+
+        {/* Fin de séance */}
+        {!nonEffectuee && (
+          <button onClick={terminerSeance} disabled={finEnCours}
+            style={{ ...S.terminerBlocBtn, marginTop: '1.5rem', minHeight: 52, borderRadius: 12, fontSize: '0.95rem', opacity: finEnCours ? 0.6 : 1 }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            {finEnCours ? 'Enregistrement…' : 'Terminer la séance'}
+          </button>
+        )}
       </div>
       <ClientBottomNav />
 
