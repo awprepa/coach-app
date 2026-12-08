@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { chargerBilan, moisParDefaut, cleBilanVu } from '../utils/bilanMois'
+import { supabase } from '../supabase'
+import { CLIENT_EMAIL } from '../accountSwitch'
 
 // Carte « Ton bilan de … » sur l'accueil, du 1er au 7 du mois.
 // Le badge « Nouveau » disparaît une fois le bilan ouvert.
+// Sur le compte joueur d'Arthur, la carte reste visible tout le mois.
 export default function CarteBilan({ clientId }) {
   const navigate = useNavigate()
   const [b, setB] = useState(null)
   const [annee, mois] = moisParDefaut()
-  const visible = new Date().getDate() <= 7
+  const [compteArthur, setCompteArthur] = useState(false)
+  const visible = new Date().getDate() <= 7 || compteArthur
   let vu = false
   try { vu = localStorage.getItem(cleBilanVu(annee, mois)) === '1' } catch { /* stockage indisponible */ }
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setCompteArthur(data?.session?.user?.email === CLIENT_EMAIL))
+  }, [])
 
   useEffect(() => {
     if (!visible || !clientId) return
