@@ -1456,24 +1456,24 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
           const isHistoOpen = histoOpen[exo.id]
           return [
             <tr key={exo.id} style={{ borderBottom: isHistoOpen ? 'none' : '1px solid #f3f4f6' }}>
-              <td style={{ padding: '0.5rem 0.75rem', minWidth: 200 }}>
+              <td style={{ padding: '0.55rem 0.75rem', minWidth: 270 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
+                    {videoDemandes[exo.id]
+                      ? <button onClick={() => annulerDemandeVideo(exo.id)} title="Vidéo demandée : cliquer pour annuler" aria-label="Vidéo demandée, annuler la demande" style={{ ...S.iconBtn, ...S.exoBtnAttente }}><IconeCamera /></button>
+                      : <button onClick={() => demanderVideo(exo.id)} title="Demander une vidéo" aria-label="Demander une vidéo" style={S.iconBtn}><IconeCamera /></button>}
+                    {maxDemandes[exo.id]
+                      ? <button onClick={() => annulerDemandeMax(exo.id)} title="Max demandé : cliquer pour annuler" aria-label="Max demandé, annuler la demande" style={{ ...S.iconBtn, ...S.exoBtnAttente }}>RM</button>
+                      : <button onClick={() => demanderMax(exo.id)} title="Demander un max" aria-label="Demander un max" style={S.iconBtn}>RM</button>}
+                  </div>
                   {exo.image
-                    ? <img loading="lazy" src={exo.image} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 }} />
-                    : <div aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 10, background: '#eef0f2', color: '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    ? <img loading="lazy" src={exo.image} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 }} />
+                    : <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: 10, background: '#eef0f2', color: '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                       </div>}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1a1a1a', lineHeight: 1.25, flex: 1, minWidth: 0 }}>{exo.nom}</span>
-                      {videoDemandes[exo.id]
-                        ? <button onClick={() => annulerDemandeVideo(exo.id)} title="Vidéo demandée : cliquer pour annuler" aria-label="Vidéo demandée, annuler la demande" style={{ ...S.iconBtn, ...S.exoBtnAttente }}><IconeCamera /></button>
-                        : <button onClick={() => demanderVideo(exo.id)} title="Demander une vidéo" aria-label="Demander une vidéo" style={S.iconBtn}><IconeCamera /></button>}
-                      {maxDemandes[exo.id]
-                        ? <button onClick={() => annulerDemandeMax(exo.id)} title="Max demandé : cliquer pour annuler" aria-label="Max demandé, annuler la demande" style={{ ...S.iconBtn, ...S.exoBtnAttente }}>RM</button>
-                        : <button onClick={() => demanderMax(exo.id)} title="Demander un max" aria-label="Demander un max" style={S.iconBtn}>RM</button>}
-                    </div>
-                    <button onClick={() => toggleExoHistory(exo.id)} aria-expanded={!!isHistoOpen} style={{ ...S.histoBtn, ...(isHistoOpen ? S.exoBtnOn : {}) }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3, minWidth: 0, flex: 1 }}>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1a1a1a', lineHeight: 1.25 }}>{exo.nom}</span>
+                    <button onClick={() => toggleExoHistory(exo.id)} aria-expanded={!!isHistoOpen} style={S.histoLien}>
                       {isHistoOpen ? 'Masquer l\u2019historique' : 'Historique'}
                     </button>
                   </div>
@@ -1784,12 +1784,12 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
 const S = {
   // Tableau des charges (vue « une mesure à la fois »)
   iconBtn: { width: 28, height: 28, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 7, fontSize: '0.66rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' },
-  histoBtn: { alignSelf: 'flex-start', background: 'white', border: '1px solid #e5e7eb', color: '#6b7280', borderRadius: 6, padding: '0 8px', minHeight: 22, fontSize: '0.66rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
+  histoLien: { background: 'none', border: 'none', padding: 0, color: '#1a1a1a', fontSize: '0.72rem', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: 2, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
   exoBtnOn: { background: '#333333', borderColor: '#333333', color: '#e4f816' },
   exoBtnAttente: { background: '#fffbeb', borderColor: '#fde68a', color: '#b45309' },
-  caseTd: { padding: '0.3rem 0.15rem', textAlign: 'center' },
-  casePleine: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 50, height: 38, margin: '0 auto', boxSizing: 'border-box', border: '1px solid #e5e7eb', borderRadius: 8, background: '#ffffff', fontWeight: 700, fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' },
-  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 50, height: 38, margin: '0 auto', boxSizing: 'border-box', border: '1px dashed #e5e7eb', borderRadius: 8, background: '#fafafa', color: '#c4c7cc', fontSize: '0.88rem' },
+  caseTd: { padding: '0.3rem 0.1rem', textAlign: 'center' },
+  casePleine: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 32, margin: '0 auto', boxSizing: 'border-box', border: '1px solid transparent', borderRadius: 8, background: '#f5f6f8', fontWeight: 700, fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' },
+  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 32, margin: '0 auto', color: '#d1d5db', fontSize: '0.88rem' },
   page: { padding: '2rem', maxWidth: '1100px', margin: '0 auto', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   header: { marginBottom: '1.25rem' },
   title: { fontSize: '1.4rem', fontWeight: '700', color: '#111827' },
