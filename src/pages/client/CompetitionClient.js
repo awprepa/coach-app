@@ -25,7 +25,7 @@ export default function CompetitionClient() {
   const [matchsPoule, setMatchsPoule] = useEtatMemorise('competition.matchsPoule', [])
   const [clubOuvert, setClubOuvert] = useState(null)     // ligne du classement touchée
   const [ongletClub, setOngletClub] = useState(null)
-  // Équipes seniors du club (première, réserve, féminines...) quand le joueur a collé le lien de son club
+  // Équipes du club (première, réserve, jeunes...) quand le joueur a collé le lien de son club
   const [equipes, setEquipes]       = useEtatMemorise('competition.equipes', [])
   const [choixEquipe, setChoixEquipe] = useState(false)
   // Une seule mise à jour à la fois : deux en parallèle inséraient le classement en double
@@ -120,7 +120,7 @@ export default function CompetitionClient() {
     }
   }
 
-  // Équipes seniors du club (hors jeunes). Un lien de championnat précis n'en a qu'une.
+  // Équipes du club. Un lien de championnat précis n'en a qu'une.
   async function chargerEquipes(url) {
     if (/\/competitions\//.test(url)) { setEquipes([]); return [] }
     try {

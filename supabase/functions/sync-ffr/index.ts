@@ -431,7 +431,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const targetId: string | null = body?.groupe_id || null;
 
-    // Liste des équipes seniors d'un club (hors équipes jeunes) depuis son lien
+    // Liste des équipes d'un club depuis son lien (le joueur hors groupe choisit la sienne)
     if (body?.equipes_url) {
       const base = String(body.equipes_url).replace(/\/$/, "").replace(/\/(calendrier-resultats|classements)$/, "");
       if (!/^https:\/\/monclubhouse\.ffr\.fr\/clubs\//.test(base)) {
@@ -439,11 +439,10 @@ Deno.serve(async (req) => {
       }
       const html = await (await fetch(`${base}/calendrier-resultats`, { headers: { "User-Agent": "Mozilla/5.0 (compatible; AWprepa/1.0)" } })).text();
       const data = extractKeyValue(html, "calendarResultsData") || {};
-      const jeunes = /(u\s?\d+|moins de|junior|cadet|crabos|alamercery|gaudermen|belascain|teuli|reichel|ecole|minime|benjamin)/i;
       const equipes = new Map<string, string>();
       for (const j of Object.values(data)) for (const m of ((j as any)?.listData || [])) {
         const id = m?.competitionId?.identifiant, nom = m?.competitionId?.nom;
-        if (id && nom && !jeunes.test(nom) && !jeunes.test(id)) equipes.set(id, nom);
+        if (id && nom) equipes.set(id, nom);
       }
       return new Response(JSON.stringify({ ok: true, equipes: [...equipes].map(([id, nom]) => ({ id, nom })) }), {
         headers: { ...cors, "Content-Type": "application/json" },

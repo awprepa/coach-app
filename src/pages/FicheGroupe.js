@@ -1715,7 +1715,7 @@ export default function FicheGroupe() {
           {editForm.monclubhouse_url && (
             <div style={{ marginBottom: '1.25rem' }}>
               <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
-                Équipe espoirs <span style={{ fontWeight: 400, color: '#6b7280' }}>(optionnel — ajoute un onglet Espoirs au classement)</span>
+                Deuxième classement <span style={{ fontWeight: 400, color: '#6b7280' }}>(optionnel : espoirs, réserve, autre championnat, ex: occitanie-regional-1-u19-championnat-territorial)</span>
               </label>
               <input
                 value={editForm.monclubhouse_competition_espoirs}
