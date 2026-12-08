@@ -773,17 +773,7 @@ export default function ChargeEntrainement() {
   )
 }
 
-// ── Logique de couleur charges par exercice ───────────────────────────────────
-function weightLevel(poids, maxPoids) {
-  if (!poids || !maxPoids) return 0
-  const pct = poids / maxPoids
-  if (pct < 0.84) return 1
-  if (pct < 0.88) return 2
-  if (pct < 0.93) return 3
-  if (pct < 0.98) return 4
-  return 5
-}
-const LEVEL_COLORS = ['', '#ef4444', '#f97316', '#eab308', '#84cc16', '#16a34a']
+// Couleur du record (charges par exercice)
 const PR_COLOR = '#15803d'
 
 async function loadExerciseWeights(cid, progId = null) {
@@ -824,7 +814,7 @@ async function loadExerciseWeights(cid, progId = null) {
   // Exercices avec ordre
   const { data: exos } = await supabase
     .from('exercices')
-    .select('id, nom, seance_id, ordre, repetitions')
+    .select('id, nom, seance_id, ordre, repetitions, media_url, bibliotheque_exercices(image_url)')
     .in('seance_id', seanceIds)
     .order('ordre', { ascending: true })
   if (!exos?.length) return null
@@ -838,6 +828,16 @@ async function loadExerciseWeights(cid, progId = null) {
     .from('charges')
     .select('exercice_id, semaine, charge, rpe_reel')
     .in('exercice_id', exIds)
+
+  // RPE noté par le joueur, par exercice et semaine (affiché avec le bouton « RPE »)
+  const rpeMap = {}
+  ;(chargesRows || []).forEach(c => {
+    if (c.rpe_reel == null || c.rpe_reel === '' || !c.semaine) return
+    ;(rpeMap[c.exercice_id] ||= {})[c.semaine] = c.rpe_reel
+  })
+  // Image ou GIF de l'exercice (bibliothèque, sinon média s'il s'agit d'une image)
+  const imageDe = exo => exo.bibliotheque_exercices?.image_url
+    || (exo.media_url && !/youtube|youtu\.be/i.test(exo.media_url) ? exo.media_url : null)
 
   // chargesMap[exId][sem] = { poids, rpe_reel }
   const chargesMap = {}
@@ -937,7 +937,7 @@ async function loadExerciseWeights(cid, progId = null) {
     if (!allSems.size) return
 
     const entry = {
-      id: exo.id, nom: exo.nom,
+      id: exo.id, nom: exo.nom, image: imageDe(exo), rpe: rpeMap[exo.id] || {},
       seance_id: exo.seance_id, ordre: exo.ordre ?? 999,
       weeks: {}, allTimeMax: 0,
     }
@@ -970,7 +970,7 @@ async function loadExerciseWeights(cid, progId = null) {
     const exo = exoMap[exId]
     if (!exo || byId[exId]) return
     const entry = {
-      id: exo.id, nom: exo.nom,
+      id: exo.id, nom: exo.nom, image: imageDe(exo), rpe: rpeMap[exo.id] || {},
       seance_id: exo.seance_id, ordre: exo.ordre ?? 999,
       weeks: {}, allTimeMax: 0, pdc: true,
     }
@@ -1015,60 +1015,11 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
   const [histoOpen, setHistoOpen] = useState({})
   const [histoData, setHistoData] = useState({})
   const [histoLoading, setHistoLoading] = useState({})
+  const [mesure, setMesure] = useState('kg') // tableau des charges : 'kg' ou 'rpe'
   const [selectedProgId, setSelectedProgId] = useState(null)
   const [allProgs, setAllProgs] = useState([])
   const [videoDemandes, setVideoDemandes] = useState({}) // { exercice_id: demande en_attente }
   const [maxDemandes, setMaxDemandes] = useState({}) // { exercice_id: demande de max en_attente }
-  // Liste indépendante du suivi de charges : TOUS les exercices du cycle
-  // sélectionné, y compris ceux jamais tenté/loggés — pour pouvoir demander
-  // une vidéo dessus même sans historique.
-  const [videoProgs, setVideoProgs] = useState([])
-  const [videoProgId, setVideoProgId] = useState(null)
-  const [videoExosList, setVideoExosList] = useState([])
-  const [videoExosLoading, setVideoExosLoading] = useState(false)
-  const [videoSearch, setVideoSearch] = useState('')
-  const [videoPickerOpen, setVideoPickerOpen] = useState(false)
-
-  async function loadVideoProgs(cid) {
-    const { data: progs } = await supabase
-      .from('programmes').select('id, nom, semaines, date_debut')
-      .eq('client_id', cid).order('created_at', { ascending: false })
-    setVideoProgs(progs || [])
-    if (!progs?.length) { setVideoProgId(null); return }
-    const now = new Date()
-    const today = isoLocal(now)
-    const actif = progs.find(p => {
-      if (!p.date_debut) return false
-      if (p.date_debut > today) return false
-      const fin = new Date(p.date_debut + 'T00:00:00')
-      fin.setDate(fin.getDate() + p.semaines * 7)
-      return fin >= now
-    }) || progs[0]
-    setVideoProgId(actif.id)
-  }
-
-  async function loadVideoExos(progId) {
-    if (!progId) { setVideoExosList([]); return }
-    setVideoExosLoading(true)
-    const { data: seancesData } = await supabase
-      .from('seances').select('id, nom, ordre').eq('programme_id', progId).order('ordre', { ascending: true })
-    const seanceIds = (seancesData || []).map(s => s.id)
-    const seanceMap = {}
-    ;(seancesData || []).forEach(s => { seanceMap[s.id] = s })
-    let exosData = []
-    if (seanceIds.length > 0) {
-      const { data } = await supabase
-        .from('exercices').select('id, nom, seance_id, ordre').in('seance_id', seanceIds).order('ordre', { ascending: true })
-      exosData = data || []
-    }
-    setVideoExosList(
-      exosData
-        .map(e => ({ ...e, seanceNom: seanceMap[e.seance_id]?.nom || '', seanceOrdre: seanceMap[e.seance_id]?.ordre ?? 999 }))
-        .sort((a, b) => a.seanceOrdre - b.seanceOrdre || a.ordre - b.ordre)
-    )
-    setVideoExosLoading(false)
-  }
-
   function reloadVideoDemandes(cid) {
     supabase.from('demandes_video').select('*').eq('client_id', cid).eq('statut', 'en_attente')
       .then(({ data }) => {
@@ -1274,13 +1225,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       reloadExWeights(clientId, null)
       reloadVideoDemandes(clientId)
       reloadMaxDemandes(clientId)
-      setVideoProgs([]); setVideoProgId(null); setVideoExosList([])
-      loadVideoProgs(clientId)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, loadCharge])
-
-  useEffect(() => { loadVideoExos(videoProgId) }, [videoProgId])
 
   useEffect(() => {
     if (!clientId || !clientPrenom || !clientNom) return
@@ -1443,93 +1390,6 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
         </div>
       )}
 
-      {/* ── Demander une vidéo — indépendant du suivi, marche même sans historique ── */}
-      {videoProgs.length > 0 && (
-        <div style={{ ...S.indicateursSection, marginBottom: '1rem' }}>
-          <div role="button" tabIndex={0} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
-            onClick={() => setVideoPickerOpen(v => !v)}>
-            <div style={{ fontWeight: '700', color: '#111827', fontSize: '0.95rem' }}>Demander une vidéo ou un max</div>
-            <span style={{ color: '#6b7280', fontSize: '0.8rem' }}>{videoPickerOpen ? 'Masquer ▲' : 'Afficher ▼'}</span>
-          </div>
-
-          {videoPickerOpen && (
-            <div style={{ marginTop: '0.75rem' }}>
-              {videoProgs.length > 1 && (
-                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
-                  {videoProgs.map(p => (
-                    <button key={p.id} onClick={() => setVideoProgId(p.id)}
-                      style={{ padding: '0.3rem 0.65rem', borderRadius: 20, border: `1.5px solid ${videoProgId === p.id ? '#333' : '#e5e7eb'}`, background: videoProgId === p.id ? '#333' : 'white', color: videoProgId === p.id ? '#e4f816' : '#6b7280', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      {p.nom}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <input
-                value={videoSearch}
-                onChange={e => setVideoSearch(e.target.value)}
-                placeholder="Rechercher un exercice…"
-                style={{ width: '100%', boxSizing: 'border-box', padding: '0.5rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 8, fontSize: '0.85rem', outline: 'none', marginBottom: '0.65rem' }}
-              />
-              {videoExosLoading ? (
-                <p style={{ color: '#6b7280', fontSize: '0.82rem' }}>Chargement…</p>
-              ) : videoExosList.length === 0 ? (
-                <p style={{ color: '#6b7280', fontSize: '0.82rem' }}>Aucun exercice dans ce cycle.</p>
-              ) : (() => {
-                const q = videoSearch.trim().toLowerCase()
-                const filtered = q ? videoExosList.filter(e => e.nom.toLowerCase().includes(q)) : videoExosList
-                if (filtered.length === 0) return <p style={{ color: '#6b7280', fontSize: '0.82rem' }}>Aucun résultat.</p>
-                let prevSeance = null
-                return (
-                  <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px solid #f3f4f6', borderRadius: 8 }}>
-                    {filtered.map((exo, i) => {
-                      const seanceHeader = exo.seanceNom !== prevSeance
-                      prevSeance = exo.seanceNom
-                      const enAttente = videoDemandes[exo.id]
-                      return (
-                        <div key={exo.id}>
-                          {seanceHeader && (
-                            <div style={{ padding: '0.4rem 0.75rem', background: '#f9fafb', fontSize: '0.68rem', fontWeight: '800', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                              {exo.seanceNom || 'Sans séance'}
-                            </div>
-                          )}
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.5rem 0.75rem', borderTop: i > 0 && !seanceHeader ? '1px solid #f3f4f6' : 'none' }}>
-                            <span style={{ fontSize: '0.85rem', color: '#374151', fontWeight: 600 }}>{exo.nom}</span>
-                            <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            {maxDemandes[exo.id] ? (
-                              <button onClick={() => annulerDemandeMax(exo.id)}
-                                style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#f59e0b', borderRadius: 8, padding: '0.35rem 0.7rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                                Max en attente · Annuler
-                              </button>
-                            ) : (
-                              <button onClick={() => demanderMax(exo.id)}
-                                style={{ background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 8, padding: '0.35rem 0.7rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                                Demander un max
-                              </button>
-                            )}
-                            {enAttente ? (
-                              <button onClick={() => annulerDemandeVideo(exo.id)}
-                                style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#f59e0b', borderRadius: 8, padding: '0.35rem 0.7rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                                En attente · Annuler
-                              </button>
-                            ) : (
-                              <button onClick={() => demanderVideo(exo.id)}
-                                style={{ background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 8, padding: '0.35rem 0.7rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                                Demander une vidéo
-                              </button>
-                            )}
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )
-              })()}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* ── Suivi des charges par exercice ── */}
       {exWeightLoading && (
         <div style={{ ...S.indicateursSection, color: '#6b7280', fontSize: '0.85rem', marginBottom: '1rem' }}>
@@ -1580,50 +1440,42 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
           const isHistoOpen = histoOpen[exo.id]
           return [
             <tr key={exo.id} style={{ borderBottom: isHistoOpen ? 'none' : '1px solid #f3f4f6' }}>
-              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#374151', whiteSpace: 'nowrap', position: 'sticky', left: 0, background: 'white', maxWidth: 180, overflow: 'hidden' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem', maxWidth: 160 }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{exo.nom}</span>
-                  <button onClick={() => toggleExoHistory(exo.id)}
-                    style={{ background: 'none', border: 'none', color: '#6366f1', fontSize: '0.65rem', fontWeight: 700, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
-                    {isHistoOpen ? 'Masquer' : 'Historique'}
-                  </button>
-                  {videoDemandes[exo.id] ? (
-                    <button onClick={() => annulerDemandeVideo(exo.id)}
-                      style={{ background: 'none', border: 'none', color: '#f59e0b', fontSize: '0.65rem', fontWeight: 700, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
-                      En attente · Annuler
-                    </button>
-                  ) : (
-                    <button onClick={() => demanderVideo(exo.id)}
-                      style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '0.65rem', fontWeight: 700, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
-                      Demander une vidéo
-                    </button>
-                  )}
-                  {maxDemandes[exo.id] ? (
-                    <button onClick={() => annulerDemandeMax(exo.id)}
-                      style={{ background: 'none', border: 'none', color: '#f59e0b', fontSize: '0.65rem', fontWeight: 700, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
-                      Max en attente · Annuler
-                    </button>
-                  ) : (
-                    <button onClick={() => demanderMax(exo.id)}
-                      style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '0.65rem', fontWeight: 700, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
-                      Demander un max
-                    </button>
-                  )}
+              <td style={{ padding: '0.6rem 0.75rem', position: 'sticky', left: 0, background: 'white', zIndex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {exo.image
+                    ? <img loading="lazy" src={exo.image} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 }} />
+                    : <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: 10, background: '#eef0f2', color: '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                      </div>}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                    <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1a1a1a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 240 }}>{exo.nom}</span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button onClick={() => toggleExoHistory(exo.id)} aria-expanded={!!isHistoOpen} style={{ ...S.exoBtn, ...(isHistoOpen ? S.exoBtnOn : {}) }}>
+                        Historique
+                      </button>
+                      {videoDemandes[exo.id]
+                        ? <button onClick={() => annulerDemandeVideo(exo.id)} title="Annuler la demande" style={{ ...S.exoBtn, ...S.exoBtnAttente }}>Vidéo en attente</button>
+                        : <button onClick={() => demanderVideo(exo.id)} style={S.exoBtn}>Demander une vidéo</button>}
+                      {maxDemandes[exo.id]
+                        ? <button onClick={() => annulerDemandeMax(exo.id)} title="Annuler la demande" style={{ ...S.exoBtn, ...S.exoBtnAttente }}>Max en attente</button>
+                        : <button onClick={() => demanderMax(exo.id)} style={S.exoBtn}>Demander un max</button>}
+                    </div>
+                  </div>
                 </div>
               </td>
               {allWeeks.map(w => {
                 const wd = exo.weeks[w]
-                if (!wd) return <td key={w} style={{ padding: '0.4rem 0.3rem', textAlign: 'center' }}><span style={{ color: '#6b7280', fontSize: '0.7rem' }}>—</span></td>
-                const level = weightLevel(wd.poids, exo.allTimeMax)
-                const isCellPR = exo.allTimeMax > 0 && wd.poids >= exo.allTimeMax
-                const isCellPRFirst = isCellPR && w === prWeek // étoile uniquement sur la 1re semaine du PR
-                const bg = isCellPR ? PR_COLOR : (LEVEL_COLORS[level] || '#e5e7eb')
-                const vide = !isCellPR && !LEVEL_COLORS[level]
+                const val = mesure === 'rpe'
+                  ? (exo.rpe[w] != null ? String(exo.rpe[w]).replace('.', ',') : null)
+                  : wd ? (exo.pdc ? (wd.reps ? `×${wd.reps}` : 'Fait') : String(wd.poids).replace('.', ',')) : null
+                if (!val) return <td key={w} style={S.caseTd}><div style={S.caseVide}>—</div></td>
+                const isCellPRFirst = mesure === 'kg' && exo.allTimeMax > 0 && wd.poids >= exo.allTimeMax && w === prWeek // record : 1re semaine seulement
                 return (
-                  <td key={w} style={{ padding: '0.4rem 0.3rem', textAlign: 'center' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 54, height: 36, borderRadius: 8, background: bg, color: vide ? '#374151' : '#fff', fontWeight: 700, fontSize: '0.78rem', position: 'relative' }}>
-                      {exo.pdc ? (wd.reps ? `×${wd.reps}` : 'Fait') : wd.poids}
-                      {isCellPRFirst && <span style={{ position: 'absolute', top: 2, right: 4, fontSize: 8, color: '#fff' }}>★</span>}
+                  <td key={w} style={S.caseTd}>
+                    <div style={{ ...S.casePleine, color: mesure === 'rpe' ? '#16a34a' : '#1a1a1a', ...(isCellPRFirst ? { border: `1.5px solid ${PR_COLOR}` } : {}) }}
+                      title={isCellPRFirst ? 'Record' : undefined}>
+                      {val}
+                      {isCellPRFirst && <span style={{ position: 'absolute', top: 2, right: 4, fontSize: 9, color: PR_COLOR }}>★</span>}
                     </div>
                   </td>
                 )
@@ -1662,22 +1514,17 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                       <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
                         {sems.map(sem => {
                           const rows = grouped[sem] || []
-                          const poidsVals = rows.map(r => parseFloat(r.poids)).filter(Boolean)
-                          const poidsLabel = !poidsVals.length ? '—'
-                            : poidsVals.every(p => p === poidsVals[0]) ? `${poidsVals[0]} kg`
-                            : `${Math.min(...poidsVals)}–${Math.max(...poidsVals)} kg`
+                          // Séries regroupées par poids : « 3 séries à 85 kg (6, 6, 5 reps) »
+                          const parPoids = {}
+                          rows.forEach(r => { const k = r.poids ? String(r.poids) : ''; (parPoids[k] ||= []).push(r) })
+                          const groupes = Object.entries(parPoids).sort((a, b) => (parseFloat(b[0]) || 0) - (parseFloat(a[0]) || 0))
                           return (
-                            <div key={sem} style={{ minWidth: 90 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.35rem' }}>
-                                <span style={{ background: '#e5e7eb', borderRadius: 4, padding: '1px 6px', fontSize: '0.65rem', fontWeight: 800, color: '#374151' }}>S{sem}</span>
-                                <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>{poidsLabel}</span>
-                              </div>
-                              {rows.map((r, ri) => (
-                                <div key={ri} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.18rem' }}>
-                                  <span style={{ fontSize: '0.6rem', color: '#6b7280', width: 14, flexShrink: 0 }}>{r.serie}</span>
-                                  <span style={{ fontWeight: 700, color: '#1a1a1a', fontSize: '0.78rem' }}>{r.poids ? `${r.poids} kg` : '—'}</span>
-                                  <span style={{ color: '#6b7280', fontSize: '0.72rem' }}>{r.reps_reelles ? `×${r.reps_reelles}` : ''}</span>
-                                  <span style={{ marginLeft: 'auto', color: r.valide ? '#22c55e' : '#d1d5db', fontSize: '0.65rem', flexShrink: 0 }}>{r.valide ? '✓' : ''}</span>
+                            <div key={sem} style={{ minWidth: 150, background: 'white', border: '1px solid #e5e7eb', borderRadius: 10, padding: '0.6rem 0.75rem' }}>
+                              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#333333', marginBottom: '0.4rem' }}>Semaine {sem}</div>
+                              {groupes.map(([poids, rs]) => (
+                                <div key={poids} style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', marginBottom: '0.2rem', whiteSpace: 'nowrap' }}>
+                                  <span style={{ fontWeight: 800, color: '#1a1a1a', fontSize: '0.85rem', fontVariantNumeric: 'tabular-nums' }}>{rs.length} × {poids ? `${String(poids).replace('.', ',')} kg` : 'sans charge'}</span>
+                                  <span style={{ color: '#6b7280', fontSize: '0.72rem' }}>{rs.some(r => r.reps_reelles) ? `(${rs.map(r => r.reps_reelles || '?').join(', ')} reps)` : ''}</span>
                                 </div>
                               ))}
                             </div>
@@ -1721,6 +1568,18 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               ))}
             </div>
 
+            {/* Charges ou RPE : une seule mesure par case */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.75rem' }}>
+              <div role="group" aria-label="Mesure affichée" style={{ display: 'flex', background: '#e9eaec', borderRadius: 10, padding: 3, gap: 2 }}>
+                {[['kg', 'Charges (kg)'], ['rpe', 'RPE']].map(([k, l]) => (
+                  <button key={k} onClick={() => setMesure(k)} aria-pressed={mesure === k}
+                    style={{ border: 'none', borderRadius: 8, padding: '8px 16px', minHeight: 36, fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', background: mesure === k ? '#ffffff' : 'transparent', color: mesure === k ? '#1a1a1a' : '#6b7280', boxShadow: mesure === k ? '0 1px 3px rgba(0,0,0,0.08)' : 'none' }}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Tableau groupé par séance */}
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
@@ -1728,8 +1587,8 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                   <tr style={{ background: '#fafafa' }}>
                     <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', position: 'sticky', left: 0, background: '#fafafa' }}>Exercice</th>
                     {allWeeks.map(w => (
-                      <th key={w} style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: w === lastWeek ? '#3b82f6' : '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: w === lastWeek ? '#eff6ff' : '#fafafa' }}>
-                        S{w}
+                      <th key={w} style={{ padding: '0.55rem 0.3rem', textAlign: 'center', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>
+                        <span style={{ display: 'inline-block', minWidth: 40, padding: '3px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 800, ...(w === lastWeek ? { background: '#333333', color: '#e4f816' } : { color: '#333333' }) }}>S{w}</span>
                       </th>
                     ))}
                     <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Max</th>
@@ -1772,23 +1631,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               </table>
             </div>
 
-            {/* Légende couleurs */}
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.875rem', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.65rem', color: '#6b7280', marginRight: '0.25rem' }}>% du max :</span>
-              {[
-                { color: '#ef4444', label: '< 84%' },
-                { color: '#f97316', label: '84–88%' },
-                { color: '#eab308', label: '88–93%' },
-                { color: '#84cc16', label: '93–98%' },
-                { color: '#16a34a', label: '≥ 98%' },
-                { color: PR_COLOR, label: 'PR ★' },
-              ].map(l => (
-                <div key={l.label} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.65rem', color: '#6b7280' }}>
-                  <div style={{ width: 10, height: 10, borderRadius: 3, background: l.color, flexShrink: 0 }} />
-                  <span>{l.label}</span>
-                </div>
-              ))}
-            </div>
+            <p style={{ margin: '0.875rem 0 0', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6', fontSize: '0.7rem', color: '#6b7280' }}>
+              Case entourée de vert avec une étoile : record de l'exercice.
+            </p>
           </div>
         )
       })()}
@@ -1921,6 +1766,13 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
 }
 
 const S = {
+  // Tableau des charges (vue « une mesure à la fois »)
+  exoBtn: { background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 8, padding: '0 10px', minHeight: 30, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
+  exoBtnOn: { background: '#333333', borderColor: '#333333', color: '#e4f816' },
+  exoBtnAttente: { background: '#fffbeb', borderColor: '#fde68a', color: '#b45309' },
+  caseTd: { padding: '0.35rem 0.25rem', textAlign: 'center' },
+  casePleine: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 58, height: 42, margin: '0 auto', boxSizing: 'border-box', border: '1px solid #e5e7eb', borderRadius: 8, background: '#ffffff', fontWeight: 700, fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' },
+  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 58, height: 42, margin: '0 auto', boxSizing: 'border-box', border: '1px dashed #e5e7eb', borderRadius: 8, background: '#fafafa', color: '#c4c7cc', fontSize: '0.88rem' },
   page: { padding: '2rem', maxWidth: '1100px', margin: '0 auto', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   header: { marginBottom: '1.25rem' },
   title: { fontSize: '1.4rem', fontWeight: '700', color: '#111827' },

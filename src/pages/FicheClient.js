@@ -101,6 +101,7 @@ export default function FicheClient() {
   const [loading, setLoading] = useState(true)
   const [editMode, setEditMode] = useState(false)
   const [listCollapsed, setListCollapsed] = useState(false)
+  const [listPeek, setListPeek] = useState(false) // liste repliée, ouverte par-dessus au survol du bord gauche
   const [categories, setCategories] = useState([])
   const [seances, setSeances] = useState([])
   const [wellness, setWellness] = useState([])
@@ -490,11 +491,14 @@ export default function FicheClient() {
       {/* Adaptations responsive : sous 1100px on masque la liste de gauche,
           sous 860px la colonne infos passe au-dessus du contenu principal. */}
       <style>{`
-        .fc-listcol{ width:240px; flex-shrink:0; overflow-x:hidden; transition:width 0.22s cubic-bezier(0.2, 0, 0, 1); }
+        .fc-listcol{ width:240px; flex-shrink:0; position:sticky; top:0; align-self:flex-start; height:100vh; z-index:45; transition:width 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
         .fc-listcol.collapsed{ width:0; }
+        .fc-listpanel{ position:absolute; top:0; left:0; width:240px; height:100vh; transition:transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.32s ease; }
+        .fc-listcol.collapsed .fc-listpanel{ transform:translateX(-100%); }
+        .fc-listcol.collapsed.peek .fc-listpanel{ transform:none; box-shadow:8px 0 28px rgba(0,0,0,0.10); }
         @keyframes fcEntree{ from{ opacity:0; } to{ opacity:1; } }
         .fc-entree{ animation: fcEntree 0.25s ease-out backwards; }
-        @media (prefers-reduced-motion: reduce){ .fc-entree{ animation:none; } .fc-listcol{ transition:none; } }
+        @media (prefers-reduced-motion: reduce){ .fc-entree{ animation:none; } .fc-listcol, .fc-listpanel{ transition:none; } }
         .fc-edgezone{ position:fixed; top:0; left:0; width:14px; height:100vh; z-index:50; }
         @media (max-width: 1100px){ .fc-listcol{ display:none !important; } .fc-edgezone{ display:none !important; } }
         @media (max-width: 860px){
@@ -508,13 +512,16 @@ export default function FicheClient() {
         }
       `}</style>
 
-      {listCollapsed && <div className="fc-edgezone" onMouseEnter={() => setListCollapsed(false)} />}
+      {listCollapsed && !listPeek && <div className="fc-edgezone" onMouseEnter={() => setListPeek(true)} />}
 
-      <div className={`fc-listcol${listCollapsed ? ' collapsed' : ''}`} onMouseLeave={() => setListCollapsed(true)}>
-        <ClientListSidebar activeId={id} onSelect={cid => { navigate(`/client/${cid}`); setListCollapsed(true) }} />
+      {/* Liste dépliée : elle prend sa place. Repliée : elle glisse par-dessus la page au survol du bord, sans la tasser. */}
+      <div className={`fc-listcol${listCollapsed ? ' collapsed' : ''}${listPeek ? ' peek' : ''}`}>
+        <div className="fc-listpanel" onMouseLeave={() => setListPeek(false)}>
+          <ClientListSidebar activeId={id} onSelect={cid => { navigate(`/client/${cid}`); setListPeek(false) }} />
+        </div>
       </div>
 
-      <button onClick={() => setListCollapsed(v => !v)} title={listCollapsed ? 'Afficher la liste' : 'Masquer la liste'} style={styles.listToggleBtn}>
+      <button onClick={() => { setListCollapsed(v => !v); setListPeek(false) }} title={listCollapsed ? 'Afficher la liste' : 'Masquer la liste'} style={styles.listToggleBtn}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: listCollapsed ? 'rotate(180deg)' : 'none' }}>
           <polyline points="15 18 9 12 15 6" />
         </svg>

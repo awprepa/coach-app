@@ -121,6 +121,7 @@ export default function Seance() {
   const [notif, setNotif] = useState(null) // message de confirmation éphémère
   const notifTimer = useRef(null)
   const [editAllMode, setEditAllMode] = useState(false)
+  const [mesure, setMesure] = useState('kg') // tableau : charges ou RPE, une valeur par case
   const [formEditions, setFormEditions] = useState({}) // { [exId]: { code, nom, ... } }
   const [biblioSearch, setBiblioSearch] = useState('')
   const [biblioResults, setBiblioResults] = useState([])
@@ -200,7 +201,7 @@ export default function Seance() {
   }
 
   async function fetchExercices() {
-    const { data, error } = await supabase.from('exercices').select('*, charges(*)').eq('seance_id', id).order('ordre', { ascending: true })
+    const { data, error } = await supabase.from('exercices').select('*, charges(*), bibliotheque_exercices(image_url)').eq('seance_id', id).order('ordre', { ascending: true })
     if (error) console.error(error)
     else {
       // Garantir que chaque bloc de progression a un id unique
@@ -1053,6 +1054,20 @@ export default function Seance() {
   if (seance.type === 'terrain') return <SeanceTerrainCoach id={id} seance={seance} />
 
   const colSemaines = Array.from({ length: semaines }, (_, i) => i + 1)
+  // Image ou GIF de l'exercice (bibliothèque, sinon média s'il s'agit d'une image)
+  const vignette = ex => {
+    const url = ex.bibliotheque_exercices?.image_url || (ex.media_url && !/youtube|youtu\.be/i.test(ex.media_url) ? ex.media_url : null)
+    return url
+      ? <img loading="lazy" src={url} alt="" style={styles.vignette} />
+      : <div aria-hidden="true" style={{ ...styles.vignette, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af' }}><Icon name="image" size={18} /></div>
+  }
+  // Consigne sur une ligne : « 4 × 6 · RPE 8 · tempo 3-1-1 · récup 2 min »
+  const consigne = ex => [
+    ex.series && ex.repetitions ? `${ex.series} × ${ex.repetitions}` : (ex.series ? `${ex.series} séries` : ex.repetitions ? `${ex.repetitions} reps` : null),
+    ex.type_intensite ? `${ex.type_intensite}${ex.valeur_intensite ? ' ' + ex.valeur_intensite : ''}` : (ex.valeur_intensite || null),
+    ex.tempo ? `tempo ${ex.tempo}` : null,
+    ex.recuperation ? `récup ${ex.recuperation}` : null,
+  ].filter(Boolean).join(' · ')
 
   // Blocs dans le thème : fond alterné blanc / gris très clair selon la lettre
   // (A, C, E… blancs ; B, D… gris), la lettre s'affiche dans une case foncée.
@@ -1682,32 +1697,27 @@ export default function Seance() {
         {!editAllMode && exercices.length === 0 ? (
           <p style={{ color: '#6b7280', textAlign: 'center', padding: '1.5rem 0' }}>Aucun exercice. Ajoutez-en un ci-dessous.</p>
         ) : !editAllMode && (
+          <>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.75rem' }}>
+            <div role="group" aria-label="Mesure affichée" style={{ display: 'flex', background: '#e9eaec', borderRadius: 10, padding: 3, gap: 2 }}>
+              {[['kg', 'Charges (kg)'], ['rpe', 'RPE']].map(([k, l]) => (
+                <button key={k} onClick={() => setMesure(k)} aria-pressed={mesure === k}
+                  style={{ border: 'none', borderRadius: 8, padding: '8px 16px', minHeight: 36, fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', background: mesure === k ? '#ffffff' : 'transparent', color: mesure === k ? '#1a1a1a' : '#6b7280', boxShadow: mesure === k ? '0 1px 3px rgba(0,0,0,0.08)' : 'none' }}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
           <div style={{ overflowX: 'auto', margin: '0 -1.5rem', padding: '0 1.5rem' }}>
           <table style={styles.table}>
             <thead>
               <tr style={styles.thead}>
                 <th style={{ ...styles.th, width: 48 }}>Bloc</th>
-                <th style={styles.th}>Code</th>
-                <th style={styles.th}>Exercice</th>
-                <th style={styles.th}>Séries</th>
-                <th style={styles.th}>Reps</th>
-                <th style={styles.th}>Tempo</th>
-                <th style={styles.th}>Récup</th>
-                <th style={{ ...styles.th, textAlign: 'center' }}>Intensité</th>
-                <th style={{ ...styles.th, textAlign: 'center' }}>Valeur</th>
-                <th style={{ ...styles.th, textAlign: 'center' }}>Média</th>
+                <th style={{ ...styles.th, width: 56 }}></th>
+                <th style={styles.th}>Exercice et consigne</th>
                 <th style={styles.th}></th>
                 {colSemaines.map(s => (
-                  <th key={s} style={{ ...styles.th, textAlign: 'center' }} colSpan={2}>S{s}</th>
-                ))}
-              </tr>
-              <tr style={{ background: '#fafafa', fontSize: '0.7rem', color: '#6b7280' }}>
-                <th colSpan={11}></th>
-                {colSemaines.map(s => (
-                  <Fragment key={s}>
-                    <th style={{ padding: '0.25rem 0.5rem', textAlign: 'center', fontWeight: '600' }}>kg</th>
-                    <th style={{ padding: '0.25rem 0.5rem', textAlign: 'center', fontWeight: '600' }}>RPE</th>
-                  </Fragment>
+                  <th key={s} style={{ ...styles.th, textAlign: 'center', minWidth: 72 }}>S{s}</th>
                 ))}
               </tr>
             </thead>
@@ -1745,8 +1755,10 @@ export default function Seance() {
                   {enEdition === ex.id ? (
                     <>
                       {caseBloc}
-                      <td style={styles.td}><input value={formEdition.code} onChange={e => setFormEdition({ ...formEdition, code: e.target.value })} style={{ ...styles.cellInput, width: '50px' }} /></td>
+                      <td style={styles.td}>{vignette(ex)}</td>
                       <td style={styles.td}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+                          <input value={formEdition.code} onChange={e => setFormEdition({ ...formEdition, code: e.target.value })} aria-label="Code" placeholder="Code" style={{ ...styles.cellInput, width: '50px' }} />
                         <div style={{ position: 'relative' }}>
                           <input
                             value={formEdition.nom}
@@ -1770,12 +1782,11 @@ export default function Seance() {
                             </div>
                           )}
                         </div>
-                      </td>
-                      <td style={styles.td}><input value={formEdition.series} onChange={e => setFormEdition({ ...formEdition, series: e.target.value })} style={{ ...styles.cellInput, width: '45px' }} /></td>
-                      <td style={styles.td}><input value={formEdition.repetitions} onChange={e => setFormEdition({ ...formEdition, repetitions: e.target.value })} style={{ ...styles.cellInput, width: '55px' }} /></td>
-                      <td style={styles.td}><input value={formEdition.tempo} onChange={e => setFormEdition({ ...formEdition, tempo: e.target.value })} style={{ ...styles.cellInput, width: '55px' }} /></td>
-                      <td style={styles.td}><input value={formEdition.recuperation} onChange={e => setFormEdition({ ...formEdition, recuperation: e.target.value })} style={{ ...styles.cellInput, width: '55px' }} /></td>
-                      <td style={styles.td}>
+
+                          <input value={formEdition.series} onChange={e => setFormEdition({ ...formEdition, series: e.target.value })} aria-label="Séries" placeholder="Séries" style={{ ...styles.cellInput, width: '55px' }} />
+                          <input value={formEdition.repetitions} onChange={e => setFormEdition({ ...formEdition, repetitions: e.target.value })} aria-label="Répétitions" placeholder="Reps" style={{ ...styles.cellInput, width: '55px' }} />
+                          <input value={formEdition.tempo} onChange={e => setFormEdition({ ...formEdition, tempo: e.target.value })} aria-label="Tempo" placeholder="Tempo" style={{ ...styles.cellInput, width: '60px' }} />
+                          <input value={formEdition.recuperation} onChange={e => setFormEdition({ ...formEdition, recuperation: e.target.value })} aria-label="Récupération" placeholder="Récup" style={{ ...styles.cellInput, width: '60px' }} />
                         <select value={formEdition.type_intensite} onChange={e => setFormEdition({ ...formEdition, type_intensite: e.target.value })} style={{ ...styles.cellInput, width: '90px' }}>
                           <option value="">Intensité</option>
                           <option value="RPE">RPE</option>
@@ -1784,15 +1795,9 @@ export default function Seance() {
                           <option value="Vitesse">Vitesse</option>
                           <option value="Libre">Libre</option>
                         </select>
-                      </td>
-                      <td style={styles.td}><input value={formEdition.valeur_intensite} onChange={e => setFormEdition({ ...formEdition, valeur_intensite: e.target.value })} style={{ ...styles.cellInput, width: '60px' }} /></td>
-                      <td style={styles.td}>
-                        <input
-                          value={formEdition.media_url}
-                          onChange={e => setFormEdition({ ...formEdition, media_url: e.target.value })}
-                          placeholder="URL YouTube / image"
-                          style={{ ...styles.cellInput, width: '160px' }}
-                        />
+                          <input value={formEdition.valeur_intensite} onChange={e => setFormEdition({ ...formEdition, valeur_intensite: e.target.value })} aria-label="Valeur d'intensité" placeholder="Valeur" style={{ ...styles.cellInput, width: '60px' }} />
+                          <input value={formEdition.media_url} onChange={e => setFormEdition({ ...formEdition, media_url: e.target.value })} aria-label="Média" placeholder="URL YouTube / image" style={{ ...styles.cellInput, width: '160px' }} />
+                        </div>
                       </td>
                       <td style={styles.td}>
                         <div style={{ display: 'flex', gap: '0.25rem' }}>
@@ -1800,37 +1805,18 @@ export default function Seance() {
                           <button onClick={() => setEnEdition(null)} style={styles.actionBtn} title="Annuler" aria-label="Annuler"><Icon name="x" size={16} /></button>
                         </div>
                       </td>
-                      {colSemaines.map(s => (
-                        <Fragment key={s}>
-                          <td style={styles.td}>—</td>
-                          <td style={styles.td}>—</td>
-                        </Fragment>
-                      ))}
+                      {colSemaines.map(s => <td key={s} style={styles.tdCenter}>—</td>)}
                     </>
                   ) : (
                     <>
                       {caseBloc}
-                      <td style={styles.td}>
-                        <span style={styles.codeTag}>{ex.code}</span>
-                      </td>
-                      <td style={{ ...styles.td, fontWeight: '600', color: '#333333' }}>
-                        {ex.nom}
-                      </td>
-                      <td style={styles.tdCenter}>{ex.series}</td>
-                      <td style={styles.tdCenter}>{ex.repetitions}</td>
-                      <td style={styles.tdCenter}>{ex.tempo}</td>
-                      <td style={styles.tdCenter}>{ex.recuperation}</td>
-                      <td style={styles.tdCenter}>
-                        {ex.type_intensite && <span style={styles.intensiteTag}>{ex.type_intensite}</span>}
-                      </td>
-                      <td style={styles.tdCenter}>{ex.valeur_intensite}</td>
-                      <td style={styles.tdCenter}>
-                        {ex.media_url
-                          ? <span title={ex.media_url} style={{ fontSize: '0.8rem', cursor: 'default' }}>
-                              {/youtube|youtu\.be/i.test(ex.media_url) ? '▶' : <Icon name="image" size={14} />}
-                            </span>
-                          : <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>—</span>
-                        }
+                      <td style={styles.td}>{vignette(ex)}</td>
+                      <td style={{ ...styles.td, minWidth: 220 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={styles.codeTag}>{ex.code}</span>
+                          <span style={{ fontWeight: 700, color: '#1a1a1a', fontSize: '0.92rem' }}>{ex.nom}</span>
+                        </div>
+                        {consigne(ex) && <div style={{ fontSize: '0.8rem', color: '#6b7280', marginTop: 4 }}>{consigne(ex)}</div>}
                       </td>
                       <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', gap: '0.25rem', position: 'relative' }}>
@@ -1882,21 +1868,20 @@ export default function Seance() {
                         </div>
                       </td>
                       {colSemaines.map(s => (
-                        <Fragment key={s}>
-                          <td style={styles.tdCenter}>
-                            <input type="text" inputMode="decimal"
+                        <td key={s} style={{ ...styles.tdCenter, padding: '0.5rem 0.25rem' }}>
+                          {mesure === 'kg' ? (
+                            <input key={`kg-${ex.id}-${s}`} type="text" inputMode="decimal" aria-label={`Charge semaine ${s}`}
                               defaultValue={charges[ex.id]?.[s]?.charge || trackingMap[ex.id]?.[s] || ''}
                               onBlur={e => updateCharge(ex.id, s, 'charge', e.target.value)}
-                              style={{ ...styles.chargeInput, ...((!charges[ex.id]?.[s]?.charge && trackingMap[ex.id]?.[s]) ? { color: '#6b7280', fontStyle: 'italic' } : {}) }}
+                              style={{ ...styles.caseInput, ...((!charges[ex.id]?.[s]?.charge && trackingMap[ex.id]?.[s]) ? { color: '#6b7280', fontStyle: 'italic' } : {}) }}
                               placeholder="—" />
-                          </td>
-                          <td style={styles.tdCenter}>
-                            <input type="number" inputMode="decimal" min="1" max="10" step="0.5"
+                          ) : (
+                            <input key={`rpe-${ex.id}-${s}`} type="number" inputMode="decimal" min="1" max="10" step="0.5" aria-label={`RPE semaine ${s}`}
                               defaultValue={charges[ex.id]?.[s]?.rpe_reel || ''}
                               onBlur={e => updateCharge(ex.id, s, 'rpe_reel', e.target.value)}
-                              style={{ ...styles.chargeInput, color: '#16a34a' }} placeholder="—" />
-                          </td>
-                        </Fragment>
+                              style={{ ...styles.caseInput, color: '#16a34a' }} placeholder="—" />
+                          )}
+                        </td>
                       ))}
                     </>
                   )}
@@ -2204,6 +2189,7 @@ export default function Seance() {
             </tbody>
           </table>
           </div>
+          </>
         )}
       </div>
 
@@ -2477,6 +2463,8 @@ const styles = {
   menuEtat: { fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', background: '#f3f4f6', borderRadius: 999, padding: '1px 8px' },
   codeTag: { background: '#333333', color: '#e4f816', padding: '0.15rem 0.5rem', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '800' },
   intensiteTag: { background: '#f3f4f6', color: '#374151', padding: '0.15rem 0.5rem', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '600' },
+  vignette: { width: 52, height: 52, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0, display: 'block' },
+  caseInput: { width: 64, height: 42, boxSizing: 'border-box', textAlign: 'center', border: '1px solid #e5e7eb', borderRadius: 8, background: '#ffffff', fontSize: '0.9rem', fontWeight: 700, color: '#1a1a1a', outline: 'none', fontFamily: 'inherit', fontVariantNumeric: 'tabular-nums' },
   chargeInput: { width: '52px', textAlign: 'center', border: '1.5px solid #e5e7eb', borderRadius: '6px', padding: '0.25rem', fontSize: '0.8rem', outline: 'none' },
   cellInput: { padding: '0.25rem 0.4rem', border: '1.5px solid #e5e7eb', borderRadius: '6px', fontSize: '0.8rem', outline: 'none' },
   iconBtnSm: { background: 'white', border: '1.5px solid #e5e7eb', borderRadius: '6px', padding: '0.25rem 0.4rem', cursor: 'pointer', fontSize: '0.8rem' },
