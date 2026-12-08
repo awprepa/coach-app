@@ -988,6 +988,13 @@ async function loadExerciseWeights(cid, progId = null) {
 
   const totalSemaines = prog.semaines || allWeeks[allWeeks.length - 1] || 1
   const lastWeek = allWeeks[allWeeks.length - 1]
+  // Semaine en cours du cycle : sa colonne s'affiche même vide, comme toute semaine
+  // sautée, pour voir d'un coup d'œil ce qui n'a pas été fait
+  const semEnCours = prog.date_debut
+    ? Math.min(totalSemaines, Math.floor((Date.now() - new Date(prog.date_debut + 'T00:00:00')) / (7 * 86400000)) + 1)
+    : null
+  const derniere = Math.max(lastWeek, semEnCours || 0)
+  const semaines = Array.from({ length: derniere }, (_, i) => i + 1)
 
   // ── Tri par séance (ordre) puis par exercice (ordre) ──
   const result = Object.values(byId).sort((a, b) => {
@@ -1002,7 +1009,15 @@ async function loadExerciseWeights(cid, progId = null) {
     .filter(s => result.some(e => e.seance_id === s.id))
     .map(s => ({ ...s, exercises: result.filter(e => e.seance_id === s.id) }))
 
-  return { exercises: result, seancesWithExos, allWeeks, lastWeek, totalSemaines, rpeMoyen, progNom: prog.nom, progId: prog.id, allProgs: progs }
+  return { exercises: result, seancesWithExos, allWeeks: semaines, lastWeek, semEnCours, totalSemaines, rpeMoyen, progNom: prog.nom, progId: prog.id, allProgs: progs }
+}
+
+function IconeCamera() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" />
+    </svg>
+  )
 }
 
 export function ChargePanel({ clientId, clientPrenom, clientNom }) {
@@ -1398,7 +1413,8 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       )}
 
       {!exWeightLoading && exWeightData && exWeightData.exercises && exWeightData.exercises.length > 0 && (() => {
-        const { exercises, seancesWithExos, allWeeks, lastWeek, totalSemaines, rpeMoyen, progNom, allProgs } = exWeightData
+        const { exercises, seancesWithExos, allWeeks, lastWeek, semEnCours, totalSemaines, rpeMoyen, progNom, allProgs } = exWeightData
+        const semActive = semEnCours && semEnCours >= lastWeek ? semEnCours : lastWeek
         const nbExtraCols = 5 // Max | Sér./Reps | Évolution | Prog. % | PR
 
         // KPIs
@@ -1440,26 +1456,26 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
           const isHistoOpen = histoOpen[exo.id]
           return [
             <tr key={exo.id} style={{ borderBottom: isHistoOpen ? 'none' : '1px solid #f3f4f6' }}>
-              <td style={{ padding: '0.6rem 0.75rem', position: 'sticky', left: 0, background: 'white', zIndex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <td style={{ padding: '0.5rem 0.75rem', minWidth: 200 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   {exo.image
-                    ? <img loading="lazy" src={exo.image} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 }} />
-                    : <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: 10, background: '#eef0f2', color: '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    ? <img loading="lazy" src={exo.image} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 }} />
+                    : <div aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 10, background: '#eef0f2', color: '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                       </div>}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#1a1a1a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 240 }}>{exo.nom}</span>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button onClick={() => toggleExoHistory(exo.id)} aria-expanded={!!isHistoOpen} style={{ ...S.exoBtn, ...(isHistoOpen ? S.exoBtnOn : {}) }}>
-                        Historique
-                      </button>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1a1a1a', lineHeight: 1.25, flex: 1, minWidth: 0 }}>{exo.nom}</span>
                       {videoDemandes[exo.id]
-                        ? <button onClick={() => annulerDemandeVideo(exo.id)} title="Annuler la demande" style={{ ...S.exoBtn, ...S.exoBtnAttente }}>Vidéo en attente</button>
-                        : <button onClick={() => demanderVideo(exo.id)} style={S.exoBtn}>Demander une vidéo</button>}
+                        ? <button onClick={() => annulerDemandeVideo(exo.id)} title="Vidéo demandée : cliquer pour annuler" aria-label="Vidéo demandée, annuler la demande" style={{ ...S.iconBtn, ...S.exoBtnAttente }}><IconeCamera /></button>
+                        : <button onClick={() => demanderVideo(exo.id)} title="Demander une vidéo" aria-label="Demander une vidéo" style={S.iconBtn}><IconeCamera /></button>}
                       {maxDemandes[exo.id]
-                        ? <button onClick={() => annulerDemandeMax(exo.id)} title="Annuler la demande" style={{ ...S.exoBtn, ...S.exoBtnAttente }}>Max en attente</button>
-                        : <button onClick={() => demanderMax(exo.id)} style={S.exoBtn}>Demander un max</button>}
+                        ? <button onClick={() => annulerDemandeMax(exo.id)} title="Max demandé : cliquer pour annuler" aria-label="Max demandé, annuler la demande" style={{ ...S.iconBtn, ...S.exoBtnAttente }}>RM</button>
+                        : <button onClick={() => demanderMax(exo.id)} title="Demander un max" aria-label="Demander un max" style={S.iconBtn}>RM</button>}
                     </div>
+                    <button onClick={() => toggleExoHistory(exo.id)} aria-expanded={!!isHistoOpen} style={{ ...S.histoBtn, ...(isHistoOpen ? S.exoBtnOn : {}) }}>
+                      {isHistoOpen ? 'Masquer l\u2019historique' : 'Historique'}
+                    </button>
                   </div>
                 </div>
               </td>
@@ -1548,7 +1564,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                 <div style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: '0.1rem' }}>{progNom}</div>
               </div>
               <div style={{ padding: '3px 10px', borderRadius: 999, background: '#eff6ff', color: '#3b82f6', fontSize: '0.68rem', fontWeight: 700, border: '1px solid #bfdbfe', whiteSpace: 'nowrap' }}>
-                Semaine {lastWeek} / {totalSemaines}
+                Semaine {semActive} / {totalSemaines}
               </div>
             </div>
 
@@ -1585,10 +1601,10 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                 <thead>
                   <tr style={{ background: '#fafafa' }}>
-                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', position: 'sticky', left: 0, background: '#fafafa' }}>Exercice</th>
+                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Exercice</th>
                     {allWeeks.map(w => (
                       <th key={w} style={{ padding: '0.55rem 0.3rem', textAlign: 'center', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>
-                        <span style={{ display: 'inline-block', minWidth: 40, padding: '3px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 800, ...(w === lastWeek ? { background: '#333333', color: '#e4f816' } : { color: '#333333' }) }}>S{w}</span>
+                        <span style={{ display: 'inline-block', minWidth: 40, padding: '3px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 800, ...(w === semActive ? { background: '#333333', color: '#e4f816' } : { color: '#333333' }) }}>S{w}</span>
                       </th>
                     ))}
                     <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Max</th>
@@ -1605,7 +1621,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                       {seance.nom && (
                         <tr key={`seance-header-${seance.id ?? si}`}>
                           <td colSpan={1 + allWeeks.length + nbExtraCols}
-                            style={{ padding: '0.45rem 0.75rem', background: '#f0f4ff', borderTop: si > 0 ? '2px solid #dde3f4' : undefined, borderBottom: '1px solid #dde3f4', position: 'sticky', left: 0 }}>
+                            style={{ padding: '0.45rem 0.75rem', background: '#f0f4ff', borderTop: si > 0 ? '2px solid #dde3f4' : undefined, borderBottom: '1px solid #dde3f4' }}>
                             <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#3b5bdb', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                               {seance.nom}
                             </span>
@@ -1616,7 +1632,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                       {seance.exercises.map(exo => renderExoRow(exo))}
                       {/* Mini récap par séance */}
                       <tr key={`recap-${seance.id ?? si}`} style={{ background: '#fafbff' }}>
-                        <td style={{ padding: '0.4rem 0.75rem', fontSize: '0.68rem', fontWeight: 700, color: '#6b7280', position: 'sticky', left: 0, background: '#fafbff' }}>moy.</td>
+                        <td style={{ padding: '0.4rem 0.75rem', fontSize: '0.68rem', fontWeight: 700, color: '#6b7280', background: '#fafbff' }}>moy.</td>
                         {allWeeks.map(w => {
                           const vals = seance.exercises.filter(e => !e.pdc).map(e => e.weeks[w]?.poids).filter(Boolean)
                           if (!vals.length) return <td key={w} style={{ padding: '0.3rem 0.3rem', textAlign: 'center', color: '#6b7280', fontSize: '0.68rem' }}>—</td>
@@ -1767,12 +1783,13 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
 
 const S = {
   // Tableau des charges (vue « une mesure à la fois »)
-  exoBtn: { background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 8, padding: '0 10px', minHeight: 30, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
+  iconBtn: { width: 28, height: 28, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 7, fontSize: '0.66rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' },
+  histoBtn: { alignSelf: 'flex-start', background: 'white', border: '1px solid #e5e7eb', color: '#6b7280', borderRadius: 6, padding: '0 8px', minHeight: 22, fontSize: '0.66rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
   exoBtnOn: { background: '#333333', borderColor: '#333333', color: '#e4f816' },
   exoBtnAttente: { background: '#fffbeb', borderColor: '#fde68a', color: '#b45309' },
-  caseTd: { padding: '0.35rem 0.25rem', textAlign: 'center' },
-  casePleine: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 58, height: 42, margin: '0 auto', boxSizing: 'border-box', border: '1px solid #e5e7eb', borderRadius: 8, background: '#ffffff', fontWeight: 700, fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' },
-  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 58, height: 42, margin: '0 auto', boxSizing: 'border-box', border: '1px dashed #e5e7eb', borderRadius: 8, background: '#fafafa', color: '#c4c7cc', fontSize: '0.88rem' },
+  caseTd: { padding: '0.3rem 0.15rem', textAlign: 'center' },
+  casePleine: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 50, height: 38, margin: '0 auto', boxSizing: 'border-box', border: '1px solid #e5e7eb', borderRadius: 8, background: '#ffffff', fontWeight: 700, fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' },
+  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 50, height: 38, margin: '0 auto', boxSizing: 'border-box', border: '1px dashed #e5e7eb', borderRadius: 8, background: '#fafafa', color: '#c4c7cc', fontSize: '0.88rem' },
   page: { padding: '2rem', maxWidth: '1100px', margin: '0 auto', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   header: { marginBottom: '1.25rem' },
   title: { fontSize: '1.4rem', fontWeight: '700', color: '#111827' },
