@@ -86,7 +86,7 @@ const AVEC_BARRE = [
   /^\/$/, /^\/client\/accueil$/, /^\/client\/mon-programme$/, /^\/client\/programme\//, /^\/client\/seance\//,
   /^\/client\/nutrition(\/(plan|profil))?$/, /^\/client\/messages$/, /^\/client\/competition$/,
   /^\/client\/gps$/, /^\/client\/progression$/, /^\/client\/notifications$/, /^\/client\/tests$/,
-  /^\/client\/profil$/, /^\/client\/wellness$/, /^\/client\/photos$/,
+  /^\/client\/profil$/, /^\/client\/wellness$/, /^\/client\/photos$/, /^\/client\/bilan$/,
 ]
 
 const MARGE = 20 // même distance au bas et aux côtés de l'écran

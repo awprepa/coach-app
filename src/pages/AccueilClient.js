@@ -20,6 +20,7 @@ import { loadClientAllSets, loadClientBodyweight } from '../data/exerciseHistory
 import { computeExerciseXp, levelFromXp } from '../data/xpSystem'
 import { isoLocal } from '../utils/dates'
 import EnTeteClient from '../components/EnTeteClient'
+import CarteBilan from '../components/CarteBilan'
 import useEtatMemorise from '../hooks/useEtatMemorise'
 import { useAuRetourOnglet } from '../context/OngletContext'
 
@@ -353,6 +354,8 @@ export default function AccueilClient() {
             Activer les notifications push
           </button>
         )}
+
+        <CarteBilan clientId={client.id} />
 
         {prochaineSeance && (
           <div role="button" tabIndex={0}

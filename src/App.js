@@ -27,6 +27,7 @@ const ProgrammeClient      = lazy(() => import('./pages/client/ProgrammeClient')
 const SeanceClient         = lazy(() => import('./pages/client/SeanceClient'))
 const TestsClient          = lazy(() => import('./pages/client/TestsClient'))
 const WellnessClient       = lazy(() => import('./pages/client/WellnessClient'))
+const BilanMois            = lazy(() => import('./pages/client/BilanMois'))
 const GPSClient            = lazy(() => import('./pages/client/GPSClient'))
 const MonProgrammeClient        = lazy(() => import('./pages/client/MonProgrammeClient'))
 const SeancePonctuelleClient    = lazy(() => import('./pages/client/SeancePonctuelleClient'))
@@ -624,6 +625,7 @@ function App() {
               <Route path="/client/seance/:id"           element={<WithNotifs><SeanceClient /></WithNotifs>} />
               <Route path="/client/tests"                element={<WithNotifs><TestsClient /></WithNotifs>} />
               <Route path="/client/wellness"             element={<WithNotifs><WellnessClient /></WithNotifs>} />
+              <Route path="/client/bilan"                element={<WithNotifs><BilanMois /></WithNotifs>} />
               <Route path="/client/gps"                  element={<WithNotifs><GPSClient /></WithNotifs>} />
               <Route path="/client/mon-programme"           element={<WithNotifs>{null}</WithNotifs>} />
               <Route path="/client/seance-ponctuelle/:id" element={<WithNotifs><SeancePonctuelleClient /></WithNotifs>} />
