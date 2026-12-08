@@ -8,6 +8,7 @@ import AgendaSemaine, { LogoMini } from '../components/AgendaSemaine'
 import SuiviClients, { ResumeEquipes } from '../components/SuiviClients'
 import Icon from '../components/Icon'
 import { isoLocal } from '../utils/dates'
+import { idsAvecProgrammePerso } from '../utils/programmePerso'
 
 // Tableau de bord coach, sur une seule page :
 // - en haut, le résumé de la semaine (un clic sur un jour l'affiche à droite) ;
@@ -85,7 +86,7 @@ export default function Dashboard() {
       supabase.from('wellness').select('client_id, date').order('date', { ascending: false }),
       supabase.from('evenements').select('*, clients(prenom, nom)')
         .gte('date', start).lte('date', end).order('date', { ascending: true }),
-      supabase.from('programmes').select('id, client_id, nom, semaines, date_debut'),
+      supabase.from('programmes').select('id, client_id, groupe_id, nom, semaines, date_debut'),
       supabase.from('groupes').select('*').order('created_at'),
       supabase.from('groupe_membres').select('client_id, groupe_id'),
     ])
@@ -184,8 +185,9 @@ export default function Dashboard() {
     return g ? <LogoGroupe groupe={g} size={size} /> : null
   }
 
-  // Clients individuels (pas membres d'un groupe, actifs)
-  const clientsIndividuels = clientsActifs.filter(c => !equipeDe[c.id])
+  // Clients individuels (pas membres d'un groupe, ou joueurs de groupe en favori / avec programme perso en cours, actifs)
+  const progPerso = idsAvecProgrammePerso(programmes)
+  const clientsIndividuels = clientsActifs.filter(c => !equipeDe[c.id] || c.favori || progPerso.has(c.id))
 
   // Résumé par équipe : effectif, wellness du jour, moyenne, wellness bas
   const parEquipe = {}

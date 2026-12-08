@@ -95,6 +95,7 @@ export default function FicheClient() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [client, setClient] = useState(null)
+  const [dansGroupe, setDansGroupe] = useState(false) // joueur de groupe → peut être mis en favori
   const [blessure, setBlessure] = useState(null)
   const [programmes, setCycles] = useState([])
   const [loading, setLoading] = useState(true)
@@ -205,10 +206,22 @@ export default function FicheClient() {
   }
 
   async function fetchClient() {
-    const { data, error } = await supabase.from('clients').select('*, categories(id, nom, couleur)').eq('id', id).single()
-    if (error) console.error(error)
+    const [{ data, error }, { count }] = await Promise.all([
+      supabase.from('clients').select('*, categories(id, nom, couleur)').eq('id', id).single(),
+      supabase.from('groupe_membres').select('client_id', { count: 'exact', head: true }).eq('client_id', id),
+    ])
+    if (error) { console.error(error); setClient(null) }
     else { setClient(data); setNotesCoach(data.notes_coach || '') }
+    setDansGroupe((count || 0) > 0)
     setLoading(false)
+  }
+
+  // Favori : le joueur de groupe apparaît aussi dans la liste des clients
+  async function basculerFavori() {
+    const favori = !client.favori
+    setClient(c => ({ ...c, favori }))
+    const { error } = await supabase.from('clients').update({ favori }).eq('id', id)
+    if (error) { console.error(error); setClient(c => ({ ...c, favori: !favori })) }
   }
 
   async function fetchBlessure() {
@@ -457,7 +470,9 @@ export default function FicheClient() {
     setNutritionAdher(adher)
   }
 
-  if (!id || loading || !client) return (
+  // Premier chargement seulement : ensuite, en changeant de client, la page
+  // reste en place (liste de gauche comprise) et la fiche se fond.
+  if (!id || !client) return (
     <div style={styles.shell}>
       <ClientListSidebar activeId={id} onSelect={cid => navigate(`/client/${cid}`)} />
       <div style={{ ...styles.loading, flex: 1 }}>
@@ -475,8 +490,11 @@ export default function FicheClient() {
       {/* Adaptations responsive : sous 1100px on masque la liste de gauche,
           sous 860px la colonne infos passe au-dessus du contenu principal. */}
       <style>{`
-        .fc-listcol{ width:240px; flex-shrink:0; overflow-x:hidden; transition:width 0.2s ease; }
+        .fc-listcol{ width:240px; flex-shrink:0; overflow-x:hidden; transition:width 0.22s cubic-bezier(0.2, 0, 0, 1); }
         .fc-listcol.collapsed{ width:0; }
+        @keyframes fcEntree{ from{ opacity:0; } to{ opacity:1; } }
+        .fc-entree{ animation: fcEntree 0.25s ease-out backwards; }
+        @media (prefers-reduced-motion: reduce){ .fc-entree{ animation:none; } .fc-listcol{ transition:none; } }
         .fc-edgezone{ position:fixed; top:0; left:0; width:14px; height:100vh; z-index:50; }
         @media (max-width: 1100px){ .fc-listcol{ display:none !important; } .fc-edgezone{ display:none !important; } }
         @media (max-width: 860px){
@@ -502,7 +520,8 @@ export default function FicheClient() {
         </svg>
       </button>
 
-      <div className="fc-shell" style={{ display: 'flex', flex: 1, minWidth: 0 }}>
+      <div key={client.id} className="fc-shell fc-entree" aria-busy={loading}
+        style={{ display: 'flex', flex: 1, minWidth: 0, opacity: loading ? 0.35 : 1, pointerEvents: loading ? 'none' : 'auto', transition: 'opacity 0.15s ease' }}>
       <div className="fc-sidecol" style={styles.sideCol}>
       <button onClick={() => navigate('/')} style={styles.backBtn}>← Retour</button>
 
@@ -518,6 +537,14 @@ export default function FicheClient() {
               <div style={{ minWidth: 0 }}>
                 <h1 style={styles.clientNameLeft}>{client.prenom} {client.nom}</h1>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.3rem' }}>
+                  {dansGroupe && (
+                    <button onClick={basculerFavori} aria-pressed={!!client.favori}
+                      title={client.favori ? 'Retirer de la liste des clients' : 'Ajouter à la liste des clients'}
+                      style={{ ...styles.badge, display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer', fontFamily: 'inherit', border: 'none', background: client.favori ? '#fef9c3' : '#f3f4f6', color: client.favori ? '#a16207' : '#6b7280' }}>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill={client.favori ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>
+                      {client.favori ? 'Favori' : 'Mettre en favori'}
+                    </button>
+                  )}
                   {client.offre && (
                     <span style={{ ...styles.badge, ...offreBadge(client.offre) }}>
                       {offreLabel(client.offre)}
@@ -718,6 +745,7 @@ export default function FicheClient() {
         ))}
       </div>
 
+      <div key={activeTab} className="fc-entree">
       {/* Onglet Entraînement — Charge + Progression */}
       {activeTab === 'perf' && client && (
         <div style={{ marginTop: '1rem' }}>
@@ -1361,6 +1389,8 @@ export default function FicheClient() {
           onSaved={async () => { await fetchClient(); setEditMode(false) }}
         />
       )}
+
+      </div>
 
       {/* ── Modal envoyer un contrat ── */}
       {showContratModal === 'envoyer' && (
