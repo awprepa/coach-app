@@ -35,6 +35,7 @@ class OfflineBuilder {
   lt(c, v)                { this._real = this._real.lt(c, v);        return this }
   not(c, op, v)           { this._real = this._real.not(c, op, v);   return this }
   or(f, opts)             { this._real = this._real.or(f, opts);     return this }
+  ilike(c, v)             { this._real = this._real.ilike(c, v);     return this }
   filter(c, op, v)        { this._real = this._real.filter(c, op, v); return this }
   contains(c, v)          { this._real = this._real.contains(c, v);  return this }
   overlaps(c, v)          { this._real = this._real.overlaps(c, v);  return this }

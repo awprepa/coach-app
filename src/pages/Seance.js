@@ -3,7 +3,6 @@ import SeanceAIModal from '../components/SeanceAIModal'
 import SeanceTerrainCoach from './SeanceTerrainCoach'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { autoLinkBiblio } from '../utils/exerciceMatch'
 import ChoixBibliotheque from '../components/ChoixBibliotheque'
 import { searchFreeExDB } from '../utils/freeExerciseDB'
@@ -131,6 +130,7 @@ export default function Seance() {
   const [libraryImagePreview, setLibraryImagePreview] = useState(null)
   const libraryFileRef = useRef(null)
   const [nomSuggestions, setNomSuggestions] = useState([])
+  const [apercu, setApercu] = useState(null) // GIF / image de l'exercice choisi dans la zone d'ajout
   const [editNomSuggestions, setEditNomSuggestions] = useState([])
   const [templateSaved, setTemplateSaved] = useState(false)
   const [progSaved, setProgSaved] = useState({})   // { [exId]: true } flash feedback
@@ -151,6 +151,7 @@ export default function Seance() {
     autoLinkResolverRef.current = null
   }
   const [showAIModal, setShowAIModal] = useState(false)
+  const [ouvert, setOuvert] = useState(null) // tuile du haut ouverte : 'echauff' | 'cardio' | 'notes'
   // Cardio — objet { [semaine]: { type, duree_min, intensite, note, media_url } | null }
   const [cardioDebut, setCardioDebut]       = useState({})
   const [cardioFin, setCardioFin]           = useState({})
@@ -189,7 +190,7 @@ export default function Seance() {
   useEffect(() => { fetchSeance(); fetchBiblioFull() }, [])
 
   async function fetchBiblioFull() {
-    const { data } = await supabase.from('bibliotheque_exercices').select('id, nom').order('nom')
+    const { data } = await supabase.from('bibliotheque_exercices').select('id, nom, categorie, image_url').order('nom')
     if (data) setBiblioFull(data)
   }
 
@@ -282,29 +283,24 @@ export default function Seance() {
     }
   }
 
-  async function searchBiblio(query) {
-    if (!query.trim()) { setBiblioResults([]); return }
-    const { data } = await supabase.from('bibliotheque_exercices')
-      .select('id, nom, categorie, image_url').ilike('nom', `%${query}%`).limit(8)
-    setBiblioResults(data || [])
+  // Recherche dans la bibliothèque déjà chargée (sans accents ni majuscules).
+  const sansAccent = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  function chercherBiblio(query, n) {
+    const q = sansAccent(query)
+    if (!q) return []
+    const mots = q.split(/\s+/)
+    return biblioFull.filter(ex => { const nom = sansAccent(ex.nom); return mots.every(m => nom.includes(m)) })
+      .sort((a, b) => sansAccent(a.nom).indexOf(mots[0]) - sansAccent(b.nom).indexOf(mots[0]) || a.nom.length - b.nom.length)
+      .slice(0, n)
   }
-
-  async function searchNom(query) {
-    if (!query.trim()) { setNomSuggestions([]); return }
-    const { data } = await supabase.from('bibliotheque_exercices')
-      .select('id, nom, categorie, image_url').ilike('nom', `%${query}%`).limit(6)
-    setNomSuggestions(data || [])
-  }
-
-  async function searchEditNom(query) {
-    if (!query.trim()) { setEditNomSuggestions([]); return }
-    const { data } = await supabase.from('bibliotheque_exercices')
-      .select('id, nom, categorie, image_url').ilike('nom', `%${query}%`).limit(6)
-    setEditNomSuggestions(data || [])
-  }
+  function searchBiblio(query) { setBiblioResults(chercherBiblio(query, 8)) }
+  function searchNom(query) { setNomSuggestions(chercherBiblio(query, 6)) }
+  function searchEditNom(query) { setEditNomSuggestions(chercherBiblio(query, 6)) }
 
   function selectFromBiblio(ex) {
     setForm(f => ({ ...f, nom: ex.nom, bibliotheque_id: ex.id }))
+    setApercu(ex.image_url || null)
+    setNomSuggestions([])
     setBiblioSearch('')
     setBiblioResults([])
     setShowFullLibrary(false)
@@ -372,6 +368,8 @@ export default function Seance() {
       setSaveToLibrary(false)
       setLibraryImageFile(null)
       setLibraryImagePreview(null)
+      setApercu(null)
+      setNomSuggestions([])
     }
   }
 
@@ -1077,11 +1075,6 @@ export default function Seance() {
     if (!letter) return {}
     return { background: (letter.charCodeAt(0) - 65) % 2 ? '#f7f7f7' : 'white' }
   }
-  const graphData = colSemaines.map(s => ({
-    name: `S${s}`,
-    'RPE cible': rpeSeances[s]?.rpe_cible || null,
-    'RPE réel': rpeSeances[s]?.rpe_reel || null,
-  }))
 
   return (
     <div style={styles.page}>
@@ -1135,10 +1128,52 @@ export default function Seance() {
         </div>
       </div>
 
-      {/* Échauffement et notes du joueur, puis les deux cartes cardio : le haut de la page reste compact */}
+      {/* Haut compact : 3 tuiles résumé ; un clic ouvre le détail en pleine largeur juste en dessous */}
+      {(() => {
+        const cardioTxt = (label, all) => {
+          const c = colSemaines.map(s => all[s]).find(c => c?.type)
+          return c ? `${label} : ${c.type.toLowerCase()}${c.duree_min ? ` ${c.duree_min} min` : ''}` : `${label} : rien`
+        }
+        const nbCardio = colSemaines.filter(s => cardioDebut[s]?.type || cardioFin[s]?.type).length
+        const tuiles = [
+          { cle: 'echauff', titre: 'Échauffement',
+            compte: echauffement.length ? `${echauffement.length} exercice${echauffement.length > 1 ? 's' : ''}` : '',
+            puces: echauffement.length
+              ? [...echauffement.slice(0, 3).map(l => `${l.groupe ? l.groupe + ' · ' : ''}${l.nom}${l.reps ? ' ' + l.reps : ''}`), ...(echauffement.length > 3 ? [`+ ${echauffement.length - 3}`] : [])]
+              : ['Aucun échauffement'] },
+          { cle: 'cardio', titre: 'Cardio',
+            compte: cardioBlocs.length ? `${cardioBlocs.length} bloc${cardioBlocs.length > 1 ? 's' : ''}` : nbCardio ? `${nbCardio} sem.` : '',
+            puces: [cardioTxt('Avant', cardioDebut), cardioTxt('Après', cardioFin), ...(cardioBlocs.length ? [`${cardioBlocs.length} bloc${cardioBlocs.length > 1 ? 's' : ''} en texte libre`] : [])] },
+          { cle: 'notes', titre: 'Notes du joueur',
+            compte: notesClient.length ? `${notesClient.length} note${notesClient.length > 1 ? 's' : ''}` : '',
+            puces: notesClient.length
+              ? notesClient.slice(0, 2).map(n => `S${n.semaine} : ${n.non_effectuee && !(n.texte || '').trim() ? 'non effectuée' : (n.texte || '').trim().slice(0, 40) + ((n.texte || '').trim().length > 40 ? '…' : '')}`)
+              : ['Aucune note'] },
+        ]
+        return (
+          <div style={styles.tuiles}>
+            {tuiles.map(t => (
+              <button key={t.cle} type="button" onClick={() => setOuvert(o => o === t.cle ? null : t.cle)} aria-expanded={ouvert === t.cle}
+                style={{ ...styles.tuile, borderColor: ouvert === t.cle ? '#333333' : 'transparent' }}>
+                <span style={styles.tuileTete}>
+                  <span style={{ ...styles.sectionTitle, margin: 0, flex: 1 }}>{t.titre}</span>
+                  {t.compte && <span style={styles.tuileCompte}>{t.compte}</span>}
+                  <span style={styles.tuileChevron}><Chevron haut={ouvert === t.cle} /></span>
+                </span>
+                <span style={styles.tuilePuces}>
+                  {t.puces.map((p, i) => <span key={i} style={styles.puce}>{p}</span>)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )
+      })()}
+
+      {(ouvert === 'echauff' || ouvert === 'notes') && (
       <div style={styles.hautSeance}>
       {/* ── Échauffement ── */}
-      <div style={{ ...styles.card, minWidth: 0, flex: '1.6 1 520px' }}>
+      {ouvert === 'echauff' && (
+      <div style={{ ...styles.card, minWidth: 0, flex: '1 1 100%' }}>
         <div style={styles.carteTete}>
           <p style={{ ...styles.sectionTitle, margin: 0, flex: 1 }}>Échauffement</p>
           <button onClick={() => { setShowEchauffPaste(v => !v); setEchauffParsed(null); setEchauffPasteText('') }} style={styles.btnPetit} aria-expanded={showEchauffPaste}>
@@ -1363,9 +1398,12 @@ export default function Seance() {
         </div>
       </div>
 
-      {/* ── Notes du joueur, à droite de l'échauffement ── */}
-      <div style={{ ...styles.card, minWidth: 0, flex: '1 1 320px' }}>
-        <p style={styles.sectionTitle}>Notes du client</p>
+      )}
+
+      {/* ── Notes du joueur ── */}
+      {ouvert === 'notes' && (
+      <div style={{ ...styles.card, minWidth: 0, flex: '1 1 100%' }}>
+        <p style={styles.sectionTitle}>Notes du joueur</p>
         {notesClient.length === 0 ? (
           <p style={{ margin: 0, fontSize: '0.85rem', color: '#6b7280' }}>Pas encore de note du joueur sur cette séance.</p>
         ) : (
@@ -1383,9 +1421,12 @@ export default function Seance() {
           </div>
         )}
       </div>
+      )}
       </div>
+      )}
 
-      {/* Les deux cartes cardio côte à côte, sous l'échauffement */}
+      {/* Les deux cartes cardio côte à côte, quand la tuile Cardio est ouverte */}
+      {ouvert === 'cardio' && (
       <div style={styles.hautSeance}>
       {/* ── Blocs cardio (texte libre) ── */}
       <div style={{ ...styles.card, minWidth: 0, flex: '1 1 400px' }}>
@@ -1544,69 +1585,49 @@ export default function Seance() {
         })}
       </div>
       </div>
+      )}
 
-      {/* RPE : saisie par semaine et courbe dans la même carte */}
-      <div style={styles.card}>
-        <p style={styles.sectionTitle}>Intensité de la séance (RPE)</p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', alignItems: 'center' }}>
-          <div style={{ overflowX: 'auto', flex: '1 1 360px', minWidth: 0 }}>
-            <table style={styles.rpeTable}>
-              <thead>
-                <tr>
-                  <th style={styles.rpeThLabel}></th>
-                  {colSemaines.map(s => <th key={s} style={styles.rpeTh}>S{s}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style={styles.rpeTdLabel}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <svg width="18" height="4" aria-hidden="true"><line x1="0" y1="2" x2="18" y2="2" stroke="#9ca3af" strokeWidth="2" strokeDasharray="4 3" /></svg>
-                      Cible
-                    </span>
-                  </td>
+      {/* RPE : la courbe est dessinée dans les mêmes colonnes que les cases S1, S2… */}
+      {(() => {
+        const n = colSemaines.length
+        const y = v => 52 - ((Math.min(10, Math.max(4, v)) - 4) / 6) * 48 // échelle RPE 4 à 10
+        const points = champ => colSemaines
+          .map((s, i) => { const v = parseFloat(String(rpeSeances[s]?.[champ] ?? '').replace(',', '.')); return Number.isFinite(v) ? `${i * 100 + 50},${y(v)}` : null })
+          .filter(Boolean).join(' ')
+        const grille = { display: 'grid', gridTemplateColumns: `128px repeat(${n}, minmax(44px, 1fr))`, alignItems: 'center', rowGap: 6, minWidth: 128 + n * 44 }
+        return (
+          <div style={{ ...styles.card, padding: '12px 14px', marginBottom: '1rem', overflowX: 'auto' }}>
+            <div style={grille}>
+              <span style={{ ...styles.sectionTitle, margin: 0 }}>Intensité (RPE)</span>
+              {colSemaines.map(s => <span key={s} style={styles.rpeSem}>S{s}</span>)}
+
+              <span style={{ fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.35, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><svg width="18" height="4" aria-hidden="true"><line x1="0" y1="2" x2="18" y2="2" stroke="#9ca3af" strokeWidth="2" strokeDasharray="4 3" /></svg>Cible</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><svg width="18" height="4" aria-hidden="true"><line x1="0" y1="2" x2="18" y2="2" stroke="#333333" strokeWidth="2.5" /></svg>Réel</span>
+              </span>
+              <svg viewBox={`0 0 ${n * 100} 56`} preserveAspectRatio="none" aria-hidden="true" style={{ gridColumn: `2 / span ${n}`, width: '100%', height: 56, display: 'block' }}>
+                <line x1="0" y1={y(7)} x2={n * 100} y2={y(7)} stroke="#f3f4f6" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                <polyline points={points('rpe_cible')} fill="none" stroke="#9ca3af" strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+                <polyline points={points('rpe_reel')} fill="none" stroke="#333333" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+              </svg>
+
+              {[['rpe_cible', 'Cible'], ['rpe_reel', 'Réel']].map(([champ, label]) => (
+                <Fragment key={champ}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#374151' }}>{label}</span>
                   {colSemaines.map(s => (
-                    <td key={s} style={styles.rpeTd}>
+                    <span key={s} style={{ display: 'flex', justifyContent: 'center', padding: '0 4px' }}>
                       <input type="number" min="1" max="10" step="0.5"
-                        defaultValue={rpeSeances[s]?.rpe_cible || ''}
-                        onBlur={e => updateRpeSeance(s, 'rpe_cible', e.target.value)}
-                        style={styles.rpeInput} placeholder="—" aria-label={`RPE cible S${s}`} />
-                    </td>
-                  ))}
-                </tr>
-                <tr>
-                  <td style={styles.rpeTdLabel}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <svg width="18" height="4" aria-hidden="true"><line x1="0" y1="2" x2="18" y2="2" stroke="#333333" strokeWidth="2.5" /></svg>
-                      Réel
+                        defaultValue={rpeSeances[s]?.[champ] || ''}
+                        onBlur={e => updateRpeSeance(s, champ, e.target.value)}
+                        style={styles.rpeInput} placeholder="—" aria-label={`RPE ${label.toLowerCase()} S${s}`} />
                     </span>
-                  </td>
-                  {colSemaines.map(s => (
-                    <td key={s} style={styles.rpeTd}>
-                      <input type="number" min="1" max="10" step="0.5"
-                        defaultValue={rpeSeances[s]?.rpe_reel || ''}
-                        onBlur={e => updateRpeSeance(s, 'rpe_reel', e.target.value)}
-                        style={styles.rpeInput} placeholder="—" aria-label={`RPE réel S${s}`} />
-                    </td>
                   ))}
-                </tr>
-              </tbody>
-            </table>
+                </Fragment>
+              ))}
+            </div>
           </div>
-          <div style={{ flex: '2 1 420px', minWidth: 0 }}>
-            <ResponsiveContainer width="100%" height={150}>
-              <LineChart data={graphData} margin={{ top: 8, right: 12, bottom: 0, left: -20 }}>
-                <CartesianGrid stroke="#f3f4f6" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 10]} ticks={[0, 5, 10]} tick={{ fontSize: 12, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: '10px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', fontSize: '0.8rem' }} />
-                <Line type="monotone" dataKey="RPE cible" stroke="#9ca3af" strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3, fill: '#9ca3af' }} connectNulls />
-                <Line type="monotone" dataKey="RPE réel" stroke="#333333" strokeWidth={2.5} dot={{ r: 4, fill: '#333333' }} connectNulls />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
+        )
+      })()}
 
       {/* Table exercices */}
       <div style={{ ...styles.card, marginTop: '1rem', overflowX: 'hidden', padding: editAllMode ? '1.25rem 1rem' : '1.25rem 1.5rem' }}>
@@ -2193,114 +2214,129 @@ export default function Seance() {
         )}
       </div>
 
-      {/* Formulaire ajout */}
-      <div style={{ ...styles.card, marginTop: '1rem' }}>
-        <div style={styles.carteTete}>
-          <p style={{ ...styles.sectionTitle, margin: 0, flex: 1 }}>Ajouter un exercice</p>
-          {form.bibliotheque_id && (
-            <span style={styles.lie}>
-              <Icon name="check" size={14} style={{ color: '#16a34a' }} />
-              Lié à la bibliothèque
-              <button type="button" onClick={() => setForm(f => ({ ...f, bibliotheque_id: null }))} style={{ ...styles.actionBtn, width: 28, height: 28 }} title="Délier" aria-label="Délier de la bibliothèque">
-                <Icon name="x" size={12} />
+      {/* Ajout d'exercice : recherche avec les GIF à gauche, fiche de l'exercice choisi à droite */}
+      <div style={{ ...styles.card, marginTop: '1rem', padding: 14 }}>
+        {showFullLibrary && (
+          <ChoixBibliotheque onChoisir={selectFromBiblio} onFermer={() => setShowFullLibrary(false)} />
+        )}
+        <form onSubmit={ajouterExercice} style={styles.ajout}>
+          {/* Recherche */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, flex: '1 1 320px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <p style={{ ...styles.sectionTitle, margin: 0, flex: 1 }}>Ajouter un exercice</p>
+              <button type="button" onClick={() => setShowFullLibrary(true)} style={styles.btnPetit}>
+                <Icon name="search" size={14} /> Toute la bibliothèque
               </button>
-            </span>
-          )}
-          <button type="button" onClick={() => setShowFullLibrary(true)} style={{ ...styles.btnPrimary, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <Icon name="search" size={16} /> Choisir dans la bibliothèque
-          </button>
-        </div>
-
-          {showFullLibrary && (
-            <ChoixBibliotheque onChoisir={selectFromBiblio} onFermer={() => setShowFullLibrary(false)} />
-          )}
-
-        <form onSubmit={ajouterExercice}>
-          <div style={styles.formAjout}>
-            <div style={{ ...styles.champ, flex: '0 0 72px' }}>
-              <label style={styles.champLabel} htmlFor="aj-code">Code</label>
-              <input id="aj-code" name="code" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="A1" style={styles.champInput} />
             </div>
-            {/* Champ nom avec suggestions bibliothèque */}
-            <div style={{ ...styles.champ, flex: '3 1 220px', position: 'relative' }}>
-              <label style={styles.champLabel} htmlFor="aj-nom">Exercice</label>
-              <input id="aj-nom"
-                name="nom" value={form.nom}
-                onChange={e => { setForm({ ...form, nom: e.target.value, bibliotheque_id: null }); searchNom(e.target.value) }}
-                onBlur={() => setTimeout(() => setNomSuggestions([]), 150)}
-                placeholder="Nom de l'exercice"
-                style={styles.champInput}
-              />
-              {nomSuggestions.length > 0 && (
-                <div style={styles.suggDropdown}>
-                  {nomSuggestions.map(ex => (
-                    <div role="button" tabIndex={0} key={ex.id}
-                      onClick={() => { setForm(f => ({ ...f, nom: ex.nom, bibliotheque_id: ex.id })); setNomSuggestions([]) }}
-                      style={styles.suggItem}
-                      onMouseEnter={e => e.currentTarget.style.background = '#f9fafb'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'white'}
-                    >
-                      {ex.image_url && <img loading="lazy" src={ex.image_url} alt="" style={styles.suggImg} />}
-                      <span>{ex.nom}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div style={styles.recherche}>
+              <Icon name="search" size={16} style={{ color: '#6b7280', flexShrink: 0 }} />
+              <input id="aj-nom" name="nom" value={form.nom} autoComplete="off"
+                onChange={e => { setForm({ ...form, nom: e.target.value, bibliotheque_id: null }); setApercu(null); searchNom(e.target.value) }}
+                placeholder="Chercher un exercice (ex. squat)" aria-label="Nom de l'exercice"
+                style={styles.rechercheInput} />
             </div>
-            {['series', 'repetitions', 'tempo', 'recuperation'].map(name => (
-              <div key={name} style={styles.champ}>
-                <label style={styles.champLabel} htmlFor={`aj-${name}`}>{{ series: 'Séries', repetitions: 'Reps', tempo: 'Tempo', recuperation: 'Récup' }[name]}</label>
-                <input id={`aj-${name}`} name={name} value={form[name]} onChange={e => setForm({ ...form, [e.target.name]: e.target.value })}
-                  style={styles.champInput} />
+            {nomSuggestions.length > 0 && (
+              <div style={styles.resultats}>
+                {nomSuggestions.map(ex => {
+                  const choisi = form.bibliotheque_id === ex.id
+                  return (
+                    <button type="button" key={ex.id} onClick={() => selectFromBiblio(ex)} aria-pressed={choisi}
+                      style={{ ...styles.resultat, border: choisi ? '2px solid #333333' : '1px solid #e5e7eb' }}>
+                      {ex.image_url
+                        ? <img loading="lazy" src={ex.image_url} alt="" style={styles.resultatImg} />
+                        : <span aria-hidden="true" style={{ ...styles.resultatImg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af' }}><Icon name="image" size={20} /></span>}
+                      <span style={styles.resultatNom}>{ex.nom}</span>
+                    </button>
+                  )
+                })}
               </div>
-            ))}
-            <div style={styles.champ}>
-            <label style={styles.champLabel} htmlFor="aj-intensite">Intensité</label>
-            <select id="aj-intensite" name="type_intensite" value={form.type_intensite} onChange={e => setForm({ ...form, type_intensite: e.target.value })} style={styles.champInput}>
-              <option value="">—</option>
-              <option value="RPE">RPE</option>
-              <option value="RIR">RIR</option>
-              <option value="% 1RM">% 1RM</option>
-              <option value="Vitesse">Vitesse</option>
-              <option value="Libre">Libre</option>
-            </select>
-            </div>
-            <div style={styles.champ}>
-              <label style={styles.champLabel} htmlFor="aj-valeur">Valeur</label>
-              <input id="aj-valeur" name="valeur_intensite" value={form.valeur_intensite} onChange={e => setForm({ ...form, valeur_intensite: e.target.value })} style={styles.champInput} />
-            </div>
-            {/* Lien média */}
-            <div style={{ ...styles.champ, flex: '2 1 200px' }}>
-              <label style={styles.champLabel} htmlFor="aj-media">Lien vidéo ou image</label>
-              <input id="aj-media" name="media_url" value={form.media_url} onChange={e => setForm({ ...form, media_url: e.target.value })}
-                placeholder="Facultatif" style={styles.champInput} />
-            </div>
+            )}
+            <p style={{ margin: 0, fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.45 }}>
+              Pas dans la liste ? Garde le nom tapé et ajoute-le quand même : il pourra être enregistré dans la bibliothèque.
+            </p>
           </div>
 
-          {/* Option sauvegarde bibliothèque, puis bouton d'ajout sur la même ligne */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '1rem' }}>
-          {!form.bibliotheque_id && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem', flexWrap: 'wrap', flex: 1 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', minHeight: 40 }}>
-                <input type="checkbox" checked={saveToLibrary} onChange={e => setSaveToLibrary(e.target.checked)}
-                  style={{ width: 16, height: 16, accentColor: '#333333', cursor: 'pointer' }} />
-                <span style={{ fontSize: '0.85rem', fontWeight: '600', color: '#374151' }}>Enregistrer dans la bibliothèque</span>
-              </label>
-              {saveToLibrary && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
-                  {libraryImagePreview && <img loading="lazy" src={libraryImagePreview} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, border: '1.5px solid #e5e7eb' }} />}
-                  <button type="button" onClick={() => libraryFileRef.current.click()} style={styles.btnPetit}>
-                    {libraryImagePreview ? 'Changer la photo' : 'Ajouter une photo (optionnel)'}
+          {/* Fiche de l'exercice */}
+          <div style={styles.fiche}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+              {(() => {
+                const url = apercu || (form.media_url && !/youtube|youtu\.be/i.test(form.media_url) ? form.media_url : null)
+                return url
+                  ? <img src={url} alt="" style={styles.ficheGif} />
+                  : <div aria-hidden="true" style={{ ...styles.ficheGif, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af' }}><Icon name="image" size={28} /></div>
+              })()}
+              {form.bibliotheque_id && (
+                <span style={styles.lie}>
+                  <Icon name="check" size={14} style={{ color: '#16a34a' }} />
+                  Lié à la bibliothèque
+                  <button type="button" onClick={() => { setForm(f => ({ ...f, bibliotheque_id: null })); setApercu(null) }} style={{ ...styles.actionBtn, width: 28, height: 28 }} title="Délier" aria-label="Délier de la bibliothèque">
+                    <Icon name="x" size={12} />
                   </button>
-                  <input ref={libraryFileRef} type="file" accept="image/*"
-                    onChange={e => { const f = e.target.files[0]; if (f) { setLibraryImageFile(f); setLibraryImagePreview(URL.createObjectURL(f)) } }}
-                    style={{ display: 'none' }} />
-                </div>
+                </span>
               )}
             </div>
-          )}
-
-          <button type="submit" style={{ ...styles.btnPrimary, marginLeft: 'auto' }}>Ajouter l'exercice</button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+              <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: form.nom.trim() ? '#1a1a1a' : '#6b7280' }}>
+                {form.nom.trim() || 'Choisis ou tape un exercice'}
+              </p>
+              <div style={{ ...styles.ficheLigne, gridTemplateColumns: '72px repeat(4, minmax(0, 1fr))' }}>
+                <div style={styles.champ}>
+                  <label style={styles.champLabel} htmlFor="aj-code">Code</label>
+                  <input id="aj-code" name="code" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="A1" style={styles.champInput} />
+                </div>
+                {['series', 'repetitions', 'tempo', 'recuperation'].map(name => (
+                  <div key={name} style={styles.champ}>
+                    <label style={styles.champLabel} htmlFor={`aj-${name}`}>{{ series: 'Séries', repetitions: 'Reps', tempo: 'Tempo', recuperation: 'Récup' }[name]}</label>
+                    <input id={`aj-${name}`} name={name} value={form[name]} onChange={e => setForm({ ...form, [e.target.name]: e.target.value })} style={styles.champInput} />
+                  </div>
+                ))}
+              </div>
+              <div style={{ ...styles.ficheLigne, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr)' }}>
+                <div style={styles.champ}>
+                  <label style={styles.champLabel} htmlFor="aj-intensite">Intensité</label>
+                  <select id="aj-intensite" name="type_intensite" value={form.type_intensite} onChange={e => setForm({ ...form, type_intensite: e.target.value })} style={styles.champInput}>
+                    <option value="">—</option>
+                    <option value="RPE">RPE</option>
+                    <option value="RIR">RIR</option>
+                    <option value="% 1RM">% 1RM</option>
+                    <option value="Vitesse">Vitesse</option>
+                    <option value="Libre">Libre</option>
+                  </select>
+                </div>
+                <div style={styles.champ}>
+                  <label style={styles.champLabel} htmlFor="aj-valeur">Valeur</label>
+                  <input id="aj-valeur" name="valeur_intensite" value={form.valeur_intensite} onChange={e => setForm({ ...form, valeur_intensite: e.target.value })} style={styles.champInput} />
+                </div>
+                <div style={styles.champ}>
+                  <label style={styles.champLabel} htmlFor="aj-media">Lien vidéo ou image (facultatif)</label>
+                  <input id="aj-media" name="media_url" value={form.media_url} onChange={e => setForm({ ...form, media_url: e.target.value })} style={styles.champInput} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem', flexWrap: 'wrap' }}>
+                {!form.bibliotheque_id && (
+                  <>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', minHeight: 40 }}>
+                      <input type="checkbox" checked={saveToLibrary} onChange={e => setSaveToLibrary(e.target.checked)}
+                        style={{ width: 16, height: 16, accentColor: '#333333', cursor: 'pointer' }} />
+                      <span style={{ fontSize: '0.85rem', fontWeight: '600', color: '#374151' }}>Enregistrer dans la bibliothèque</span>
+                    </label>
+                    {saveToLibrary && (
+                      <>
+                        {libraryImagePreview && <img loading="lazy" src={libraryImagePreview} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, border: '1.5px solid #e5e7eb' }} />}
+                        <button type="button" onClick={() => libraryFileRef.current.click()} style={styles.btnPetit}>
+                          {libraryImagePreview ? 'Changer la photo' : 'Ajouter une photo (optionnel)'}
+                        </button>
+                        <input ref={libraryFileRef} type="file" accept="image/*"
+                          onChange={e => { const f = e.target.files[0]; if (f) { setLibraryImageFile(f); setLibraryImagePreview(URL.createObjectURL(f)); setApercu(URL.createObjectURL(f)) } }}
+                          style={{ display: 'none' }} />
+                      </>
+                    )}
+                  </>
+                )}
+                <button type="submit" disabled={!form.code.trim() || !form.nom.trim()} title={!form.code.trim() ? 'Indique un code (ex. A1)' : undefined}
+                  style={{ ...styles.btnPrimary, marginLeft: 'auto', opacity: !form.code.trim() || !form.nom.trim() ? 0.5 : 1 }}>Ajouter l'exercice</button>
+              </div>
+            </div>
           </div>
         </form>
       </div>
@@ -2425,7 +2461,8 @@ const styles = {
   rpeTh: { padding: '0.4rem 0.5rem', textAlign: 'center', fontSize: '0.8rem', fontWeight: '700', color: '#374151' },
   rpeTdLabel: { padding: '0.4rem 0.75rem 0.4rem 0', fontWeight: '700', fontSize: '0.85rem', color: '#374151', whiteSpace: 'nowrap' },
   rpeTd: { padding: '0.25rem 0.4rem', textAlign: 'center' },
-  rpeInput: { width: '50px', textAlign: 'center', border: '1.5px solid #e5e7eb', borderRadius: '8px', padding: '0.3rem', fontSize: '0.85rem', outline: 'none' },
+  rpeSem: { textAlign: 'center', fontSize: '0.75rem', fontWeight: 800, color: '#333333' },
+  rpeInput: { width: '100%', maxWidth: 56, boxSizing: 'border-box', textAlign: 'center', border: '1.5px solid #e5e7eb', borderRadius: '8px', padding: '0.3rem', fontSize: '0.85rem', outline: 'none' },
   table: { width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' },
   thead: { background: '#f9fafb' },
   th: { padding: '0.6rem 0.75rem', textAlign: 'left', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' },
@@ -2435,12 +2472,28 @@ const styles = {
   // Cartes de même hauteur sur une ligne ; passent à la ligne sur petit écran
   carteTete: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' },
   btnPetit: { display: 'inline-flex', alignItems: 'center', gap: 6, background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.45rem 0.75rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
-  lie: { display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f3f4f6', borderRadius: 10, padding: '0 4px 0 10px', minHeight: 40, fontSize: '0.8rem', fontWeight: 700, color: '#333333' },
-  formAjout: { display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'flex-end' },
+  lie: { display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f3f4f6', borderRadius: 10, padding: '0 4px 0 10px', minHeight: 36, fontSize: '0.75rem', fontWeight: 700, color: '#333333', whiteSpace: 'nowrap' },
+  ajout: { display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' },
+  recherche: { display: 'flex', alignItems: 'center', gap: 8, height: 42, boxSizing: 'border-box', padding: '0 12px', border: '1.5px solid #e5e7eb', borderRadius: 10, background: 'white' },
+  rechercheInput: { flex: 1, minWidth: 0, border: 'none', outline: 'none', fontSize: '0.9rem', color: '#1a1a1a', background: 'transparent', fontFamily: 'inherit', height: '100%' },
+  resultats: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 },
+  resultat: { background: 'white', borderRadius: 10, overflow: 'hidden', padding: 0, display: 'flex', flexDirection: 'column', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' },
+  resultatImg: { width: '100%', aspectRatio: '1', objectFit: 'cover', background: '#eef0f2', display: 'block' },
+  resultatNom: { padding: '6px 8px', fontSize: '0.75rem', fontWeight: 700, color: '#333333', lineHeight: 1.25, minHeight: 32 },
+  fiche: { flex: '1.7 1 560px', minWidth: 0, background: '#fafafa', border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, display: 'grid', gridTemplateColumns: '180px minmax(0, 1fr)', gap: 16, alignItems: 'start' },
+  ficheGif: { width: 180, height: 180, borderRadius: 12, objectFit: 'cover', background: '#eef0f2', display: 'block' },
+  ficheLigne: { display: 'grid', gap: 10, alignItems: 'end' },
   champ: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 90px' },
   champLabel: { fontSize: '0.75rem', fontWeight: 700, color: '#6b7280' },
   champInput: { width: '100%', boxSizing: 'border-box', padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.85rem', color: '#333333', outline: 'none', background: 'white', fontFamily: 'inherit' },
   hautSeance: { display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'stretch', marginBottom: '1rem' },
+  tuiles: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: '1rem' },
+  tuile: { background: 'white', borderRadius: 14, boxShadow: '0 1px 3px rgba(0,0,0,0.06)', border: '1.5px solid transparent', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', minWidth: 0 },
+  tuileTete: { display: 'flex', alignItems: 'center', gap: 8, width: '100%' },
+  tuileCompte: { fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', whiteSpace: 'nowrap' },
+  tuileChevron: { width: 28, height: 28, borderRadius: 8, border: '1.5px solid #e5e7eb', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151', flexShrink: 0 },
+  tuilePuces: { display: 'flex', flexWrap: 'wrap', gap: 6 },
+  puce: { background: '#f5f6f8', borderRadius: 8, padding: '6px 10px', fontSize: '0.8rem', fontWeight: 600, color: '#333333', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   blocLettre: { position: 'absolute', left: 12, width: 28, transform: 'translateY(-50%)', textAlign: 'center', color: '#e4f816', fontWeight: 800, fontSize: '0.85rem', lineHeight: 1, zIndex: 1, pointerEvents: 'none' },
   blocBarre: { position: 'absolute', left: 12, width: 28, background: '#333333', color: '#e4f816', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', fontWeight: 800, fontSize: '0.85rem', lineHeight: 1 },
   actionBtn: { width: 32, height: 32, background: 'none', border: 'none', borderRadius: 8, cursor: 'pointer', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 },
