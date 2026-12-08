@@ -21,6 +21,13 @@ export default function CompetitionClient() {
   const [erreurLien, setErreurLien] = useState(null)
   const [enregistrement, setEnregistrement] = useState(false)
   const [ongletMatchs, setOngletMatchs] = useState(null) // 'avenir' | 'resultats' ; null = selon les données
+  // Tous les matchs de la poule : résultats et matchs à venir de n'importe quel club du classement
+  const [matchsPoule, setMatchsPoule] = useEtatMemorise('competition.matchsPoule', [])
+  const [clubOuvert, setClubOuvert] = useState(null)     // ligne du classement touchée
+  const [ongletClub, setOngletClub] = useState(null)
+  // Équipes seniors du club (première, réserve, féminines...) quand le joueur a collé le lien de son club
+  const [equipes, setEquipes]       = useEtatMemorise('competition.equipes', [])
+  const [choixEquipe, setChoixEquipe] = useState(false)
   // Une seule mise à jour à la fois : deux en parallèle inséraient le classement en double
   const synchroEnCours = useRef(null)
 
@@ -34,7 +41,7 @@ export default function CompetitionClient() {
       if (!userId) return
 
       const { data: client } = await supabase
-        .from('clients').select('id, offre, monclubhouse_url').eq('user_id', userId).maybeSingle()
+        .from('clients').select('id, offre, monclubhouse_url, monclubhouse_competition').eq('user_id', userId).maybeSingle()
       if (!client) return
 
       // Groupes du client qui ont un lien FFR
@@ -51,10 +58,12 @@ export default function CompetitionClient() {
       if (gs?.length) {
         setActive(gs[0])
         await loadFFR(gs[0].id)
-      } else if (client.offre === 'preparation_physique') {
-        setPerso({ clientId: client.id, url: client.monclubhouse_url || null })
+      } else {
+        // Pas de groupe avec un lien de compétition (club non configuré, ou joueur hors club) : il suit son équipe avec son propre lien
+        setPerso({ clientId: client.id, url: client.monclubhouse_url || null, competition: client.monclubhouse_competition || null })
         setLien(client.monclubhouse_url || '')
         if (client.monclubhouse_url) {
+          chargerEquipes(client.monclubhouse_url)
           const ffr = await loadFFR(client.id, 'client_id')
           // Données de plus de 6 h (ou aucune) : on relance la mise à jour en fond
           const derniere = ffr.classement[0]?.synced_at || ffr.matchs[0]?.synced_at
@@ -71,10 +80,12 @@ export default function CompetitionClient() {
   }
 
   async function loadFFR(id, colonne = 'groupe_id') {
-    const [{ data: m }, { data: c }] = await Promise.all([
+    const [{ data: m }, { data: c }, { data: mp }] = await Promise.all([
       supabase.from('matchs_ffr').select('*').eq(colonne, id).order('date_match'),
       supabase.from('classements_ffr').select('*').eq(colonne, id).order('position'),
+      supabase.from('matchs_poule_ffr').select('*').eq(colonne, id).order('date_match'),
     ])
+    setMatchsPoule(mp || [])
     // Filet de sécurité : une même équipe n'apparaît qu'une fois par championnat
     const vus = new Set()
     const cl = (c || []).filter(r => {
@@ -109,6 +120,30 @@ export default function CompetitionClient() {
     }
   }
 
+  // Équipes seniors du club (hors jeunes). Un lien de championnat précis n'en a qu'une.
+  async function chargerEquipes(url) {
+    if (/\/competitions\//.test(url)) { setEquipes([]); return [] }
+    try {
+      const { data } = await supabase.functions.invoke('sync-ffr', { body: { equipes_url: url } })
+      const liste = data?.equipes || []
+      setEquipes(liste)
+      return liste
+    } catch {
+      return []
+    }
+  }
+
+  async function choisirEquipe(id) {
+    setChoixEquipe(false)
+    if (id === perso?.competition) return
+    const { error } = await supabase.from('clients').update({ monclubhouse_competition: id }).eq('id', perso.clientId)
+    if (error) { setErreurLien('L\u2019équipe n\u2019a pas été enregistrée. Réessaie.'); return }
+    setPerso(p => ({ ...p, competition: id }))
+    setCompIdx(0); setMatchs([]); setClassement([]); setMatchsPoule([])
+    if (synchroEnCours.current) await synchroEnCours.current
+    await synchroniser(perso.clientId)
+  }
+
   async function enregistrerLien() {
     const url = lien.trim()
     if (!/^https:\/\/monclubhouse\.ffr\.fr\/clubs\/[^/]+/.test(url)) {
@@ -118,11 +153,19 @@ export default function CompetitionClient() {
     if (enregistrement) return
     setErreurLien(null)
     setEnregistrement(true)
-    const { error } = await supabase.from('clients').update({ monclubhouse_url: url }).eq('id', perso.clientId)
+    const { error } = await supabase.from('clients').update({ monclubhouse_url: url, monclubhouse_competition: null }).eq('id', perso.clientId)
     if (error) { setEnregistrement(false); setErreurLien('Le lien n\u2019a pas été enregistré. Réessaie.'); return }
-    setPerso(p => ({ ...p, url }))
-    setEdition(false)
+    setPerso(p => ({ ...p, url, competition: null }))
     setCompIdx(0)
+    // Lien du club avec plusieurs équipes : le joueur choisit la sienne avant la récupération
+    const liste = await chargerEquipes(url)
+    setEdition(false)
+    if (liste.length > 1) {
+      setMatchs([]); setClassement([]); setMatchsPoule([])
+      setEnregistrement(false)
+      setChoixEquipe(true)
+      return
+    }
     // Une mise à jour lancée à l'ouverture de la page porte sur l'ancien lien : on attend sa fin
     if (synchroEnCours.current) await synchroEnCours.current
     const ok = await synchroniser(perso.clientId)
@@ -138,6 +181,8 @@ export default function CompetitionClient() {
     setLien('')
     setMatchs([])
     setClassement([])
+    setMatchsPoule([])
+    setEquipes([])
     setEdition(false)
     setErreurLien(null)
   }
@@ -306,10 +351,22 @@ export default function CompetitionClient() {
       </EnTeteClient>
 
       {/* Prochain match : dans le prolongement de l'en-tête foncé */}
-      {prochain && !(perso && (!perso.url || edition)) && <EnTeteMatch m={prochain} />}
+      {prochain && !(perso && (!perso.url || edition || choixEquipe)) && <EnTeteMatch m={prochain} />}
 
       <div style={{ padding: '16px 16px 0' }}>
-        {perso && (!perso.url || edition) ? (
+        {perso && perso.url && !edition && (choixEquipe || !perso.competition) && equipes.length > 1 ? (
+          <div style={S.carteLien}>
+            <p style={S.lienTitre}>Quelle équipe suis-tu ?</p>
+            <p style={S.lienTexte}>Ton club a plusieurs équipes. Choisis la tienne : tu pourras en changer quand tu veux.</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {equipes.map(e => (
+                <button key={e.id} onClick={() => choisirEquipe(e.id)} style={{ ...S.choixEquipe, ...(e.id === perso.competition ? S.choixEquipeOn : null) }}>{e.nom}</button>
+              ))}
+            </div>
+            {erreurLien && <p role="alert" style={S.lienErreur}>{erreurLien}</p>}
+            {perso.competition && <button onClick={() => setChoixEquipe(false)} style={S.lienAnnuler}>Annuler</button>}
+          </div>
+        ) : perso && (!perso.url || edition) ? (
           <div style={S.carteLien}>
             <p style={S.lienTitre}>Suis le classement de ton équipe</p>
             <p style={S.lienTexte}>
@@ -353,6 +410,24 @@ export default function CompetitionClient() {
           </div>
         ) : (
           <>
+            {perso && equipes.length > 1 && (
+              <section style={{ marginBottom: 16 }}>
+                <div style={S.sec}><h2 style={S.secTitre}>Équipe</h2></div>
+                <div style={{ display: 'flex', gap: 8, overflowX: 'auto' }}>
+                  {equipes.map(e => {
+                    const on = e.id === perso.competition
+                    return (
+                      <button key={e.id} onClick={() => choisirEquipe(e.id)} disabled={synchro}
+                        style={{ minHeight: 36, padding: '0 14px', borderRadius: 999, fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: 'inherit',
+                          border: `1.5px solid ${on ? '#333333' : '#e5e7eb'}`, background: on ? '#333333' : '#fff', color: on ? 'var(--accent)' : '#6b7280' }}>
+                        {e.nom}
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Classement */}
             {classement.length > 0 && (
               <section style={{ marginBottom: 24 }}>
@@ -394,7 +469,7 @@ export default function CompetitionClient() {
                           const fond = isOurs ? { background: '#fafae6', color: '#1a1a1a' } : null
                           const diff = Number(c.diff)
                           return (
-                            <tr key={c.equipe}>
+                            <tr key={c.equipe} onClick={() => { setClubOuvert(c); setOngletClub(null) }} style={{ cursor: 'pointer' }}>
                               <td style={{ ...S.td, ...fond, width: 28, paddingLeft: 12, fontWeight: 800, color: '#374151', boxShadow: isOurs ? 'inset 3px 0 0 #333333' : 'none' }}>{c.position}</td>
                               <td style={{ ...S.td, ...fond, textAlign: 'left', fontWeight: isOurs ? 800 : 600, color: '#1a1a1a', maxWidth: 130, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 <Logo url={(isOurs && activeGroupe?.logo_url) || c.logo} nom={c.equipe} taille={24} style={{ ...S.mini, marginRight: 8, verticalAlign: 'middle' }} />{c.equipe}
@@ -411,6 +486,7 @@ export default function CompetitionClient() {
                       </tbody>
                     </table>
                   </div>
+                  {matchsPoule.length > 0 && <p style={S.astuce}>Touche un club pour voir ses résultats et ses prochains matchs.</p>}
                 </div>
               </section>
             )}
@@ -444,6 +520,48 @@ export default function CompetitionClient() {
           </>
         )}
       </div>
+
+      {clubOuvert && (() => {
+        const nom = clubOuvert.equipe
+        const tag = compActive?.tag || null
+        const ms = matchsPoule
+          .filter(m => (m.competition || null) === tag && (m.equipe_dom === nom || m.equipe_ext === nom))
+          .map(m => ({ ...m, est_domicile: m.equipe_dom === nom }))
+        const aVenir = ms.filter(m => m.date_match >= today)
+        const joues = ms.filter(m => m.date_match < today).reverse()
+        const ong = ongletClub || (joues.length ? 'resultats' : 'avenir')
+        const liste = ong === 'avenir' ? aVenir : joues
+        return (
+          <div style={S.overlay} onClick={() => setClubOuvert(null)}>
+            <div style={S.feuille} onClick={e => e.stopPropagation()} role="dialog" aria-label={nom}>
+              <div style={S.feuillePoignee} />
+              <div style={S.feuilleTete}>
+                <Logo url={clubOuvert.logo} nom={nom} taille={44} style={S.mini} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ ...S.advNom, fontSize: 16 }}><span style={S.ellipse}>{nom}</span></p>
+                  <small style={S.advInfo}>{Number(clubOuvert.position) === 1 ? '1er' : `${clubOuvert.position}e`} · {clubOuvert.pts} pts · {clubOuvert.gagnes} V, {clubOuvert.nuls} N, {clubOuvert.perdus} D</small>
+                </div>
+                <button onClick={() => setClubOuvert(null)} style={S.feuilleFermer} aria-label="Fermer">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
+                </button>
+              </div>
+              <div style={S.seg}>
+                {[['avenir', 'À venir'], ['resultats', 'Résultats']].map(([cle, label]) => (
+                  <button key={cle} onClick={() => setOngletClub(cle)} style={{ ...S.segBtn, ...(ong === cle ? S.segOn : null) }}>{label}</button>
+                ))}
+              </div>
+              <div>
+                {liste.map((m, i) => (
+                  <div key={m.id} style={{ borderTop: i ? '1px solid #f3f4f6' : 'none' }}><LigneMatch m={m} /></div>
+                ))}
+                {liste.length === 0 && (
+                  <p style={S.vide}>{ong === 'avenir' ? 'Aucun match à venir.' : 'Aucun résultat pour l\u2019instant.'}</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       <ClientBottomNav />
     </div>
@@ -512,5 +630,13 @@ const S = {
   lienInput:   { width: '100%', minHeight: 44, padding: '0 12px', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: 14, color: '#1a1a1a', background: '#fff', boxSizing: 'border-box', fontFamily: 'inherit', outline: 'none' },
   lienErreur:  { margin: 0, fontSize: '.8rem', fontWeight: 600, color: '#dc2626', lineHeight: 1.4 },
   lienBtn:     { minHeight: 46, border: 'none', borderRadius: 12, background: '#333333', color: '#e4f816', fontSize: '.9rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' },
+  astuce:      { margin: 0, padding: '10px 12px', fontSize: 12, fontWeight: 600, color: '#6b7280', borderTop: '1px solid #f3f4f6' },
+  overlay:     { position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'flex-end' },
+  feuille:     { background: 'white', borderRadius: '22px 22px 0 0', padding: '12px 16px calc(24px + env(safe-area-inset-bottom))', width: '100%', boxSizing: 'border-box', maxHeight: '85vh', overflowY: 'auto' },
+  feuillePoignee: { width: 36, height: 4, background: '#e5e7eb', borderRadius: 999, margin: '0 auto 12px' },
+  feuilleTete: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 },
+  feuilleFermer: { width: 44, height: 44, border: 'none', background: 'none', color: '#374151', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 },
+  choixEquipe: { minHeight: 46, border: '1.5px solid #e5e7eb', borderRadius: 12, background: '#fff', color: '#1a1a1a', fontSize: '.9rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', padding: '0 14px' },
+  choixEquipeOn: { borderColor: '#333333', background: '#333333', color: '#e4f816' },
   lienAnnuler: { minHeight: 44, border: 'none', background: 'none', color: '#6b7280', fontSize: '.82rem', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' },
 }

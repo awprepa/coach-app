@@ -168,6 +168,20 @@ function extractPouleUrl(data: Record<string, any>, competitionFilter: string | 
   return null;
 }
 
+/** Secours quand les matchs ne donnent pas la poule (lien d'une page compétition
+ *  du club) : la liste des compétitions du club ("clubCompetitionData") donne
+ *  la phase en cours et la poule du club → "/nationales/.../qualification-X/<poule>". */
+function pouleDepuisClub(html: string, competitionFilter: string | null): string | null {
+  const comps = extractKeyValue(html, "clubCompetitionData");
+  if (!Array.isArray(comps) || !competitionFilter) return null;
+  const f = slugify(competitionFilter);
+  const c = comps.find((x: any) => slugify(x?.identifiant || "") === f || slugify(x?.nom || "") === f);
+  const phases: any[] = c?.Phases || [];
+  const phase = phases.find(p => p?.url_monclubhouse === c?.currentPhaseId?.url_monclubhouse) || phases[phases.length - 1];
+  const poule = phase?.Poules?.[0]?.id;
+  return phase?.url_monclubhouse && poule ? `${phase.url_monclubhouse}/${poule}` : null;
+}
+
 /** Nom lisible d'une compétition (ex: "Fédérale 2"), retrouvé depuis le premier
  *  match du calendrier qui lui correspond — sert de libellé d'onglet. */
 function extractCompetitionLabel(data: Record<string, any>, competitionFilter: string | null): string | null {
@@ -187,7 +201,7 @@ function parseCalendar(data: Record<string, any>, groupeId: string, clubSlug: st
 
   for (const [, journee] of Object.entries(data)) {
     const j = journee as any;
-    const titre = String(j.listTitle || "").replace("J ", "");
+    const titre = String(j.listTitle || "").replace(/^(journée|j)\s*/i, ""); // "J 1" (club) ou "Journée 1" (poule)
 
     for (const match of (j.listData || [])) {
       // Un même club peut avoir plusieurs équipes (seniors, espoirs...) mélangées
@@ -293,6 +307,7 @@ async function syncGroupe(groupeId: string, url: string, competitionFilter: stri
   const errors: string[] = [];
   let matchCount = 0, standingsCount = 0;
   let calData: Record<string, any> | null = null;
+  let calHtml = "";
 
   const headers = { "User-Agent": "Mozilla/5.0 (compatible; AWprepa/1.0)" };
 
@@ -303,6 +318,7 @@ async function syncGroupe(groupeId: string, url: string, competitionFilter: stri
   // poule (classement) de chaque équipe.
   try {
     const html = await (await fetch(`${baseUrl}/calendrier-resultats`, { headers })).text();
+    calHtml = html;
     calData = extractKeyValue(html, "calendarResultsData");
 
     if (!calData) {
@@ -341,6 +357,7 @@ async function syncGroupe(groupeId: string, url: string, competitionFilter: stri
   // compétition principale, et en plus la compétition "espoirs" si le groupe
   // en a une de configurée (deux équipes du même club sur les mêmes pages).
   const allStandingRows: StandingRow[] = [];
+  const allPouleRows: any[] = [];
   const competitionsToSync: Array<{ filter: string | null; tag: string | null }> = [
     { filter: competitionFilter, tag: competitionFilter },
   ];
@@ -348,7 +365,7 @@ async function syncGroupe(groupeId: string, url: string, competitionFilter: stri
 
   for (const { filter, tag } of competitionsToSync) {
     try {
-      const pouleUrl = calData ? extractPouleUrl(calData, filter) : null;
+      const pouleUrl = (calData ? extractPouleUrl(calData, filter) : null) || pouleDepuisClub(calHtml, filter);
       const label = calData ? extractCompetitionLabel(calData, filter) : null;
       const classementUrl = pouleUrl ? `https://monclubhouse.ffr.fr${pouleUrl}/classements` : `${baseUrl}/classements`;
       logs.push(`classement (${tag || "principale"}): ${classementUrl}`);
@@ -362,6 +379,27 @@ async function syncGroupe(groupeId: string, url: string, competitionFilter: stri
       const rows = parseStandings(rankData, groupeId, tag, label);
       logs.push(`${rows.length} équipes parsées (${tag || "principale"})`);
       allStandingRows.push(...rows);
+
+      // Tous les matchs de la poule : permet d'ouvrir n'importe quel club du
+      // classement et de voir ses résultats et ses prochains matchs.
+      if (pouleUrl) {
+        try {
+          const ph = await (await fetch(`https://monclubhouse.ffr.fr${pouleUrl}/calendrier-resultats`, { headers })).text();
+          const pData = extractKeyValue(ph, "calendarResultsData");
+          if (pData) {
+            const vus = new Set<string>();
+            for (const r of parseCalendar(pData, groupeId, "", null)) {
+              const cle = `${r.date_match}|${r.equipe_dom}|${r.equipe_ext}`;
+              if (vus.has(cle)) continue;
+              vus.add(cle);
+              const { est_domicile: _e, ...reste } = r;
+              allPouleRows.push({ ...reste, competition: tag });
+            }
+          }
+        } catch (e) {
+          errors.push(`Erreur matchs de poule (${tag || "principale"}): ${String(e)}`);
+        }
+      }
     } catch (e) {
       errors.push(`Erreur classement (${tag || "principale"}): ${String(e)}`);
     }
@@ -372,6 +410,13 @@ async function syncGroupe(groupeId: string, url: string, competitionFilter: stri
     const { error } = await supabase.from("classements_ffr").insert(allStandingRows.map(proprio));
     if (error) errors.push(`Insert classement: ${error.message}`);
     else standingsCount = allStandingRows.length;
+  }
+
+  if (allPouleRows.length > 0) {
+    await supabase.from("matchs_poule_ffr").delete().eq(colonne, groupeId);
+    const { error } = await supabase.from("matchs_poule_ffr").insert(allPouleRows.map(proprio));
+    if (error) errors.push(`Insert matchs de poule: ${error.message}`);
+    else logs.push(`${allPouleRows.length} matchs de poule`);
   }
 
   return { groupeId, matchCount, standingsCount, errors, logs };
@@ -386,18 +431,37 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const targetId: string | null = body?.groupe_id || null;
 
+    // Liste des équipes seniors d'un club (hors équipes jeunes) depuis son lien
+    if (body?.equipes_url) {
+      const base = String(body.equipes_url).replace(/\/$/, "").replace(/\/(calendrier-resultats|classements)$/, "");
+      if (!/^https:\/\/monclubhouse\.ffr\.fr\/clubs\//.test(base)) {
+        return new Response(JSON.stringify({ ok: false, error: "Lien invalide" }), { headers: { ...cors, "Content-Type": "application/json" } });
+      }
+      const html = await (await fetch(`${base}/calendrier-resultats`, { headers: { "User-Agent": "Mozilla/5.0 (compatible; AWprepa/1.0)" } })).text();
+      const data = extractKeyValue(html, "calendarResultsData") || {};
+      const jeunes = /(u\s?\d+|moins de|junior|cadet|crabos|alamercery|gaudermen|belascain|teuli|reichel|ecole|minime|benjamin)/i;
+      const equipes = new Map<string, string>();
+      for (const j of Object.values(data)) for (const m of ((j as any)?.listData || [])) {
+        const id = m?.competitionId?.identifiant, nom = m?.competitionId?.nom;
+        if (id && nom && !jeunes.test(nom) && !jeunes.test(id)) equipes.set(id, nom);
+      }
+      return new Response(JSON.stringify({ ok: true, equipes: [...equipes].map(([id, nom]) => ({ id, nom })) }), {
+        headers: { ...cors, "Content-Type": "application/json" },
+      });
+    }
+
     // Client sans groupe : son propre lien. La compétition suivie est celle de
     // l'adresse collée (".../competitions/federale-2/..."), sinon toutes.
     if (body?.client_id) {
       const { data: c, error: ce } = await supabase
-        .from("clients").select("id, monclubhouse_url").eq("id", body.client_id).maybeSingle();
+        .from("clients").select("id, monclubhouse_url, monclubhouse_competition").eq("id", body.client_id).maybeSingle();
       if (ce) throw ce;
       if (!c?.monclubhouse_url) {
         return new Response(JSON.stringify({ ok: false, error: "Aucun lien enregistré" }), {
           headers: { ...cors, "Content-Type": "application/json" },
         });
       }
-      const filtre = c.monclubhouse_url.match(/\/competitions\/([^/]+)/)?.[1] || null;
+      const filtre = c.monclubhouse_competition || c.monclubhouse_url.match(/\/competitions\/([^/]+)/)?.[1] || null;
       const result = await syncGroupe(c.id, c.monclubhouse_url, filtre, null, "client_id");
       return new Response(JSON.stringify({ ok: true, synced: 1, results: [result] }), {
         headers: { ...cors, "Content-Type": "application/json" },

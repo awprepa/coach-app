@@ -842,7 +842,7 @@ export default function FicheGroupe() {
   }
 
   async function propaguerATous(prog) {
-    if (!window.confirm(`Mettre à jour TOUTES les copies existantes de "${prog.nom}" ?\nCela écrasera le contenu de chaque copie individuelle.`)) return
+    if (!window.confirm(`Mettre à jour TOUTES les copies existantes de "${prog.nom}" ?\nLe contenu de chaque copie individuelle sera remplacé par celui du groupe. Les charges déjà saisies par les joueurs et leurs séances passées sont conservées.`)) return
     setPushLoading(prog.id)
 
     // Charger le contenu actuel du template
@@ -860,33 +860,52 @@ export default function FicheGroupe() {
       .update({ semaines: prog.semaines, date_debut: prog.date_debut })
       .eq('template_id', prog.id)
 
+    // Mise à jour SUR PLACE de chaque copie : on garde les séances et les
+    // exercices existants (mêmes identifiants) au lieu de les supprimer puis
+    // recréer. Sinon les charges saisies par les joueurs (rattachées aux
+    // exercices) étaient effacées et les séances passées du calendrier
+    // perdaient leur lien vers la séance.
+    const champsExo = ex => ({
+      code: ex.code, nom: ex.nom, series: ex.series,
+      repetitions: ex.repetitions, tempo: ex.tempo,
+      recuperation: ex.recuperation, type_intensite: ex.type_intensite,
+      valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
+      bibliotheque_id: ex.bibliotheque_id || null,
+      contenu: ex.contenu || null, schema: ex.schema || null,
+    })
+    const norm = v => (v || '').trim().toLowerCase()
     for (const copy of copies || []) {
-      // Supprimer les anciennes séances (les exercices se suppriment en cascade si FK est set)
-      const { data: oldSeances } = await supabase.from('seances').select('id').eq('programme_id', copy.id)
-      for (const os of oldSeances || []) {
-        await supabase.from('exercices').delete().eq('seance_id', os.id)
-      }
-      await supabase.from('seances').delete().eq('programme_id', copy.id)
+      const { data: anciennes } = await supabase
+        .from('seances').select('id, nom, ordre, exercices(id, code, ordre)').eq('programme_id', copy.id)
+      const restantes = [...(anciennes || [])]
+      const prendre = (liste, test) => { const k = liste.findIndex(test); return k < 0 ? null : liste.splice(k, 1)[0] }
 
-      // Re-copier les séances
       for (const s of seancesData || []) {
-        const { data: sc } = await supabase.from('seances').insert({
-          programme_id: copy.id, nom: s.nom, ordre: s.ordre, type: s.type || 'musculation', echauffement: s.echauffement || null,
-        }).select().single()
-        if (sc && s.exercices?.length) {
-          await supabase.from('exercices').insert(
-            s.exercices.map(ex => ({
-              seance_id: sc.id,
-              code: ex.code, nom: ex.nom, series: ex.series,
-              repetitions: ex.repetitions, tempo: ex.tempo,
-              recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-              valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
-              bibliotheque_id: ex.bibliotheque_id || null,
-              contenu: ex.contenu || null, schema: ex.schema || null,
-            }))
-          )
+        const champsSeance = { nom: s.nom, ordre: s.ordre, type: s.type || 'musculation', echauffement: s.echauffement || null }
+        // Même séance : même nom d'abord, sinon même position
+        const old = prendre(restantes, o => norm(o.nom) === norm(s.nom)) || prendre(restantes, o => o.ordre === s.ordre)
+        if (!old) {
+          const { data: sc } = await supabase.from('seances').insert({ programme_id: copy.id, ...champsSeance }).select().single()
+          if (sc && s.exercices?.length) {
+            await supabase.from('exercices').insert(s.exercices.map(ex => ({ seance_id: sc.id, ...champsExo(ex) })))
+          }
+          continue
         }
+        await supabase.from('seances').update(champsSeance).eq('id', old.id)
+        // Même exercice : même code (A1, B2…), sinon même position
+        const exosRestants = [...(old.exercices || [])]
+        const aInserer = []
+        for (const ex of s.exercices || []) {
+          const vieux = prendre(exosRestants, o => norm(o.code) && norm(o.code) === norm(ex.code)) || prendre(exosRestants, o => o.ordre === ex.ordre)
+          if (vieux) await supabase.from('exercices').update(champsExo(ex)).eq('id', vieux.id)
+          else aInserer.push({ seance_id: old.id, ...champsExo(ex) })
+        }
+        if (aInserer.length) await supabase.from('exercices').insert(aInserer)
+        // Exercices retirés du programme du groupe
+        if (exosRestants.length) await supabase.from('exercices').delete().in('id', exosRestants.map(e => e.id))
       }
+      // Séances retirées du programme du groupe
+      if (restantes.length) await supabase.from('seances').delete().in('id', restantes.map(o => o.id))
       count++
     }
 

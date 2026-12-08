@@ -95,12 +95,6 @@ export function BarreClient() {
   const location = useLocation()
   const navigate = useNavigate()
   const p = location.pathname
-  // Initialise depuis le cache sessionStorage → pas de flash au premier rendu
-  const [offre, setOffre] = useState(() => {
-    const cached = localStorage.getItem('aw_client_offre')
-    const cachedAt = parseInt(localStorage.getItem('aw_client_offre_at') || '0', 10)
-    return (cached && Date.now() - cachedAt < 24 * 60 * 60 * 1000) ? cached : null
-  })
   const [appuye, setAppuye] = useState(null)
   // Glissé du doigt le long de la barre : la pastille suit le doigt (comme le
   // « liquid glass » d'iOS), grossit, et l'onglet lâché s'ouvre.
@@ -142,28 +136,6 @@ export function BarreClient() {
     return () => subscription.unsubscribe()
   }, [])
 
-  // Récupère l'offre du client — cache localStorage 24h pour éviter une requête à chaque navigation
-  useEffect(() => {
-    if (!userId || estCoach) return
-    async function fetchOffre() {
-      const cached = localStorage.getItem('aw_client_offre')
-      const cachedAt = parseInt(localStorage.getItem('aw_client_offre_at') || '0', 10)
-      const TTL = 24 * 60 * 60 * 1000 // 24h
-      if (cached && Date.now() - cachedAt < TTL) {
-        setOffre(cached)
-        return
-      }
-      const { data: client } = await supabase
-        .from('clients').select('offre').eq('user_id', userId).maybeSingle()
-      if (client?.offre) {
-        localStorage.setItem('aw_client_offre', client.offre)
-        localStorage.setItem('aw_client_offre_at', String(Date.now()))
-        setOffre(client.offre)
-      }
-    }
-    fetchOffre()
-  }, [userId, estCoach])
-
   // Pastille messages non lus — refetch au changement de page (la page Messages marque comme lu à l'ouverture) + Realtime
   const [unreadMsg, setUnreadMsg] = useState(0)
   useEffect(() => {
@@ -194,16 +166,13 @@ export function BarreClient() {
   const isMessages    = p === '/client/messages'
   const isCompetition = p.startsWith('/client/competition')
 
-  const isPrepaPhysique = offre === 'preparation_physique'
 
   const tabs = [
     { label: 'Accueil',   Icon: IconHome,      active: isHome,        to: '/' },
     { label: 'Programme', Icon: IconProgramme, active: isProgramme,   to: '/client/mon-programme' },
     { label: 'Nutrition', Icon: IconNutrition, active: isNutrition,   to: '/client/nutrition' },
     { label: 'Messages',  Icon: IconChat,      active: isMessages,    to: '/client/messages', badge: unreadMsg },
-    ...(isPrepaPhysique ? [
-      { label: 'Compét.', Icon: IconTrophy, active: isCompetition, to: '/client/competition' },
-    ] : []),
+    { label: 'Compét.', Icon: IconTrophy, active: isCompetition, to: '/client/competition' },
   ]
   const n = tabs.length
   const actif = tabs.findIndex(t => t.active)
