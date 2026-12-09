@@ -143,11 +143,11 @@ function Contenu({ b, terrain }) {
                       </div>}
                   <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a1a' }}>{r.nom}</span>
-                    <small style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>Avant : {kg(r.avant)} ({r.avantMois})</small>
+                    <small style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>Avant : {kg(r.avant.poids)} × {r.avant.reps} ({r.avantMois})</small>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
-                    <span style={{ border: '1.5px solid #16a34a', borderRadius: 8, padding: '4px 8px', fontSize: 15, fontWeight: 900, color: '#1a1a1a', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{kg(r.mois)}</span>
-                    <small style={{ fontSize: 12, fontWeight: 800, color: '#15803d' }}>+{kg(r.gain)}</small>
+                    <span style={{ border: '1.5px solid #16a34a', borderRadius: 8, padding: '4px 8px', fontSize: 15, fontWeight: 900, color: '#1a1a1a', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{kg(r.mois.poids)} × {r.mois.reps}</span>
+                    <small style={{ fontSize: 12, fontWeight: 800, color: '#15803d' }}>{r.gainKg > 0 ? `+${kg(r.gainKg)}` : `+${r.gainReps} rep${r.gainReps > 1 ? 's' : ''}`}</small>
                   </div>
                 </div>
               ))}
@@ -206,9 +206,6 @@ function Contenu({ b, terrain }) {
                   </div>
                 )
               })}
-              <p style={S.note}>
-                Moyennes sur {b.nbQuestionnaires} questionnaire{b.nbQuestionnaires > 1 ? 's' : ''} rempli{b.nbQuestionnaires > 1 ? 's' : ''}, notes sur 4 (4 = meilleur état){b.formeCompare ? `, comparées à ${b.nomMoisPrec}` : ''}.
-              </p>
             </div>
           </Section>
         )}
@@ -230,29 +227,51 @@ function Contenu({ b, terrain }) {
           </Section>
         )}
 
-        {terrain && (
-          <Section titre="Sur le terrain">
-            <div style={{ ...S.carte, padding: 12, display: 'flex', alignItems: 'center', gap: 16 }}>
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', maxWidth: 160 }}>
-                {terrain.matchs.map((m, i) => (
-                  <span key={i} title={{ V: 'Victoire', D: 'Défaite', N: 'Nul' }[m.res]} style={{ width: 28, height: 28, borderRadius: 7, color: '#ffffff', fontSize: 13, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', background: m.res === 'V' ? '#16a34a' : m.res === 'D' ? '#dc2626' : '#6b7280' }}>{m.res}</span>
-                ))}
-              </div>
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a1a' }}>
-                  {terrain.matchs.length} match{terrain.matchs.length > 1 ? 's' : ''} · {terrain.victoires} victoire{terrain.victoires > 1 ? 's' : ''}
-                </span>
-                {terrain.classement && (
-                  <small style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>
-                    {terrain.classement.label} : {terrain.classement.position === 1 ? '1er' : `${terrain.classement.position}e`} aujourd'hui
-                  </small>
-                )}
-              </div>
-            </div>
-          </Section>
-        )}
+        {terrain && <Terrain terrain={terrain} />}
       </div>
     </>
+  )
+}
+
+// Bilan terrain : V / D / N, et la liste des matchs en dépliant
+function Terrain({ terrain }) {
+  const [ouvert, setOuvert] = useState(false)
+  const couleur = r => r === 'V' ? '#16a34a' : r === 'D' ? '#dc2626' : '#6b7280'
+  return (
+    <Section titre="Sur le terrain">
+      <div style={{ ...S.carte, overflow: 'hidden' }}>
+        <button type="button" onClick={() => setOuvert(o => !o)} aria-expanded={ouvert} style={S.terrainTete}>
+          <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', maxWidth: 160 }} aria-hidden="true">
+            {terrain.matchs.map((m, i) => (
+              <span key={i} style={{ width: 28, height: 28, borderRadius: 7, color: '#ffffff', fontSize: 13, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', background: couleur(m.res) }}>{m.res}</span>
+            ))}
+          </span>
+          <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, textAlign: 'left' }}>
+            <span style={{ fontSize: 14, fontWeight: 700, color: '#1a1a1a' }}>
+              {terrain.matchs.length} match{terrain.matchs.length > 1 ? 's' : ''} · {terrain.victoires} victoire{terrain.victoires > 1 ? 's' : ''}
+            </span>
+            {terrain.classement && (
+              <span style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>
+                {terrain.classement.label} : {terrain.classement.position === 1 ? '1er' : `${terrain.classement.position}e`} aujourd'hui
+              </span>
+            )}
+          </span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#374151" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: ouvert ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+        {ouvert && terrain.matchs.map((m, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderTop: '1px solid #f3f4f6' }}>
+            <span style={{ width: 44, fontSize: 12, fontWeight: 700, color: '#6b7280' }}>
+              {new Date(m.date + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}
+            </span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#1a1a1a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.adversaire}</span>
+              <span style={{ fontSize: 12, color: '#6b7280' }}>{m.domicile ? 'Domicile' : 'Extérieur'}</span>
+            </span>
+            <span style={{ fontSize: 14, fontWeight: 900, color: couleur(m.res), fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{m.nous} – {m.eux}</span>
+          </div>
+        ))}
+      </div>
+    </Section>
   )
 }
 
@@ -281,6 +300,7 @@ const S = {
   note: { margin: 0, paddingTop: 10, borderTop: '1px solid #f3f4f6', fontSize: 12, color: '#6b7280', lineHeight: 1.45 },
   vignette: { width: 40, height: 40, borderRadius: 8, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 },
   chiffre: { display: 'flex', flexDirection: 'column', gap: 2 },
+  terrainTete: { width: '100%', display: 'flex', alignItems: 'center', gap: 16, padding: 12, background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', minHeight: 52 },
   chiffreVal: { fontSize: 18, fontWeight: 900, color: '#1a1a1a' },
   chiffreLabel: { fontSize: 12, fontWeight: 600, color: '#6b7280' },
 }

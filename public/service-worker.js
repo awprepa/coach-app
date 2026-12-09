@@ -2,15 +2,17 @@
 // Stratégies :
 //   • Shell JS/CSS/images  → cache-first (servi instantanément hors-ligne)
 //   • Pages HTML (SPA)     → network-first + fallback vers /  (navigation offline)
-//   • API Supabase GET     → stale-while-revalidate : renvoie le cache
-//     IMMÉDIATEMENT (navigation instantanée même en mauvaise connexion) puis
-//     rafraîchit en arrière-plan. Les écritures (non-GET) restent réseau direct.
+//   • API Supabase GET     → réseau d'abord (données toujours à jour en ligne),
+//     copie en cache si hors ligne ou réseau trop lent (8 s). Les écritures
+//     (non-GET) restent réseau direct.
+// v214 : abandon du stale-while-revalidate sur l'API (il affichait d'abord les
+//        anciennes données et obligeait à recharger la page).
 // v15 : lectures local-first (stale-while-revalidate) + invalidation ciblée du
 //       cache API après une écriture réussie (message INVALIDATE_API_CACHE).
 
-const CACHE_SHELL   = 'aw-shell-v213'
-const CACHE_API     = 'aw-api-v213'
-const CACHE_PAGES   = 'aw-pages-v213'
+const CACHE_SHELL   = 'aw-shell-v214'
+const CACHE_API     = 'aw-api-v214'
+const CACHE_PAGES   = 'aw-pages-v214'
 
 // ── Install : précache l'intégralité du bundle via asset-manifest.json ────────
 self.addEventListener('install', event => {
@@ -40,7 +42,7 @@ self.addEventListener('install', event => {
 
 // ── Activate : purge les anciens caches + force rechargement des pages ouvertes ─
 self.addEventListener('activate', event => {
-  const KEEP = ['aw-shell-v213', 'aw-api-v213', 'aw-pages-v213']
+  const KEEP = ['aw-shell-v214', 'aw-api-v214', 'aw-pages-v214']
   event.waitUntil(
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => !KEEP.includes(k)).map(k => caches.delete(k))))
@@ -62,9 +64,9 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(request.url)
 
-  // 1. API Supabase → stale-while-revalidate (cache immédiat + refresh en fond)
+  // 1. API Supabase → réseau d'abord, cache si hors ligne ou trop lent
   if (url.hostname.includes('supabase.co')) {
-    event.respondWith(staleWhileRevalidate(event, CACHE_API))
+    event.respondWith(reseauDabord(request, CACHE_API, 8000))
     return
   }
 
@@ -116,7 +118,33 @@ async function networkFirst(request, cacheName) {
   }
 }
 
-/** Stale-while-revalidate : renvoie le cache IMMÉDIATEMENT s'il existe, puis
+/** Réseau d'abord avec délai : la réponse du réseau si elle arrive à temps
+ *  (et on la garde en cache), sinon la copie en cache ; sans copie, on attend
+ *  le réseau. Hors ligne : la copie, ou une erreur « offline ». */
+async function reseauDabord(request, cacheName, delai) {
+  const cache = await caches.open(cacheName)
+  const cacheKey = request.url
+  const reseau = fetch(request).then(res => {
+    if (res && res.ok) cache.put(cacheKey, res.clone())
+    return res
+  })
+  const horsLigne = () => new Response(JSON.stringify({ error: 'offline' }), {
+    status: 503, headers: { 'Content-Type': 'application/json' },
+  })
+  let minuteur
+  const trop = new Promise(r => { minuteur = setTimeout(() => r('lent'), delai) })
+  try {
+    const gagnant = await Promise.race([reseau, trop])
+    if (gagnant !== 'lent') return gagnant
+    return (await cache.match(cacheKey)) || await reseau
+  } catch (_e) {
+    return (await cache.match(cacheKey)) || horsLigne()
+  } finally {
+    clearTimeout(minuteur)
+  }
+}
+
+/** Stale-while-revalidate (plus utilisé pour l'API) : renvoie le cache IMMÉDIATEMENT s'il existe, puis
  *  rafraîchit en arrière-plan pour la prochaine fois. Si pas de cache, on
  *  attend le réseau (premier chargement), avec fallback offline. */
 async function staleWhileRevalidate(event, cacheName) {

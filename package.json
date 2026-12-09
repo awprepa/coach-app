@@ -1,6 +1,6 @@
 {
   "name": "coach-app",
-  "version": "0.135.0",
+  "version": "0.136.0",
   "private": true,
   "dependencies": {
     "@supabase/supabase-js": "^2.105.3",

@@ -1,5 +1,6 @@
 import { supabase } from '../supabase'
 import { isoLocal } from './dates'
+import { toutesLesLignes } from './toutesLesLignes'
 
 // Bilan du mois d'un joueur, calculé à partir des données déjà dans l'appli.
 // Une semaine de programme appartient au mois qui contient son jeudi
@@ -67,7 +68,7 @@ export async function chargerBilan(clientId, annee, mois) {
   })
 
   const [exosRes, rpeRes, wellRes, repasRes, objRes] = await Promise.all([
-    seanceIds.length ? supabase.from('exercices').select('id, nom, seance_id, bibliotheque_exercices(image_url)').in('seance_id', seanceIds) : { data: [] },
+    seanceIds.length ? supabase.from('exercices').select('id, nom, seance_id, bibliotheque_id, bibliotheque_exercices(image_url)').in('seance_id', seanceIds) : { data: [] },
     seanceIds.length ? supabase.from('rpe_seances').select('seance_id, semaine, rpe_cible, rpe_reel').in('seance_id', seanceIds) : { data: [] },
     supabase.from('wellness').select('date, sommeil, fatigue, douleurs, stress, poids').eq('client_id', clientId).lte('date', finMois).order('date'),
     supabase.from('nutrition_meals').select('date, prot_g').eq('client_id', clientId).gte('date', debutMois).lte('date', finMois),
@@ -77,12 +78,14 @@ export async function chargerBilan(clientId, annee, mois) {
   const exoParId = Object.fromEntries(exos.map(e => [e.id, e]))
   const exoIds = exos.map(e => e.id)
 
-  // Séries faites (hors échauffement : serie < 1000), par paquets pour garder des URL courtes
+  // Séries faites (hors échauffement : serie < 1000), par paquets pour garder des URL courtes,
+  // et lues jusqu'au bout (la base coupe à 1000 lignes par requête)
   let series = []
   for (let i = 0; i < exoIds.length; i += 150) {
-    const { data } = await supabase.from('serie_tracking')
-      .select('exercice_id, semaine, poids, reps_reelles, valide, is_done')
-      .in('exercice_id', exoIds.slice(i, i + 150)).lt('serie', 1000)
+    const paquet = exoIds.slice(i, i + 150)
+    const { data } = await toutesLesLignes(() => supabase.from('serie_tracking')
+      .select('id, exercice_id, semaine, poids, reps_reelles, valide, is_done')
+      .in('exercice_id', paquet).lt('serie', 1000).order('id'))
     series = series.concat((data || []).filter(s => s.is_done || s.valide))
   }
 
@@ -118,23 +121,37 @@ export async function chargerBilan(clientId, annee, mois) {
   const rpeReel = moyenne(rpeMois.filter(r => r.rpe_reel != null).map(r => num(r.rpe_reel)))
   const rpeCible = moyenne(rpeMois.filter(r => r.rpe_cible != null).map(r => num(r.rpe_cible)))
 
-  // ── Records : meilleure charge du mois au-dessus de la meilleure d'avant ──
-  const parNom = {}
+  // ── Records : meilleure série du mois (poids, puis répétitions) au-dessus de tout ce qui a été fait avant.
+  // Record = plus lourd qu'avant, ou même poids avec plus de répétitions.
+  // Un même exercice est reconnu d'un cycle à l'autre par la bibliothèque, sinon par son nom.
+  const mieux = (a, b) => !b || a.poids > b.poids || (a.poids === b.poids && a.reps > b.reps)
+  const parExo = {}
   series.forEach(s => {
-    const e = exoParId[s.exercice_id]; const p = num(s.poids)
-    if (!e || p <= 0 || s.semaine == null) return
+    const e = exoParId[s.exercice_id]; const poids = num(s.poids); const reps = s.reps_reelles || 0
+    if (!e || poids <= 0 || reps <= 0 || s.semaine == null) return
     const k = `${progDeSeance[e.seance_id]}|${s.semaine}`
     const debut = debutSem[k]; if (!debut) return
-    const nom = (e.nom || '').trim(); const cleNom = nom.toLowerCase()
-    const r = parNom[cleNom] = parNom[cleNom] || { nom, image: null, mois: 0, avant: 0, avantDate: null }
+    const nom = (e.nom || '').trim()
+    const cle = e.bibliotheque_id || nom.toLowerCase()
+    const r = parExo[cle] = parExo[cle] || { nom, image: null, mois: null, avant: null }
     if (!r.image && e.bibliotheque_exercices?.image_url) r.image = e.bibliotheque_exercices.image_url
-    if (clesMois.has(k)) r.mois = Math.max(r.mois, p)
-    else if (debut < (semaines[0]?.debut || debutMois) && p > r.avant) { r.avant = p; r.avantDate = debut }
+    const serie = { poids, reps, debut }
+    if (clesMois.has(k)) { if (mieux(serie, r.mois)) r.mois = serie }
+    else if (debut < (semaines[0]?.debut || debutMois)) {
+      // Avant : meilleure charge, et meilleur nombre de reps fait à cette charge
+      if (!r.avant || poids > r.avant.poids) r.avant = { ...serie }
+      else if (poids === r.avant.poids && reps > r.avant.reps) r.avant = { ...serie }
+    }
   })
-  const records = Object.values(parNom)
-    .filter(r => r.avant > 0 && r.mois > r.avant)
-    .map(r => ({ ...r, gain: r.mois - r.avant, avantMois: nomMois(new Date(r.avantDate + 'T00:00:00').getMonth()) }))
-    .sort((a, b) => b.gain / b.avant - a.gain / a.avant)
+  const records = Object.values(parExo)
+    .filter(r => r.mois && r.avant && mieux(r.mois, r.avant) && !(r.mois.poids < r.avant.poids))
+    .map(r => ({
+      nom: r.nom, image: r.image, mois: r.mois, avant: r.avant,
+      gainKg: r.mois.poids - r.avant.poids,
+      gainReps: r.mois.poids === r.avant.poids ? r.mois.reps - r.avant.reps : 0,
+      avantMois: nomMois(new Date(r.avant.debut + 'T00:00:00').getMonth()),
+    }))
+    .sort((a, b) => b.gainKg / b.avant.poids - a.gainKg / a.avant.poids || b.gainReps - a.gainReps)
 
   // ── Forme : questionnaire du matin (notes de 1 à 4, 4 = mieux) ──
   const well = wellRes.data || []
@@ -193,7 +210,11 @@ export async function chargerTerrain(clientId, debutMois, finMois) {
     .map(x => {
       const nous = x.est_domicile ? x.score_dom : x.score_ext
       const eux = x.est_domicile ? x.score_ext : x.score_dom
-      return { res: nous > eux ? 'V' : nous < eux ? 'D' : 'N' }
+      return {
+        res: nous > eux ? 'V' : nous < eux ? 'D' : 'N',
+        date: x.date_match, nous, eux, domicile: x.est_domicile,
+        adversaire: x.est_domicile ? x.equipe_ext : x.equipe_dom,
+      }
     })
   if (!matchs.length) return null
   // Notre nom d'équipe : celui qui revient le plus dans nos matchs

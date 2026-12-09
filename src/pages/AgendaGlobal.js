@@ -1,3 +1,4 @@
+import useOngletUrl from '../hooks/useOngletUrl'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -56,7 +57,7 @@ function tint(hex, alpha) {
 
 export default function AgendaGlobal() {
   const navigate = useNavigate()
-  const [vue, setVue]           = useState('mois')       // 'mois' | 'semaine'
+  const [vue, setVue]           = useOngletUrl('vue', 'mois') // 'mois' | 'semaine' (gardé dans l'adresse)
   const [anchor, setAnchor]     = useState(new Date())   // date de référence
   const [mode, setMode]         = useState('tout')       // 'tout' | 'clients' | 'groupes'
   const [groupeId, setGroupeId] = useState('')           // filtre par groupe (id) ou '' = tous

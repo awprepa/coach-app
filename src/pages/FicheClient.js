@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import useOngletUrl from '../hooks/useOngletUrl'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Calendrier from '../components/Calendrier'
@@ -106,7 +107,8 @@ export default function FicheClient() {
   const [seances, setSeances] = useState([])
   const [wellness, setWellness] = useState([])
   const [showAllWellness, setShowAllWellness] = useState(false)
-  const [activeTab, setActiveTab] = useState('suivi') // 'suivi' | 'perf' | 'nutrition'
+  const [activeTab, setActiveTab] = useOngletUrl('onglet', 'suivi') // 'suivi' | 'perf' | 'nutrition' (gardé dans l'adresse)
+  const clientPrecedent = useRef(id)
   const [conditionsData, setConditionsData] = useState(null)
   const [contrats, setContrats] = useState([])
   const [showContratModal, setShowContratModal] = useState(null) // null|'envoyer'|contrat sélectionné
@@ -139,7 +141,8 @@ export default function FicheClient() {
     // du client précédent — sinon en changeant de client depuis la liste on
     // pouvait un instant voir les données (progression, plan nutrition...) de
     // l'ancien client avant qu'elles se rechargent.
-    setActiveTab('suivi')
+    // Onglet : seulement quand on passe d'un client à un autre (pas au rechargement de la page)
+    if (clientPrecedent.current !== id) { setActiveTab('suivi'); clientPrecedent.current = id }
     setProgression([]); setSelectedExo(null)
     setNutritionPlan(null); setNutritionAdher([]); setNutritionProfile(null)
     setShowAllWellness(false); setShowAllSeancesClient(false)
