@@ -33,14 +33,14 @@ export default function CarteBilan({ clientId }) {
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') navigate('/client/bilan') }}
       style={S.carte}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {!vu && <span style={S.nouveau}>Nouveau</span>}
-          <span style={{ fontSize: 16, fontWeight: 800 }}>Ton bilan de {b.nomMois}</span>
+          <span style={{ fontSize: 18, fontWeight: 800 }}>Ton bilan de {b.nomMois}</span>
         </div>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M9 6l6 6-6 6" /></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-        <div style={S.chiffre}><b style={S.val}>{b.seancesMois.fait}/{b.seancesMois.prevu}</b><small style={S.label}>séances</small></div>
+        <div style={S.chiffre}><b style={{ ...S.val, color: '#e4f816' }}>{b.seancesMois.fait}/{b.seancesMois.prevu}</b><small style={S.label}>séances</small></div>
         <div style={S.chiffre}><b style={S.val}>{b.records.length}</b><small style={S.label}>record{b.records.length > 1 ? 's' : ''}</small></div>
         {b.evolTonnage != null
           ? <div style={S.chiffre}><b style={S.val}>{b.evolTonnage > 0 ? '+' : ''}{b.evolTonnage} %</b><small style={S.label}>de tonnage</small></div>
@@ -51,10 +51,9 @@ export default function CarteBilan({ clientId }) {
 }
 
 const S = {
-  // Carte blanche, comme les autres cartes de l'accueil
-  carte: { background: 'white', color: '#1a1a1a', borderRadius: 16, padding: '1rem 1.25rem', marginBottom: '1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', flexDirection: 'column', gap: 12, cursor: 'pointer' },
-  nouveau: { alignSelf: 'flex-start', background: '#e4f816', color: '#1a1a1a', borderRadius: 6, padding: '2px 8px', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase' },
+  carte: { background: 'var(--header-bg)', color: '#ffffff', borderRadius: 16, padding: 16, marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: 14, cursor: 'pointer' },
+  nouveau: { fontSize: 12, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#e4f816' },
   chiffre: { display: 'flex', flexDirection: 'column', gap: 2 },
-  val: { fontSize: 20, fontWeight: 900, color: '#1a1a1a', whiteSpace: 'nowrap' },
-  label: { fontSize: 12, color: '#6b7280' },
+  val: { fontSize: 22, fontWeight: 900, color: '#ffffff', whiteSpace: 'nowrap' },
+  label: { fontSize: 12, color: 'rgba(255,255,255,0.75)' },
 }
