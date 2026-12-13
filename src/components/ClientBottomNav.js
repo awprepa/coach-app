@@ -5,7 +5,7 @@ import { supabase } from '../supabase'
 import T from '../theme/tokens'
 import { COACH_EMAIL } from '../accountSwitch'
 
-function IconHome({ active }) {
+export function IconHome({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -15,7 +15,7 @@ function IconHome({ active }) {
   )
 }
 
-function IconProgramme({ active }) {
+export function IconProgramme({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -27,7 +27,7 @@ function IconProgramme({ active }) {
   )
 }
 
-function IconNutrition({ active }) {
+export function IconNutrition({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -52,7 +52,7 @@ function IconGPS({ active }) {
   )
 }
 
-function IconChat({ active }) {
+export function IconChat({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -61,7 +61,7 @@ function IconChat({ active }) {
   )
 }
 
-function IconTrophy({ active }) {
+export function IconTrophy({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
