@@ -3,39 +3,37 @@ import { supabase } from '../supabase'
 import { sendNotif } from '../notifs'
 import { CGV_CONTENU } from '../pages/CGV'
 
-// Préparation physique et coaching sont désormais au même tarif. Le premier
-// engagement (aucun contrat précédent pour ce client) est à 69€/mois quelle
-// que soit la durée (3 ou 6 mois) et n'a jamais l'option « sans engagement » —
-// celle-ci n'apparaît qu'au renouvellement, avec la grille dégressive normale.
-const PREMIER_TARIF = 69
-const TARIFS = {
-  preparation_physique: { label: 'Préparation physique', sans: 89, m3: 79, m6: 69 },
-  coaching:             { label: 'Coaching remise en forme', sans: 89, m3: 79, m6: 69 },
+// Prix libres : le coach saisit la prestation et le prix au mois pour chaque
+// contrat. Le client voit et signe ce prix ; les CGV renvoient au contrat.
+const FORMULES = {
+  preparation_physique: 'Préparation physique',
+  coaching:             'Coaching remise en forme',
 }
 
-export default function EnvoyerContratModal({ client, estPremierContrat, onClose, onEnvoye }) {
-  const [formule,    setFormule]    = useState(TARIFS[client.offre] ? client.offre : 'coaching')
-  const [engagement, setEngagement] = useState(estPremierContrat ? 3 : (client.engagement_mois || null))
+export default function EnvoyerContratModal({ client, onClose, onEnvoye }) {
+  const formule = FORMULES[client.offre] ? client.offre : 'coaching'
+  const [prestation, setPrestation] = useState(FORMULES[formule])
+  const [engagement, setEngagement] = useState(client.engagement_mois || 3)
+  const [prix,       setPrix]       = useState('')
   const [dateDebut,  setDateDebut]  = useState(client.date_debut || '')
   const [dateFin,    setDateFin]    = useState(client.date_fin || '')
   const [sending,    setSending]    = useState(false)
   const [error,      setError]      = useState(null)
 
-  const tarif = TARIFS[formule]
-  const prixMensuel = estPremierContrat
-    ? PREMIER_TARIF
-    : (engagement === 3 ? tarif.m3 : engagement === 6 ? tarif.m6 : tarif.sans)
-  const prixTotal = engagement ? prixMensuel * engagement : null
+  const prixMensuel = parseFloat(String(prix).replace(',', '.')) > 0 ? parseFloat(String(prix).replace(',', '.')) : null
+  const prixTotal = prixMensuel && engagement ? Math.round(prixMensuel * engagement * 100) / 100 : null
+  const label = prestation.trim()
+  const pret = !!prixMensuel && !!label
 
   async function envoyer() {
-    if (!prixMensuel) return
+    if (!pret) return
     setSending(true)
     setError(null)
     const { error: err } = await supabase.from('contrats').insert({
       client_id:       client.id,
       statut:          'envoye',
       formule,
-      formule_label:   tarif.label,
+      formule_label:   label,
       engagement_mois: engagement || null,
       prix_mensuel:    prixMensuel,
       prix_total:      prixTotal,
@@ -47,7 +45,7 @@ export default function EnvoyerContratModal({ client, estPremierContrat, onClose
 
     await sendNotif(client.user_id, {
       titre: 'Nouveau contrat à signer',
-      corps: `${tarif.label} — ${prixMensuel}€/mois`,
+      corps: `${label} — ${prixMensuel}€/mois`,
       type: 'contrat',
       lien: '/client/accueil',
     })
@@ -62,24 +60,18 @@ export default function EnvoyerContratModal({ client, estPremierContrat, onClose
         <p style={S.title}>Envoyer un contrat</p>
         <p style={S.sub}>{client.prenom} {client.nom}</p>
 
-        <label style={S.label}>Formule</label>
-        <select value={formule} onChange={e => { setFormule(e.target.value); setEngagement(estPremierContrat ? 3 : null) }} style={S.select}>
-          {Object.entries(TARIFS).map(([key, t]) => (
-            <option key={key} value={key}>{t.label}</option>
-          ))}
-        </select>
+        <label style={S.label}>Prestation</label>
+        <input type="text" value={prestation} onChange={e => setPrestation(e.target.value)} style={S.select} />
 
         <label style={S.label}>Engagement</label>
         <select value={engagement || ''} onChange={e => setEngagement(e.target.value ? parseInt(e.target.value) : null)} style={S.select}>
-          {!estPremierContrat && <option value="">Sans engagement — {tarif.sans}€/mois</option>}
-          <option value="3">3 mois — {estPremierContrat ? PREMIER_TARIF : tarif.m3}€/mois</option>
-          <option value="6">6 mois — {estPremierContrat ? PREMIER_TARIF : tarif.m6}€/mois</option>
+          <option value="">Sans engagement</option>
+          <option value="3">3 mois</option>
+          <option value="6">6 mois</option>
         </select>
-        {estPremierContrat && (
-          <p style={{ fontSize: '0.72rem', color: '#6b7280', margin: '0.35rem 0 0' }}>
-            Premier engagement : {PREMIER_TARIF}€/mois, 3 mois minimum. La formule sans engagement n'est proposée qu'au renouvellement.
-          </p>
-        )}
+
+        <label style={S.label}>Prix par mois (€)</label>
+        <input type="text" inputMode="decimal" placeholder="ex : 79" value={prix} onChange={e => setPrix(e.target.value)} style={S.select} />
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <div style={{ flex: 1 }}>
@@ -95,7 +87,7 @@ export default function EnvoyerContratModal({ client, estPremierContrat, onClose
         <div style={S.recap}>
           <span style={S.recapLabel}>Le client verra</span>
           <span style={S.recapValue}>
-            {tarif.label} · {prixMensuel}€/mois{prixTotal ? ` · ${prixTotal}€ au total` : ''}
+            {pret ? `${label} · ${prixMensuel}€/mois${prixTotal ? ` · ${prixTotal}€ au total` : ''}` : 'Indique la prestation et le prix'}
           </span>
         </div>
 
@@ -103,7 +95,7 @@ export default function EnvoyerContratModal({ client, estPremierContrat, onClose
 
         <div style={{ display: 'flex', gap: '0.6rem', marginTop: '1rem' }}>
           <button onClick={onClose} style={S.btnSecondary}>Annuler</button>
-          <button onClick={envoyer} disabled={sending || !prixMensuel} style={{ ...S.btnPrimary, opacity: sending || !prixMensuel ? 0.5 : 1 }}>
+          <button onClick={envoyer} disabled={sending || !pret} style={{ ...S.btnPrimary, opacity: sending || !pret ? 0.5 : 1 }}>
             {sending ? 'Envoi…' : 'Envoyer au client'}
           </button>
         </div>

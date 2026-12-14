@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 
-export const CURRENT_CGV_VERSION = '1.4'
+export const CURRENT_CGV_VERSION = '1.5'
 
 export const CGV_CONTENU = [
   {
@@ -11,8 +11,10 @@ export const CGV_CONTENU = [
     titre: 'Article 1 — Services proposés',
     texte: `AWPrepa propose les services suivants :
 
-• Préparation physique / Coaching remise en forme (suivi premium) : premier engagement de 3 mois minimum à 69€/mois. Au renouvellement, tarif dégressif : 89€/mois sans engagement, 79€/mois sur 3 mois, 69€/mois sur 6 mois.
-• Programme one-shot personnalisé : 30€ (sans limite de durée, sans suivi)
+• Préparation physique / Coaching remise en forme (suivi premium)
+• Programme one-shot personnalisé (sans limite de durée, sans suivi)
+
+Le prix, la durée d'engagement et le contenu de la prestation sont ceux indiqués dans le contrat ou le devis accepté par le client avant le début de la prestation.
 
 Chaque formule inclut : programme personnalisé, suivi via l'application AWPrepa, feedback par messagerie, visioconférence de bilan mensuelle (hors programme one-shot).`,
   },
@@ -58,7 +60,7 @@ export default function CGV() {
       </div>
 
       <div style={S.content}>
-        <p style={S.version}>Version 1.4 — Septembre 2026</p>
+        <p style={S.version}>Version 1.5 — Décembre 2026</p>
 
         {CGV_CONTENU.map((art, i) => (
           <div key={i} style={S.article}>
