@@ -1,11 +1,13 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import T from '../theme/tokens'
 import { COACH_EMAIL } from '../accountSwitch'
 
-export function IconHome({ active }) {
+const VerreBarre = lazy(() => import('./VerreBarre'))
+
+function IconHome({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -15,7 +17,7 @@ export function IconHome({ active }) {
   )
 }
 
-export function IconProgramme({ active }) {
+function IconProgramme({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -27,7 +29,7 @@ export function IconProgramme({ active }) {
   )
 }
 
-export function IconNutrition({ active }) {
+function IconNutrition({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -52,7 +54,7 @@ function IconGPS({ active }) {
   )
 }
 
-export function IconChat({ active }) {
+function IconChat({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -61,7 +63,7 @@ export function IconChat({ active }) {
   )
 }
 
-export function IconTrophy({ active }) {
+function IconTrophy({ active }) {
   const s = 'currentColor'
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -102,6 +104,8 @@ export function BarreClient() {
   const geste = useRef(null)          // { id, x0, actif }
   const ignorerClic = useRef(false)
   const [glisse, setGlisse] = useState(null) // { x, w, survol }
+  const [verrePret, setVerrePret] = useState(false) // fond en verre liquide prêt : l'ancien fond flouté s'efface
+  const marquerVerrePret = useCallback(() => setVerrePret(true), [])
 
   // Se cache dès qu'un input/textarea est focus — fonctionne sur toutes les pages
   const [kbOpen, setKbOpen] = useState(false)
@@ -228,8 +232,9 @@ export function BarreClient() {
       maxWidth: 520, margin: '0 auto',
       // Verre liquide : fond translucide qui floute ce qui défile derrière,
       // reflet clair sur le bord haut, ombre plus marquée en bas
-      background: 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(240,240,240,0.42) 100%)',
-      backdropFilter: 'blur(14px) saturate(1.8) brightness(0.96)', WebkitBackdropFilter: 'blur(14px) saturate(1.8) brightness(0.96)',
+      // (fond flouté le temps que le verre liquide se charge)
+      background: verrePret ? 'transparent' : 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(240,240,240,0.42) 100%)',
+      backdropFilter: verrePret ? 'none' : 'blur(14px) saturate(1.8) brightness(0.96)', WebkitBackdropFilter: verrePret ? 'none' : 'blur(14px) saturate(1.8) brightness(0.96)',
       border: '1px solid rgba(255,255,255,0.75)',
       borderRadius: T.radius.pill,
       boxShadow: '0 0 0 0.5px rgba(0,0,0,0.12), inset 0 1px 1px rgba(255,255,255,0.95), inset 0 -2px 6px rgba(0,0,0,0.06), 0 10px 30px rgba(0,0,0,0.16)',
@@ -239,9 +244,10 @@ export function BarreClient() {
         @keyframes aw-barre-pop { 0% { transform: scale(0.86) } 55% { transform: scale(1.12) } 100% { transform: scale(1) } }
         @media (prefers-reduced-motion: reduce) { .aw-barre * { transition: none !important; animation: none !important } }
       `}</style>
+      <Suspense fallback={null}><VerreBarre onPret={marquerVerrePret} /></Suspense>
       <div ref={rangeeRef} onPointerDown={debutGeste} onPointerMove={suiteGeste}
         onPointerUp={e => finGeste(e)} onPointerCancel={e => finGeste(e, true)}
-        style={{ display: 'flex', position: 'relative', padding: 4, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
+        style={{ display: 'flex', position: 'relative', zIndex: 1, padding: 4, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>
         {/* Pastille grise (reflet en haut) qui entoure toute la case de l'onglet actif : glisse d'un onglet à l'autre */}
         {/* Pendant le glissé : la pastille suit le doigt, grossit et devient une
             bulle de verre (bord clair, reflet, ombre) au-dessus des icônes. */}

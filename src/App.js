@@ -28,7 +28,6 @@ const SeanceClient         = lazy(() => import('./pages/client/SeanceClient'))
 const TestsClient          = lazy(() => import('./pages/client/TestsClient'))
 const WellnessClient       = lazy(() => import('./pages/client/WellnessClient'))
 const BilanMois            = lazy(() => import('./pages/client/BilanMois'))
-const EssaiVerre           = lazy(() => import('./pages/client/EssaiVerre'))
 const GPSClient            = lazy(() => import('./pages/client/GPSClient'))
 const MonProgrammeClient        = lazy(() => import('./pages/client/MonProgrammeClient'))
 const SeancePonctuelleClient    = lazy(() => import('./pages/client/SeancePonctuelleClient'))
@@ -175,7 +174,7 @@ function InAppBrowserSheet({ onDismiss }) {
 // ── BanniereNavigateur — rendu conditionnel selon contexte ────────────────────
 // Page publique du calculateur (ressource gratuite) : utilisable telle quelle,
 // sans installer l'appli ni changer de navigateur
-const estPagePublique = pathname => pathname === '/calculateur' || pathname.startsWith('/calculateur/') || pathname === '/essai-verre'
+const estPagePublique = pathname => pathname === '/calculateur' || pathname.startsWith('/calculateur/')
 
 function BanniereNavigateur() {
   const { pathname }   = useLocation()
@@ -653,7 +652,6 @@ function App() {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/cgv"            element={<CGV />} />
               <Route path="/calculateur"    element={<CalculateurCourse publique />} />
-              <Route path="/essai-verre"    element={<EssaiVerre />} />
               <Route path="/conditions"     element={<Conditions />} />
 
               {/* ── Home (coach → Dashboard, client → AccueilClient) ── */}
