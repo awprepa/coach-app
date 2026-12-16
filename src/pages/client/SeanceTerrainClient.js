@@ -11,6 +11,7 @@ import { isoLocal } from '../../utils/dates'
 import { lireIntermittent, passagesPlots, PLOTS, formatIR, nomIR, distanceNavette } from '../../utils/intermittents'
 import { arrondiDemi } from '../../utils/courseVmi'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 function getSemaineActuelle(dateDebut) {
   if (!dateDebut) return 1
@@ -152,7 +153,7 @@ export default function SeanceTerrainClient({ id, seance }) {
     } catch (e) { console.warn('[SeanceTerrainClient] séance non marquée terminée :', e?.message) }
   }
 
-  if (loading) return <div style={S.page}><p style={{ color: '#6b7280', textAlign: 'center', padding: '3rem' }}>Chargement…</p></div>
+  if (loading) return <div style={S.page}><EnTeteClient retour /><BlocsSkeleton /></div>
 
   const infos = Object.fromEntries(blocs.map(b => [b.id, lireIntermittent(b.schema, vmiJoueur)]))
 
@@ -424,7 +425,7 @@ function DetailBloc({ bloc, info, onClose, onChrono }) {
 }
 
 const S = {
-  page: { minHeight: '100vh', background: '#f4f4f5', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
+  page: { minHeight: '100vh', background: '#f5f5f5', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   // En-tête collé en haut (comme Programme/Accueil) : sous l'encoche, toujours le fond sombre et jamais la page grise
   header: { position: 'sticky', top: 0, zIndex: 40, display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1rem', background: 'var(--header-bg, linear-gradient(135deg, #333333 0%, #1f2937 100%))', color: 'white' },
   iconBtn: { width: 44, height: 44, marginLeft: -12, background: 'none', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 },

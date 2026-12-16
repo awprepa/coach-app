@@ -29,7 +29,7 @@ html {
      blanc par défaut de <html> au lieu du gris de <body> — visible comme un
      dégradé blanc au-dessus de la barre du haut sur les pages qui scrollent
      normalement (Accueil, Programme, Compétition). */
-  background: #efefef;
+  background: #f5f5f5;
 }
 
 body {
@@ -39,7 +39,7 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #efefef;
+  background: #f5f5f5;
 }
 
 code {

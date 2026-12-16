@@ -5,6 +5,7 @@ import ClientBottomNav from '../../components/ClientBottomNav'
 import usePageFade from '../../hooks/usePageFade'
 import { isoLocal } from '../../utils/dates'
 import EnTeteClient, { boutonEnTete } from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 function toISO(date) { return isoLocal(date) }
 function formatDateCourt(iso) {
@@ -499,7 +500,7 @@ export default function NutritionPlanClient() {
   if (loading) return (
     <div style={S.page}>
       <EnTeteClient retour="/client/nutrition" titre="Nutrition" />
-      <div style={{ textAlign: 'center', padding: '3rem', color: '#6b7280' }}>Chargement…</div>
+      <BlocsSkeleton />
       <ClientBottomNav />
     </div>
   )

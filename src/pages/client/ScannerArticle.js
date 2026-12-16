@@ -10,7 +10,8 @@ import EnTeteClient, { boutonEnTete } from '../../components/EnTeteClient'
 // ─── Calcul du grade nutritionnel (A→E) ──────────────────────────────────────
 function calculateGrade(food) {
   // Priorité au Nutri-Score d'Open Food Facts
-  if (food.nutri_score) return food.nutri_score.toUpperCase()
+  // (Open Food Facts renvoie parfois « unknown » ou « not-applicable » : on l'ignore)
+  if (/^[a-e]$/i.test(food.nutri_score || '')) return food.nutri_score.toUpperCase()
 
   let neg = 0
   const kcal   = food.kcal_100   || 0

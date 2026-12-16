@@ -5,6 +5,7 @@ import ClientBottomNav from '../../components/ClientBottomNav'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { isoLocal } from '../../utils/dates'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 const INDICATORS = [
   { key: 'sommeil',  label: 'Sommeil' },
@@ -107,7 +108,7 @@ export default function WellnessClient() {
 
       <div style={S.content}>
         {loading ? (
-          <p style={{ textAlign: 'center', color: '#6b7280', padding: '3rem' }}>Chargement...</p>
+          <BlocsSkeleton />
         ) : tab === 'bilan' ? (
           bilanEntries.length === 0 ? (
             <div style={S.empty}>
@@ -296,7 +297,7 @@ export default function WellnessClient() {
 }
 
 const S = {
-  page:        { minHeight: '100vh', background: '#f0f0f0', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', paddingBottom: 110 },
+  page:        { minHeight: '100vh', background: '#f5f5f5', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', paddingBottom: 110 },
   header:      { background: 'var(--header-bg)', padding: '1rem 1rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
   backBtn:     { background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', display: 'flex', alignItems: 'center' },
   headerTitle: { color: 'white', fontWeight: '800', fontSize: '1rem' },

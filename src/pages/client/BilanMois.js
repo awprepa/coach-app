@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabase'
 import ClientBottomNav from '../../components/ClientBottomNav'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 import { chargerBilan, chargerTerrain, moisParDefaut, cleBilanVu } from '../../utils/bilanMois'
 
 // Bilan du mois du joueur : régularité (séances prévues par le programme),
@@ -56,7 +57,7 @@ export default function BilanMois() {
     <div style={S.page}>
       <EnTeteClient retour titre="Ton bilan" sousTitre={bilan ? moisMaj : undefined} />
 
-      {loading && <p style={S.attente}>Préparation de ton bilan…</p>}
+      {loading && <BlocsSkeleton n={4} />}
 
       {!loading && (!bilan || bilan.semaines.length === 0) && (
         <div style={{ padding: 16 }}>
@@ -285,8 +286,7 @@ function Section({ titre, children }) {
 }
 
 const S = {
-  page: { minHeight: '100vh', background: '#f5f6f8', paddingBottom: 96, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', color: '#1a1a1a' },
-  attente: { padding: 24, textAlign: 'center', fontSize: 14, color: '#6b7280' },
+  page: { minHeight: '100vh', background: '#f5f5f5', paddingBottom: 96, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', color: '#1a1a1a' },
   resume: { background: 'var(--header-bg)', color: '#ffffff', padding: '4px 16px 18px', display: 'flex', flexDirection: 'column', gap: 12 },
   tuiles: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 },
   tuile: { background: 'rgba(255,255,255,0.08)', borderRadius: 12, padding: 10, display: 'flex', flexDirection: 'column', gap: 4 },

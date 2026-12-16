@@ -6,6 +6,7 @@ import usePageFade from '../../hooks/usePageFade'
 import Icon from '../../components/Icon'
 import { isoLocal } from '../../utils/dates'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 const OBJECTIFS = [
   { key: 'masse', label: 'Prise de masse',          desc: 'Développer muscle et force' },
@@ -206,7 +207,7 @@ export default function ProfilNutrition() {
     return (
       <div style={S.page}>
         <EnTeteClient retour titre="Mes besoins" />
-        <p style={{ textAlign: 'center', color: '#6b7280', padding: '3rem' }}>Chargement…</p>
+        <BlocsSkeleton />
       </div>
     )
   }

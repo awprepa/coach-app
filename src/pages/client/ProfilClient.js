@@ -7,6 +7,7 @@ import BlessureButton from '../../components/BlessureButton'
 import usePageFade from '../../hooks/usePageFade'
 import Icon from '../../components/Icon'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 const OFFRES = {
   essai:               'Essai',
@@ -429,8 +430,9 @@ export default function ProfilClient() {
   }
 
   if (loading) return (
-    <div style={{ minHeight: '100vh', background: '#f5f5f5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <span style={{ color: '#6b7280', fontSize: '0.9rem' }}>Chargement…</span>
+    <div style={{ minHeight: '100vh', background: '#f5f5f5' }}>
+      <EnTeteClient retour titre="Mon profil" />
+      <BlocsSkeleton />
     </div>
   )
 

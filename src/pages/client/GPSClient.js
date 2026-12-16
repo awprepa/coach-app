@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabase'
 import ClientBottomNav from '../../components/ClientBottomNav'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 function parseGpsNom(nom) {
   if (!nom) return {}
@@ -97,8 +98,9 @@ export default function GPSClient() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return (
-    <div style={{ minHeight: '100vh', background: '#f0f0f0', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: 80, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-      <p style={{ color: '#6b7280' }}>Chargement...</p>
+    <div style={{ minHeight: '100vh', background: '#f5f5f5', paddingBottom: 80, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+      <EnTeteClient titre="GPS" />
+      <BlocsSkeleton />
       <ClientBottomNav />
     </div>
   )
@@ -267,7 +269,7 @@ export default function GPSClient() {
 }
 
 const S = {
-  page:        { minHeight: '100vh', background: '#f0f0f0', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', paddingBottom: 110 },
+  page:        { minHeight: '100vh', background: '#f5f5f5', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', paddingBottom: 110 },
   header:      { background: 'var(--header-bg)', height: 70, padding: '0 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
   logo:        { color: 'white', fontWeight: '800', fontSize: '1.1rem', letterSpacing: '-0.5px' },
   headerTitle: { color: 'white', fontWeight: '700', fontSize: '0.95rem' },

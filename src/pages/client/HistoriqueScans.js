@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabase'
 import ScanHistoryCard from '../../components/ScanHistoryCard'
 import EnTeteClient, { boutonEnTete } from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 
 const GRADE_COLOR = { A: '#16a34a', B: '#65a30d', C: '#ca8a04', D: '#ea580c', E: '#dc2626' }
 
@@ -106,7 +107,7 @@ export default function HistoriqueScans() {
 
       <div style={S.content}>
         {loading ? (
-          <p style={{ textAlign: 'center', color: '#6b7280', padding: '3rem', fontSize: '0.9rem' }}>Chargement…</p>
+          <BlocsSkeleton />
         ) : (
           <>
             {/* Stats banner */}

@@ -82,8 +82,25 @@ export function NutritionSkeleton() {
 }
 
 // Spinner générique — remplace les "Chargement..." texte brut
+// Blocs gris animés à la place du contenu pendant le chargement (pages client)
+export function BlocsSkeleton({ n = 3, pad = 16 }) {
+  const ref = useRef(false)
+  if (!ref.current) { injectShimmer(); ref.current = true }
+  return (
+    <div aria-busy="true" aria-label="Chargement" style={{ padding: pad, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} style={{ background: 'white', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+          <Skeleton width="40%" height={12} borderRadius={6} />
+          <Skeleton width="85%" height={18} borderRadius={6} />
+          <Skeleton width="60%" height={12} borderRadius={6} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function PageLoading({ dark = false, entete = false }) {
-  const bg   = dark ? '#1a1a1a' : '#efefef'
+  const bg   = dark ? '#1a1a1a' : '#f5f5f5'
   const ring = dark ? 'rgba(255,255,255,0.15)' : '#e5e7eb'
   const top  = dark ? 'rgba(255,255,255,0.7)'  : '#1a1a1a'
   const roue = (
@@ -100,7 +117,9 @@ export function PageLoading({ dark = false, entete = false }) {
     </div>
   )
   // entete : barre du haut des pages client, pour qu'elle ne disparaisse pas pendant le chargement
-  return entete ? <div style={{ background: bg }}><EnTeteClient />{roue}</div> : roue
+  return entete && !dark
+    ? <div style={{ background: bg, minHeight: '100vh' }}><EnTeteClient /><BlocsSkeleton /></div>
+    : entete ? <div style={{ background: bg }}><EnTeteClient />{roue}</div> : roue
 }
 
 // Skeleton pour la page Accueil client
@@ -108,7 +127,7 @@ export function AccueilSkeleton() {
   const ref = useRef(false)
   if (!ref.current) { injectShimmer(); ref.current = true }
   return (
-    <div style={{ minHeight: '100vh', background: '#efefef', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+    <div style={{ minHeight: '100vh', background: '#f5f5f5', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
       {/* Header */}
       <EnTeteClient actions={<Skeleton width={38} height={38} borderRadius={19} style={{ background: 'rgba(255,255,255,0.12)' }} />} />
       <div style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

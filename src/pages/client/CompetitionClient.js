@@ -3,6 +3,7 @@ import { supabase } from '../../supabase'
 import ClientBottomNav from '../../components/ClientBottomNav'
 import { isoLocal } from '../../utils/dates'
 import EnTeteClient from '../../components/EnTeteClient'
+import { BlocsSkeleton } from '../../components/Skeleton'
 import useEtatMemorise from '../../hooks/useEtatMemorise'
 import { useAuRetourOnglet } from '../../context/OngletContext'
 
@@ -324,17 +325,15 @@ export default function CompetitionClient() {
   }
 
   if (loading) return (
-    <div style={{ minHeight: '100vh', background: '#f5f6f8' }}>
+    <div style={{ minHeight: '100vh', background: '#f5f5f5' }}>
       <EnTeteClient titre="Compétition" />
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh' }}>
-        <div style={{ width: 32, height: 32, border: '3px solid #e5e7eb', borderTopColor: '#333', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
-      </div>
+      <BlocsSkeleton n={4} />
     </div>
   )
 
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f5f6f8', paddingBottom: 100, fontFamily: 'inherit' }}>
+    <div style={{ minHeight: '100vh', background: '#f5f5f5', paddingBottom: 100, fontFamily: 'inherit' }}>
       {/* Header */}
       <EnTeteClient titre="Compétition" sousTitre={groupes.length > 1 ? null : (activeGroupe?.nom || (perso && ourTeam) || 'Mon équipe')}>
         {groupes.length > 1 && (

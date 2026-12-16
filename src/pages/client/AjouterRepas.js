@@ -1343,7 +1343,7 @@ function FoodCard({ food, quantity, setQuantity, macros, onClear }) {
 }
 
 const S = {
-  page: { background: '#fafafa', minHeight: '100dvh' },
+  page: { background: '#f5f5f5', minHeight: '100dvh' },
   header: { background: 'var(--header-bg)', padding: '1.1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
   headerTitle: { fontSize: '1.05rem', fontWeight: 800, color: 'white', letterSpacing: '0.01em' },
   iconBtn: { width: 32, height: 32, borderRadius: 999, background: 'rgba(255,255,255,0.1)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' },

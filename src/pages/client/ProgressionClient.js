@@ -750,7 +750,7 @@ export default function ProgressionClient() {
   if (!exNames.length) return (
     <div style={{ ...S.page, ...fadeStyle }}>
       {/* Header */}
-      <EnTeteClient titre="Progression" sousTitre="Évolution de tes performances" />
+      <EnTeteClient titre="Progression" />
       <div style={S.medalsSection}>
         <h2 style={S.sectionTitle}>Tes rangs</h2>
         <div style={S.medalsRow}>
@@ -792,7 +792,7 @@ export default function ProgressionClient() {
     <div style={{ ...S.page, ...fadeStyle }}>
 
       {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <EnTeteClient titre="Progression" sousTitre="Évolution de tes performances" />
+      <EnTeteClient titre="Progression" />
 
       {/* ── Niveau de compte ─────────────────────────────────────────────────── */}
       <div style={S.statusCard}>
@@ -808,7 +808,6 @@ export default function ProgressionClient() {
       {/* ── Médailles / rangs ──────────────────────────────────────────────── */}
       <div style={S.medalsSection}>
         <h2 style={S.sectionTitle}>Tes rangs</h2>
-        <p style={S.medalsHint}>Basé uniquement sur tes vrais poids soulevés (pas d'estimation).</p>
         {missingProfile && customRanks.length === 0 ? (
           <button onClick={() => navigate('/client/profil')} style={S.medalsMissing}>
             Renseigne ton poids et ton sexe dans ton profil pour débloquer tes rangs →
@@ -900,7 +899,7 @@ export default function ProgressionClient() {
 
                 {selectedMedal.wr && (
                   <div style={S.wrGlobalBox}>
-                    <p style={S.wrGlobalSub}>Classement mondial, hors catégorie de poids — même échelle pour tout le monde</p>
+                    <p style={S.wrGlobalSub}>Classement mondial, hors catégorie de poids</p>
                     <span style={S.wrBadge}>WR {selectedMedal.wr} kg</span>
                   </div>
                 )}
@@ -1098,7 +1097,7 @@ export default function ProgressionClient() {
             onChange={e => setSelectedReps(e.target.value ? Number(e.target.value) : null)}
             style={S.repsSelect}
           >
-            <option value="">Charge la plus lourde jamais soulevée (tous nombres de reps)</option>
+            <option value="">Record absolu (toutes reps)</option>
             {Array.from({ length: 15 }, (_, i) => i + 1).map(r => (
               <option key={r} value={r} disabled={!repRecords.byReps[r]}>
                 {r} rep{r > 1 ? 's' : ''}{!repRecords.byReps[r] ? ' — pas de données' : ''}
@@ -1131,7 +1130,7 @@ export default function ProgressionClient() {
                 <div style={S.setRight}>
                   <span style={S.setPoids}>{s.poids} kg × {s.reps}</span>
                   {s.rm !== null && (
-                    <span style={S.setRm}>≈ {s.rm} kg 1RM</span>
+                    <span style={S.setRm}>≈ {String(s.rm).replace('.', ',')} kg 1RM</span>
                   )}
                 </div>
               </div>
@@ -1242,7 +1241,7 @@ function ExercicePicker({ exNames, exercicesData, selected, open, onOpen, onClos
             </div>
 
             {/* Liste groupée scrollable */}
-            <div style={{ overflowY: 'auto', padding: '8px 0 32px', WebkitOverflowScrolling: 'touch' }}>
+            <div style={{ overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', touchAction: 'pan-y', padding: '8px 0 32px', WebkitOverflowScrolling: 'touch' }}>
               {GROUPE_ORDER.filter(g => groups[g]?.length).map(g => (
                 <div key={g}>
                   {/* Label groupe */}
@@ -1259,8 +1258,8 @@ function ExercicePicker({ exNames, exercicesData, selected, open, onOpen, onClos
                     const hasF = exercicesData[nom]?.config
                     return (
                       <button key={nom} onClick={() => onSelect(nom)} style={{
-                        width: '100%', display: 'flex', alignItems: 'center',
-                        justifyContent: 'space-between',
+                        width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center',
+                        justifyContent: 'space-between', gap: 10,
                         padding: '11px 20px',
                         background: isSelected ? 'rgba(228,248,22,0.1)' : 'none',
                         border: 'none', cursor: 'pointer', textAlign: 'left',

@@ -158,7 +158,7 @@ export default function ScanHistoryCard({ scan, onReuse, onDelete }) {
             </div>
             {scan.quality_grade && (
               <div style={{ width: 34, height: 34, borderRadius: 10, background: gc, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 900, fontSize: '1rem' }}>
-                {scan.quality_grade}
+                {GRADE_COLOR[scan.quality_grade] ? scan.quality_grade : '?'}
               </div>
             )}
           </div>

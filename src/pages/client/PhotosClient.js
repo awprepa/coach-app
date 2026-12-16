@@ -173,18 +173,13 @@ export default function PhotosClient() {
       <EnTeteClient retour titre="Photos d'évolution" />
 
       <div style={S.body}>
-        <div style={S.infoCard}>
-          <p style={{ margin: 0, fontWeight: 700, color: '#1a1a1a', fontSize: '0.95rem' }}>Envoie tes photos à ton coach</p>
-          <p style={{ margin: '0.5rem 0 0', fontSize: '0.82rem', color: '#6b7280', lineHeight: 1.5 }}>
-            Elles servent à suivre ton évolution dans le temps. Elles sont <strong>privées</strong> et
-            visibles uniquement par ton coach — tu ne les reverras pas ici après envoi.
-          </p>
-          {rappel && (
-            <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: '#1d4ed8', fontWeight: 700 }}>
+        {rappel && (
+          <div style={S.infoCard}>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#333333', fontWeight: 700 }}>
               Rappel : ton coach te demande tes photos chaque {rappel}.
             </p>
-          )}
-        </div>
+          </div>
+        )}
 
         <label style={S.fieldLabel}>Date des photos</label>
         <button onClick={() => setDatePickerOpen(true)} style={S.dateInput}>
