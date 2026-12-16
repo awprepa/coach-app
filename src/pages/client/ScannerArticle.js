@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { Fragment, useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { BrowserMultiFormatReader } from '@zxing/browser'
 import { NotFoundException } from '@zxing/library'
 import { supabase } from '../../supabase'
-import { noteMatieresGrasses, noteProteines, noteGlucides, noteFibres } from '../../nutritionQuality'
 import Icon from '../../components/Icon'
 import EnTeteClient, { boutonEnTete } from '../../components/EnTeteClient'
 
@@ -90,6 +89,8 @@ export default function ScannerArticle() {
   const [saving, setSaving]     = useState(false)
   const [clientId, setClientId] = useState(null)
   const [camError, setCamError] = useState(false)
+  const [saisie, setSaisie]     = useState(false)   // saisie manuelle du code-barres
+  const [code, setCode]         = useState('')
 
   // Charger le client_id
   useEffect(() => {
@@ -215,6 +216,8 @@ export default function ScannerArticle() {
     setSaving(false)
     setFood(null)
     setGrade(null)
+    setSaisie(false)
+    setCode('')
     setPhase('scan')
   }
 
@@ -235,9 +238,6 @@ export default function ScannerArticle() {
               <p style={{ color: '#6b7280', fontSize: '0.85rem', textAlign: 'center', lineHeight: 1.5 }}>
                 Autorise l'accès à la caméra dans les réglages de ton navigateur.
               </p>
-              <button onClick={() => navigate(-1)} style={{ ...S.btnPrimary, marginTop: '1.5rem' }}>
-                Retour
-              </button>
             </div>
           ) : (
             <>
@@ -248,55 +248,69 @@ export default function ScannerArticle() {
                 playsInline
                 muted
               />
-              {/* Viseur Design A — 4 blocs opaques + rectangle blanc */}
-              {/* Bloc haut */}
-              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 'calc(42% - 70px)', background: 'rgba(0,0,0,0.82)', pointerEvents: 'none' }} />
-              {/* Bloc bas */}
-              <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 'calc(58% - 70px)', background: 'rgba(0,0,0,0.82)', pointerEvents: 'none' }} />
-              {/* Bloc gauche */}
-              <div style={{ position: 'absolute', top: 'calc(42% - 70px)', left: 0, width: 'calc(50% - 155px)', height: 140, background: 'rgba(0,0,0,0.82)', pointerEvents: 'none' }} />
-              {/* Bloc droite */}
-              <div style={{ position: 'absolute', top: 'calc(42% - 70px)', right: 0, width: 'calc(50% - 155px)', height: 140, background: 'rgba(0,0,0,0.82)', pointerEvents: 'none' }} />
-              {/* Rectangle de scan */}
+              {/* Viseur : voile sombre autour d'un cadre arrondi, coins jaunes */}
               <div style={{
-                position: 'absolute', top: '42%', left: '50%',
+                position: 'absolute', top: '38%', left: '50%',
                 transform: 'translate(-50%, -50%)',
-                width: 310, height: 140,
-                border: '1.5px solid rgba(255,255,255,0.7)',
-                borderRadius: 6,
+                width: 'min(310px, calc(100% - 48px))', height: 150,
+                borderRadius: 18,
+                boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)',
                 pointerEvents: 'none',
               }}>
+                {[
+                  { top: -3, left: -3, borderTop: '3px solid #e4f816', borderLeft: '3px solid #e4f816', borderTopLeftRadius: 18 },
+                  { top: -3, right: -3, borderTop: '3px solid #e4f816', borderRight: '3px solid #e4f816', borderTopRightRadius: 18 },
+                  { bottom: -3, left: -3, borderBottom: '3px solid #e4f816', borderLeft: '3px solid #e4f816', borderBottomLeftRadius: 18 },
+                  { bottom: -3, right: -3, borderBottom: '3px solid #e4f816', borderRight: '3px solid #e4f816', borderBottomRightRadius: 18 },
+                ].map((c, k) => <div key={k} style={{ position: 'absolute', width: 30, height: 30, ...c }} />)}
                 {/* Ligne de scan animée */}
                 <div style={{
-                  position: 'absolute', left: 0, right: 0,
-                  height: 2,
-                  background: 'linear-gradient(90deg, transparent 0%, #e4f816 20%, #e4f816 80%, transparent 100%)',
-                  boxShadow: '0 0 8px rgba(228,248,22,0.6)',
+                  position: 'absolute', left: 16, right: 16,
+                  height: 2, background: '#e4f816', borderRadius: 1,
                   animation: 'scanLine 2.2s ease-in-out infinite',
-                  borderRadius: 1,
                 }} />
               </div>
-              {/* Texte indicateur */}
-              <div style={{
-                position: 'absolute', top: 'calc(42% + 80px)', left: 0, right: 0,
-                textAlign: 'center', pointerEvents: 'none',
-              }}>
-                <p style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.45)', letterSpacing: '0.02em' }}>
-                  Place le code-barres dans le cadre
-                </p>
-              </div>
+
               <style>{`
                 @keyframes scanLine {
-                  0%   { top: 8px; opacity: 1; }
-                  45%  { top: calc(100% - 10px); opacity: 1; }
+                  0%   { top: 14px; opacity: 1; }
+                  45%  { top: calc(100% - 16px); opacity: 1; }
                   50%  { opacity: 0; }
-                  51%  { top: 8px; opacity: 0; }
+                  51%  { top: 14px; opacity: 0; }
                   55%  { opacity: 1; }
-                  100% { top: 8px; opacity: 1; }
+                  100% { top: 14px; opacity: 1; }
                 }
               `}</style>
             </>
           )}
+
+          {/* Panneau bas : consigne + saisie manuelle + historique */}
+          <div style={S.panneau}>
+            {saisie ? (
+              <form onSubmit={e => { e.preventDefault(); const c = code.replace(/\D/g, ''); if (c.length >= 8) lookupBarcode(c) }} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <p style={S.panneauTitre}>Code-barres</p>
+                <input
+                  autoFocus inputMode="numeric" value={code}
+                  onChange={e => setCode(e.target.value)}
+                  placeholder="3017620422003"
+                  style={S.champCode}
+                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" onClick={() => setSaisie(false)} style={S.btnSecondary}>Annuler</button>
+                  <button type="submit" disabled={code.replace(/\D/g, '').length < 8} style={{ ...S.btnPrimary, opacity: code.replace(/\D/g, '').length < 8 ? 0.5 : 1 }}>Chercher</button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <p style={S.panneauTitre}>{camError ? 'Tape le code-barres' : 'Vise le code-barres'}</p>
+                <p style={S.panneauSous}>{camError ? 'Les chiffres écrits sous les barres' : 'La détection est automatique'}</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+                  <button onClick={() => setSaisie(true)} style={S.btnSecondary}>Taper le code</button>
+                  <button onClick={() => navigate('/client/nutrition/scans')} style={S.btnSecondary}>Mes scans</button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -362,7 +376,6 @@ export default function ScannerArticle() {
                     {food.brand}
                   </p>
                 )}
-                <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: 0 }}>Pour 100g</p>
               </div>
               {/* Grade badge */}
               <div style={{
@@ -374,71 +387,56 @@ export default function ScannerArticle() {
               </div>
             </div>
 
-            {/* Macros chips */}
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '1rem' }}>
-              {food.kcal_100 != null && <Chip label={`${Math.round(food.kcal_100)} kcal`} bg="var(--accent)" color="#1a1a1a" />}
-              {food.prot_100 != null  && <Chip label={`P ${Math.round(food.prot_100)}g`}  bg="#3b82f6" color="white" />}
-              {food.carbs_100 != null && <Chip label={`G ${Math.round(food.carbs_100)}g`} bg="#f59e0b" color="white" />}
-              {food.fat_100 != null   && <Chip label={`L ${Math.round(food.fat_100)}g`}   bg="#ef4444" color="white" />}
-              {food.fibre_100 != null && food.fibre_100 > 0 && <Chip label={`Fibres ${Math.round(food.fibre_100)}g`} bg="#e5e7eb" color="#374151" />}
-            </div>
-
-            {/* Notes qualitatives par macro */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: '0.6rem' }}>
+            {/* Énergie et macros pour 100 g */}
+            {food.kcal_100 != null && (
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: '1rem' }}>
+                <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#1a1a1a', lineHeight: 1 }}>{Math.round(food.kcal_100)}</span>
+                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#6b7280' }}>kcal pour 100 g</span>
+              </div>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '10px 12px', alignItems: 'center', marginTop: '0.9rem' }}>
               {[
-                ['Protéines',        noteProteines(food.prot_100)],
-                ['Glucides',         noteGlucides(food.carbs_100)],
-                ['Matières grasses', noteMatieresGrasses(food.fat_100)],
-                ['Fibres',           noteFibres(food.fibre_100)],
-              ].filter(([, n]) => n).map(([label, n]) => (
-                <div key={label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>{label}</span>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: n.color }}>{n.label}</span>
-                </div>
+                ['Protéines', food.prot_100],
+                ['Glucides',  food.carbs_100],
+                ['Lipides',   food.fat_100],
+                ['Fibres',    food.fibre_100 > 0 ? food.fibre_100 : null],
+              ].filter(([, v]) => v != null).map(([label, v]) => (
+                <Fragment key={label}>
+                  <span style={{ fontSize: '0.85rem', color: '#374151', fontWeight: 600 }}>{label}</span>
+                  <div style={{ height: 6, background: '#f3f4f6', borderRadius: 999, overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${Math.min(100, v)}%`, background: '#333333', borderRadius: 999 }} />
+                  </div>
+                  <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1a1a1a', textAlign: 'right' }}>
+                    {(Math.round(v * 10) / 10).toString().replace('.', ',')} g
+                  </span>
+                </Fragment>
               ))}
-            </div>
-
-            {/* Barre de score */}
-            <div style={{ marginTop: '1rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#374151' }}>Score qualité</span>
-                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: gc }}>
-                  {GRADE_SCORE[grade]?.toFixed(1)}/10
-                </span>
-              </div>
-              <div style={{ height: 6, background: '#f3f4f6', borderRadius: 999, overflow: 'hidden' }}>
-                <div style={{
-                  height: '100%', width: `${(GRADE_SCORE[grade] || 5) * 10}%`,
-                  background: gc, borderRadius: 999,
-                  transition: 'width 0.5s ease',
-                }} />
-              </div>
             </div>
           </div>
 
           {/* Tags */}
           {(tags.ok.length + tags.warn.length + tags.bad.length) > 0 && (
             <div style={S.card}>
-              <p style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1a1a1a', margin: '0 0 0.6rem' }}>
+              <p style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', margin: '0 0 0.6rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                 Points clés
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                 {tags.ok.map((t, i) => (
                   <div key={i} style={S.tagRow}>
-                    <span style={{ ...S.tagDot, background: '#dcfce7', color: '#16a34a' }}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg></span>
-                    <span style={{ fontSize: '0.82rem', color: '#166534' }}>{t}</span>
+                    <span style={{ ...S.tagDot, color: '#16a34a' }}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg></span>
+                    <span style={S.tagTexte}>{t}</span>
                   </div>
                 ))}
                 {tags.warn.map((t, i) => (
                   <div key={i} style={S.tagRow}>
-                    <span style={{ ...S.tagDot, background: '#fef3c7', color: '#92400e' }}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><path d="M12 7v6M12 17h.01" /></svg></span>
-                    <span style={{ fontSize: '0.82rem', color: '#78350f' }}>{t}</span>
+                    <span style={{ ...S.tagDot, color: '#d97706' }}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><path d="M12 7v6M12 17h.01" /></svg></span>
+                    <span style={S.tagTexte}>{t}</span>
                   </div>
                 ))}
                 {tags.bad.map((t, i) => (
                   <div key={i} style={S.tagRow}>
-                    <span style={{ ...S.tagDot, background: '#fee2e2', color: '#991b1b' }}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></span>
-                    <span style={{ fontSize: '0.82rem', color: '#991b1b' }}>{t}</span>
+                    <span style={{ ...S.tagDot, color: '#dc2626' }}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></span>
+                    <span style={S.tagTexte}>{t}</span>
                   </div>
                 ))}
               </div>
@@ -451,10 +449,10 @@ export default function ScannerArticle() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <div style={{
                   width: 36, height: 36, borderRadius: 10, flexShrink: 0,
-                  background: ['#dcfce7','#d1fae5','#fef9c3','#fee2e2'][food.nova_group - 1] || '#f3f4f6',
+                  background: '#f3f4f6',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontWeight: 900, fontSize: '1rem',
-                  color: ['#16a34a','#15803d','#ca8a04','#dc2626'][food.nova_group - 1] || '#6b7280',
+                  color: '#1a1a1a',
                 }}>
                   {food.nova_group}
                 </div>
@@ -501,18 +499,6 @@ export default function ScannerArticle() {
   )
 }
 
-function Chip({ label, bg, color }) {
-  return (
-    <span style={{
-      padding: '3px 10px', borderRadius: 999,
-      background: bg, color,
-      fontSize: '0.75rem', fontWeight: 700,
-    }}>
-      {label}
-    </span>
-  )
-}
-
 const S = {
   page: {
     minHeight: '100vh', background: '#f5f5f5',
@@ -547,19 +533,32 @@ const S = {
     boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
   },
   tagRow: { display: 'flex', alignItems: 'center', gap: '0.6rem' },
+  tagTexte: { fontSize: '0.875rem', color: '#1a1a1a' },
+  panneau: {
+    position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 70,
+    background: 'white', borderRadius: '20px 20px 0 0',
+    padding: '18px 16px calc(18px + env(safe-area-inset-bottom, 0px))',
+    boxShadow: '0 -8px 30px rgba(0,0,0,0.18)',
+  },
+  panneauTitre: { margin: 0, fontSize: '1rem', fontWeight: 800, color: '#1a1a1a', textAlign: 'center' },
+  panneauSous: { margin: '4px 0 0', fontSize: '0.85rem', color: '#6b7280', textAlign: 'center' },
+  champCode: {
+    height: 48, borderRadius: 10, border: '1.5px solid #e5e7eb', padding: '0 14px',
+    fontSize: '1.05rem', fontWeight: 700, letterSpacing: '0.06em', color: '#1a1a1a', outline: 'none',
+  },
   tagDot: {
     width: 22, height: 22, borderRadius: 6,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     fontSize: '0.75rem', fontWeight: 800, flexShrink: 0,
   },
   btnPrimary: {
-    width: '100%', padding: '0.9rem', borderRadius: 14,
+    width: '100%', padding: '0.9rem', borderRadius: 10,
     border: 'none', background: '#333333', color: 'var(--accent-fg-dark)',
     fontWeight: 800, fontSize: '0.95rem', cursor: 'pointer',
   },
   btnSecondary: {
-    width: '100%', padding: '0.75rem', borderRadius: 14,
-    border: '1.5px solid #e5e7eb', background: 'white', color: '#374151',
-    fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer',
+    width: '100%', minHeight: 44, padding: '0.75rem', borderRadius: 10,
+    border: '1.5px solid #e5e7eb', background: 'white', color: '#1a1a1a',
+    fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer',
   },
 }
