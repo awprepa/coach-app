@@ -174,7 +174,8 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   rpes.forEach(r => { (rpeParEvt[r.evenement_id] ||= []).push(r) })
 
   const terrain = (evts || []).map(e => {
-    const reps = (rpeParEvt[e.id] || []).filter(r => !r.absent && r.rpe_cardio != null)
+    // Un vote à 0 partout n'est pas une vraie note : ignoré
+    const reps = (rpeParEvt[e.id] || []).filter(r => !r.absent && r.rpe_cardio != null && [r.rpe_cardio, r.rpe_jambes, r.rpe_contact].some(v => v > 0))
     const cardio = moyenne(reps.map(r => r.rpe_cardio))
     const jambes = moyenne(reps.map(r => r.rpe_jambes).filter(v => v != null))
     const contact = moyenne(reps.map(r => r.rpe_contact).filter(v => v != null))
@@ -214,18 +215,24 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   const suivi = await selectEnLots('serie_tracking', 'exercice_id, created_at', 'exercice_id', exos.map(x => x.id))
   const rpeMuscu = await selectEnLots('rpe_seances', 'seance_id, created_at', 'seance_id', seances.map(x => x.id))
 
+  // Séances placées dans le calendrier du joueur (dès qu'il ouvre et commence
+  // sa séance) : c'est la trace la plus fiable du jour réel, même quand les
+  // séries ont été remplies plus tard.
+  const calendrier = await selectEnLots('evenements', 'seance_id, client_id, date', 'seance_id', seances.map(x => x.id))
+
   // jour réel → joueurs présents (et séance utilisée par chacun)
   const parJour = {}
-  const noter = (seanceId, createdAt) => {
+  const noter = (seanceId, jour, clientId) => {
     const se = seanceParId[seanceId]
-    if (!se || !createdAt) return
-    const jour = isoLocal(new Date(createdAt))
-    if (jour < debut || jour > fin) return
+    if (!se || !jour) return
     const cid = clientDeProg[se.programme_id]
+    if (clientId && clientId !== cid) return
+    if (jour < debut || jour > fin) return
     ;((parJour[jour] ||= {})[cid] ||= se.id)
   }
-  suivi.forEach(t => noter(seanceDeExo[t.exercice_id], t.created_at))
-  rpeMuscu.forEach(r => noter(r.seance_id, r.created_at))
+  calendrier.forEach(e => noter(e.seance_id, String(e.date).slice(0, 10), e.client_id))
+  suivi.forEach(t => noter(seanceDeExo[t.exercice_id], t.created_at && isoLocal(new Date(t.created_at))))
+  rpeMuscu.forEach(r => noter(r.seance_id, r.created_at && isoLocal(new Date(r.created_at))))
 
   // Sous-groupes de l'équipe (avants, trois-quarts) : le groupe d'une séance =
   // celui auquel appartient la majorité des joueurs présents

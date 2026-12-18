@@ -99,8 +99,8 @@ function Rapport({ b }) {
           <div className="chart">
             <h3>Intensité ressentie à l'entraînement et en match</h3>
             <div className="sub" style={{ fontSize: 11, margin: '1px 0 6px' }}>RPE moyen donné par les joueurs, sur 10</div>
-            <Courbe points={s.courbeRpe} couleur={id.couleur} />
-            <div className="legende"><span><i style={{ background: id.couleur }} />Entraînement</span><span><i style={{ background: 'var(--ink)' }} />Match</span></div>
+            <Courbe points={s.courbeRpe} couleur={id.couleur} couleurMatch={id.couleur2} />
+            <div className="legende"><span><i style={{ background: id.couleur }} />Entraînement</span><span><i style={{ background: id.couleur2 }} />Match</span></div>
           </div>
         </div>
 
@@ -285,7 +285,7 @@ function Barres({ semaines, couleur }) {
 
 // Tous les entraînements et matchs de la période sur l'axe (date marquée) ;
 // un point seulement quand il y a un RPE. Matchs dans une autre couleur.
-function Courbe({ points, couleur }) {
+function Courbe({ points, couleur, couleurMatch }) {
   if (points.length === 0) return <div className="muted" style={{ padding: '30px 0', textAlign: 'center' }}>Aucun entraînement ni match sur la période.</div>
   const H = 140
   const Y = v => 104 - (v - 1) * 10
@@ -294,7 +294,7 @@ function Courbe({ points, couleur }) {
   const notes = points.map((p, i) => ({ ...p, x: X(i) })).filter(p => p.rpe != null)
   const poly = notes.map(p => `${p.x},${Y(p.rpe)}`).join(' ')
   const penche = points.length > 10
-  const teinte = p => p.type === 'match' ? '#1b1b1b' : couleur
+  const teinte = p => p.type === 'match' ? couleurMatch : couleur
   return (
     <svg viewBox={`0 0 300 ${H}`} role="img" aria-label="RPE moyen par entraînement et par match">
       <g strokeWidth="1">{[10, 7, 4, 1].map(v => <line key={v} x1="30" y1={Y(v)} x2="296" y2={Y(v)} stroke={v === 1 ? '#9a9a9a' : '#e3e3e1'} />)}</g>
@@ -306,7 +306,7 @@ function Courbe({ points, couleur }) {
       <g fontSize="8" textAnchor={penche ? 'end' : 'middle'}>{points.map((p, i) => {
         const [, m, j] = p.date.split('-')
         const y = Y(1) + 13
-        return <text key={i} x={X(i)} y={y} fill={p.type === 'match' ? '#1b1b1b' : '#555'} fontWeight={p.type === 'match' ? 700 : 400} transform={penche ? `rotate(-45 ${X(i)} ${y})` : undefined}>{`${j}/${m}`}</text>
+        return <text key={i} x={X(i)} y={y} fill={p.type === 'match' ? couleurMatch : '#555'} fontWeight={p.type === 'match' ? 700 : 400} transform={penche ? `rotate(-45 ${X(i)} ${y})` : undefined}>{`${j}/${m}`}</text>
       })}</g>
     </svg>
   )
@@ -351,18 +351,13 @@ const CSS = `
 .bilan-rapport .legende{display:flex;gap:14px;margin-top:4px;font-size:11px;color:var(--ink-2)}
 .bilan-rapport .legende i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 .bilan-rapport td{padding:5px 8px 5px 0;border-top:1px solid var(--line);vertical-align:top}
-.bilan-rapport .blk{margin-bottom:10px;border-left:3px solid var(--club);padding-left:12px}
-.bilan-rapport .blk.t{border-left-color:var(--club2)}
-.bilan-rapport .blk.m{border-left-color:var(--ink)}
-.bilan-rapport .blk .blkt{font-size:12px;font-weight:700;margin-bottom:4px}
+.bilan-rapport .blk{margin-bottom:16px}
+.bilan-rapport .blk .blkt{font-size:13px;font-weight:700;margin-bottom:6px}
 .bilan-rapport table.fx{table-layout:fixed}
 .bilan-rapport table.opp td{vertical-align:middle}
 .bilan-rapport tr.tot td{font-weight:700;border-top:1px solid var(--ink-3)}
 .bilan-rapport .foot-note{font-size:11px;color:var(--ink-3);margin:6px 0 0}
 .bilan-rapport .day{border:1px solid var(--line);border-radius:6px;margin-bottom:8px;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
-.bilan-rapport .day.mu{border-left:3px solid var(--club)}
-.bilan-rapport .day.en{border-left:3px solid var(--club2)}
-.bilan-rapport .day.ma{border-left:3px solid var(--ink)}
 .bilan-rapport .dayhead{display:flex;justify-content:space-between;align-items:baseline;padding:6px 12px;background:var(--soft);border-bottom:1px solid var(--line)}
 .bilan-rapport .dayhead b{font-size:12.5px}
 .bilan-rapport .dayhead span{font-size:11px;color:var(--ink-2)}
