@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { chargerBilan, isoLocal, libelleJour, libelleCourt, formatDuree } from '../utils/bilanClub'
+import { chargerBilan, isoLocal, libelleJour, formatDuree } from '../utils/bilanClub'
 
 // ── Bilan de période pour le staff d'un club ─────────────────────────────────
 // Page de configuration (groupe + période) puis rendu "papier" : une page de
@@ -81,69 +81,59 @@ export default function BilanClub() {
 
 function Rapport({ b }) {
   const { identite: id, synthese: s, semaines } = b
-  const periodeTxt = `du ${libelleCourt(b.debut)} ${b.debut.slice(0, 4)} au ${libelleCourt(b.fin)} ${b.fin.slice(0, 4)}`
+  const periodeTxt = `${dateChiffres(b.debut)} – ${dateChiffres(b.fin)}`
   const style = { '--club': id.couleur, '--club2': id.couleur2 }
-  const delta = s.blesses.fin - s.blesses.avant
   const matchs = semaines.flatMap(w => w.matchs)
 
   return (
     <div className="bilan-rapport" style={style}>
       <section className="page synth">
         <Entete id={id} periodeTxt={periodeTxt} />
-        <div className="kpis">
-          <div className="kpi"><b>{s.seancesMuscu}</b><span>séances de musculation</span></div>
-          <div className="kpi"><b>{fmt(s.presentsMuscu)}</b><span>joueurs présents en moyenne</span><small>par séance de musculation, sur {b.effectif}</small></div>
-          <div className="kpi"><b>{fmt(s.rpeMoyen)}</b><span>RPE moyen</span><small>sur 10 · {s.courbeRpe.length} séance{s.courbeRpe.length > 1 ? 's' : ''} notée{s.courbeRpe.length > 1 ? 's' : ''}</small></div>
-          <div className="kpi">
-            <b className="withtrend"><span>{s.blesses.fin}</span><Tendance delta={delta} /></b>
-            <span>joueur{s.blesses.fin > 1 ? 's' : ''} blessé{s.blesses.fin > 1 ? 's' : ''}</span>
-            <small>fin de période, {s.blesses.avant} sur la période précédente</small>
-          </div>
-        </div>
-
         <h2>Évolution sur la période</h2>
         <div className="two">
           <div className="chart">
             <h3>Joueurs présents en musculation</h3>
-            <div className="sub" style={{ fontSize: 11, margin: '1px 0 6px' }}>Moyenne par séance, sur {b.effectif} joueurs</div>
-            <Barres semaines={semaines} effectif={b.effectif} couleur={id.couleur} />
+            <div style={{ height: 8 }} />
+            <Barres semaines={semaines} couleur={id.couleur} />
           </div>
           <div className="chart">
             <h3>Intensité ressentie à l'entraînement et en match</h3>
             <div className="sub" style={{ fontSize: 11, margin: '1px 0 6px' }}>RPE moyen donné par les joueurs, sur 10</div>
             <Courbe points={s.courbeRpe} couleur={id.couleur} />
+            <div className="legende"><span><i style={{ background: id.couleur }} />Entraînement</span><span><i style={{ background: 'var(--ink)' }} />Match</span></div>
           </div>
         </div>
 
         <h2>Résumé par semaine</h2>
         <div className="blk"><div className="blkt">Musculation</div>
           <table className="fx">
-            <colgroup><col style={{ width: '34%' }} /><col style={{ width: '33%' }} /><col style={{ width: '33%' }} /></colgroup>
-            <thead><tr><th>Semaine</th><th className="r">Séances</th><th className="r">Joueurs présents par séance</th></tr></thead>
+            <colgroup><col style={{ width: '34%' }} /><col style={{ width: '22%' }} /><col style={{ width: '44%' }} /></colgroup>
+            <thead><tr><th>Semaine</th><th className="c">Séances</th><th className="c">Groupe</th></tr></thead>
             <tbody>{semaines.map(w => (
-              <tr key={w.cle}><td>{w.libelle}</td><td className="r">{w.muscu.seances}</td><td className="r">{w.muscu.presents == null ? '—' : `${fmt(Math.round(w.muscu.presents))} sur ${b.effectif}`}</td></tr>
+              <tr key={w.cle}><td>{w.libelle}</td><td className="c">{w.muscu.seances || '—'}</td><td className="c">{w.muscu.groupe || ''}</td></tr>
             ))}</tbody>
           </table>
         </div>
         <div className="blk t"><div className="blkt">Entraînements terrain</div>
           <table className="fx">
-            <colgroup><col style={{ width: '28%' }} /><col style={{ width: '17%' }} /><col style={{ width: '19%' }} /><col style={{ width: '20%' }} /><col style={{ width: '16%' }} /></colgroup>
-            <thead><tr><th>Semaine</th><th className="r">Entraînements</th><th className="r">Joueurs présents</th><th className="r">Temps de jeu</th><th className="r">RPE moyen</th></tr></thead>
+            <colgroup><col style={{ width: '34%' }} /><col style={{ width: '20%' }} /><col style={{ width: '20%' }} /><col style={{ width: '26%' }} /></colgroup>
+            <thead><tr><th>Semaine</th><th className="c">Entraînements</th><th className="c">Temps de jeu</th><th className="c">RPE moyen</th></tr></thead>
             <tbody>{semaines.map(w => (
-              <tr key={w.cle}><td>{w.libelle}</td><td className="r">{w.entrainements.nombre}</td>
-                <td className="r">{w.entrainements.presents == null ? '—' : `${fmt(Math.round(w.entrainements.presents))} sur ${b.effectif}`}</td>
-                <td className="r">{min(w.entrainements.jeuSec)}</td><td className="r">{fmt(w.entrainements.rpe)}</td></tr>
+              <tr key={w.cle}><td>{w.libelle}</td><td className="c">{w.entrainements.nombre || '—'}</td>
+                <td className="c">{min(w.entrainements.jeuSec)}</td>
+                <td className="c">{fmt(w.entrainements.rpe)}{w.entrainements.rpe != null && w.entrainements.votes ? <span className="votes"> · {votes(w.entrainements.votes)}</span> : ''}</td></tr>
             ))}</tbody>
           </table>
         </div>
         {matchs.length > 0 && (
           <div className="blk m"><div className="blkt">Matchs</div>
             <table className="fx">
-              <colgroup><col style={{ width: '34%' }} /><col style={{ width: '32%' }} /><col style={{ width: '17%' }} /><col style={{ width: '17%' }} /></colgroup>
-              <thead><tr><th>Date</th><th>Adversaire</th><th className="r">Joueurs</th><th className="r">RPE moyen</th></tr></thead>
+              <colgroup><col style={{ width: '24%' }} /><col style={{ width: '36%' }} /><col style={{ width: '20%' }} /><col style={{ width: '20%' }} /></colgroup>
+              <thead><tr><th>Date</th><th>Adversaire</th><th className="c">Résultat</th><th className="c">RPE moyen</th></tr></thead>
               <tbody>{matchs.map(m => (
                 <tr key={m.id}><td>{libelleJour(m.date)}</td><td>{nomMatch(m)}</td>
-                  <td className="r">{m.presents ? `${m.presents} sur ${b.effectif}` : '—'}</td><td className="r">{fmt(m.rpe)}</td></tr>
+                  <td className="c">{m.score ? `${m.score.issue} ${m.score.pour}-${m.score.contre}` : '—'}</td>
+                  <td className="c">{fmt(m.rpe)}{m.rpe != null && m.votes ? <span className="votes"> · {votes(m.votes)}</span> : ''}</td></tr>
               ))}</tbody>
             </table>
           </div>
@@ -169,33 +159,20 @@ function nomMatch(m) {
   return [m.adversaire || m.titre || 'Match', lieu].filter(Boolean).join(' · ')
 }
 
+function dateChiffres(iso) { const [a, m, j] = iso.split('-'); return `${j}/${m}/${a}` }
+const votes = n => `${n} vote${n > 1 ? 's' : ''}`
+
 function Entete({ id, periodeTxt }) {
   return (
     <div className="head">
       <div className="who">
         {id.logo && <img loading="lazy" className="logo" src={id.logo} alt={`Logo ${id.nom}`} />}
         <div>
-          <div className="eyebrow">Bilan de préparation physique</div>
-          <h1>{id.nom}</h1>
-          <div className="sub">{[id.clubNom, periodeTxt].filter(Boolean).join(' · ')}</div>
+          <h1>Bilan {id.nom}</h1>
+          <div className="sub">{periodeTxt}</div>
         </div>
       </div>
-      <div className="coach">Arthur Wehrey<br />Préparateur physique</div>
     </div>
-  )
-}
-
-function Tendance({ delta }) {
-  if (delta === 0) return <span className="tr" style={{ color: '#6b6b6b' }}><i>=</i></span>
-  const haut = delta > 0
-  const c = haut ? '#1f8a4c' : '#b42318'
-  return (
-    <span className="tr" style={{ color: c }}>
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke={c} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d={haut ? 'M12 19V5M5 12l7-7 7 7' : 'M12 5v14M5 12l7 7 7-7'} />
-      </svg>
-      <i>{haut ? '+' : '−'}{Math.abs(delta)}</i>
-    </span>
   )
 }
 
@@ -225,10 +202,10 @@ function Jour({ it, b }) {
   if (it.kind === 'match') {
     return (
       <div className="day ma">
-        <div className="dayhead"><b>{libelleJour(it.date)}</b><span>Match · {nomMatch(it)}</span></div>
+        <div className="dayhead"><b>{libelleJour(it.date)}</b><span>Match · {nomMatch(it)}{it.score ? ` · ${it.score.issue} ${it.score.pour}-${it.score.contre}` : ''}</span></div>
         <div className="sec"><div className="k">Ressenti</div><div>
           {it.rpe == null ? <span className="muted">Aucun RPE renseigné.</span> : <>
-            RPE moyen <b>{fmt(it.rpe)}</b> · {it.presents} joueur{it.presents > 1 ? 's' : ''} sur {eff}
+            RPE moyen <b>{fmt(it.rpe)}</b> · {votes(it.votes)}{it.score ? ` · ${it.score.issue} ${it.score.pour}-${it.score.contre}` : ''}
             <div className="muted">Cardio {fmt(it.cardio)} · Jambes {fmt(it.jambes)} · Contact {fmt(it.contact)}</div>
           </>}
         </div></div>
@@ -271,7 +248,7 @@ function Jour({ it, b }) {
       )}
       <div className="sec"><div className="k">Ressenti</div><div>
         {it.rpe == null ? <span className="muted">Aucun RPE renseigné.</span> : <>
-          RPE moyen <b>{fmt(it.rpe)}</b> · {it.presents} joueur{it.presents > 1 ? 's' : ''} sur {eff}
+          RPE moyen <b>{fmt(it.rpe)}</b> · {votes(it.votes)}
           <div className="muted">Cardio {fmt(it.cardio)} · Jambes {fmt(it.jambes)} · Contact {fmt(it.contact)}</div>
         </>}
       </div></div>
@@ -279,16 +256,17 @@ function Jour({ it, b }) {
   )
 }
 
-function Barres({ semaines, effectif, couleur }) {
+function Barres({ semaines, couleur }) {
   const donnees = semaines.map(w => ({ n: w.libelle.split(' · ')[0], v: w.muscu.presents }))
-  const max = Math.max(effectif, 1)
+  // Échelle calée sur les valeurs (arrondie à 5 au-dessus), pour que les barres soient lisibles
+  const max = Math.max(5, Math.ceil(Math.max(0, ...donnees.map(d => d.v || 0)) / 5) * 5)
   const Y = v => 104 - (v / max) * 90
-  const ticks = [0, Math.round(max / 3), Math.round(2 * max / 3), max]
-  const pas = 266 / donnees.length
+  const ticks = [0, max / 2, max].map(Math.round)
+  const pas = 266 / Math.max(1, donnees.length)
   const larg = Math.min(34, pas * .55)
   return (
     <svg viewBox="0 0 300 130" role="img" aria-label="Joueurs présents en musculation par semaine">
-      <g stroke="#e3e3e1" strokeWidth="1">{ticks.map(t => <line key={t} x1="30" y1={Y(t)} x2="296" y2={Y(t)} stroke={t === 0 ? '#9a9a9a' : '#e3e3e1'} />)}</g>
+      <g strokeWidth="1">{ticks.map(t => <line key={t} x1="30" y1={Y(t)} x2="296" y2={Y(t)} stroke={t === 0 ? '#9a9a9a' : '#e3e3e1'} />)}</g>
       <g fontSize="9" fill="#6b6b6b" textAnchor="end">{ticks.map(t => <text key={t} x="24" y={Y(t) + 3}>{t}</text>)}</g>
       {donnees.map((d, i) => {
         const cx = 30 + pas * i + pas / 2
@@ -296,7 +274,7 @@ function Barres({ semaines, effectif, couleur }) {
           <g key={i}>
             {d.v != null && <>
               <rect x={cx - larg / 2} y={Y(d.v)} width={larg} height={104 - Y(d.v)} fill={couleur} />
-              <text x={cx} y={Y(d.v) - 4} fontSize="10" fill={couleur} textAnchor="middle" fontWeight="700">{Math.round(d.v)}</text>
+              <text x={cx} y={Y(d.v) - 4} fontSize="11" fill={couleur} textAnchor="middle" fontWeight="700">{Math.round(d.v)}</text>
             </>}
             <text x={cx} y="120" fontSize="9.5" fill="#555" textAnchor="middle">{d.n}</text>
           </g>
@@ -306,21 +284,31 @@ function Barres({ semaines, effectif, couleur }) {
   )
 }
 
+// Tous les entraînements et matchs de la période sur l'axe (date marquée) ;
+// un point seulement quand il y a un RPE. Matchs dans une autre couleur.
 function Courbe({ points, couleur }) {
-  if (points.length === 0) return <div className="muted" style={{ padding: '30px 0', textAlign: 'center' }}>Aucun RPE sur la période.</div>
+  if (points.length === 0) return <div className="muted" style={{ padding: '30px 0', textAlign: 'center' }}>Aucun entraînement ni match sur la période.</div>
+  const H = 140
   const Y = v => 104 - (v - 1) * 10
   const pas = points.length > 1 ? 250 / (points.length - 1) : 0
-  const X = i => points.length > 1 ? 44 + pas * i : 170
-  const poly = points.map((p, i) => `${X(i)},${Y(p.rpe)}`).join(' ')
-  const etiquettes = points.length <= 14
+  const X = i => points.length > 1 ? 40 + pas * i : 165
+  const notes = points.map((p, i) => ({ ...p, x: X(i) })).filter(p => p.rpe != null)
+  const poly = notes.map(p => `${p.x},${Y(p.rpe)}`).join(' ')
+  const penche = points.length > 10
+  const teinte = p => p.type === 'match' ? '#1b1b1b' : couleur
   return (
-    <svg viewBox="0 0 300 130" role="img" aria-label="RPE moyen par entraînement et par match">
+    <svg viewBox={`0 0 300 ${H}`} role="img" aria-label="RPE moyen par entraînement et par match">
       <g strokeWidth="1">{[10, 7, 4, 1].map(v => <line key={v} x1="30" y1={Y(v)} x2="296" y2={Y(v)} stroke={v === 1 ? '#9a9a9a' : '#e3e3e1'} />)}</g>
       <g fontSize="9" fill="#6b6b6b" textAnchor="end">{[10, 7, 4, 1].map(v => <text key={v} x="24" y={Y(v) + 3}>{v}</text>)}</g>
-      {points.length > 1 && <polyline fill="none" stroke={couleur} strokeWidth="2" points={poly} />}
-      <g fill={couleur}>{points.map((p, i) => <circle key={i} cx={X(i)} cy={Y(p.rpe)} r="3.2" />)}</g>
-      {etiquettes && <g fontSize="8" fill={couleur} textAnchor="middle" fontWeight="700">{points.map((p, i) => <text key={i} x={X(i)} y={Y(p.rpe) - 6}>{fmt(p.rpe)}</text>)}</g>}
-      <g fontSize="8.5" fill="#555" textAnchor="middle">{points.map((p, i) => (i % Math.ceil(points.length / 12) === 0) && <text key={i} x={X(i)} y="120">{Number(p.date.slice(8, 10))}</text>)}</g>
+      <g>{points.map((p, i) => <line key={i} x1={X(i)} y1={Y(10)} x2={X(i)} y2={Y(1) + 3} stroke={p.type === 'match' ? '#c9c9c6' : '#ececea'} strokeDasharray={p.type === 'match' ? '' : '2 2'} />)}</g>
+      {notes.length > 1 && <polyline fill="none" stroke="#9a9a9a" strokeWidth="1.5" points={poly} />}
+      {notes.map((p, i) => <circle key={i} cx={p.x} cy={Y(p.rpe)} r="3.4" fill={teinte(p)} />)}
+      {points.length <= 16 && notes.map((p, i) => <text key={i} x={p.x} y={Y(p.rpe) - 6} fontSize="8" fill={teinte(p)} textAnchor="middle" fontWeight="700">{fmt(p.rpe)}</text>)}
+      <g fontSize="8" textAnchor={penche ? 'end' : 'middle'}>{points.map((p, i) => {
+        const [, m, j] = p.date.split('-')
+        const y = Y(1) + 13
+        return <text key={i} x={X(i)} y={y} fill={p.type === 'match' ? '#1b1b1b' : '#555'} fontWeight={p.type === 'match' ? 700 : 400} transform={penche ? `rotate(-45 ${X(i)} ${y})` : undefined}>{`${j}/${m}`}</text>
+      })}</g>
     </svg>
   )
 }
@@ -346,32 +334,23 @@ const CSS = `
 .bilan-rapport .pied-fixe{display:none}
 .bilan-rapport .semaine-titre{margin:16px 0 8px;break-after:avoid;page-break-after:avoid}
 .bilan-rapport .semaine:first-child .semaine-titre{margin-top:0}
-.bilan-rapport .eyebrow{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
 .bilan-rapport h1{font-size:26px;line-height:1.1;margin:6px 0 3px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
 .bilan-rapport h2{font-size:14px;margin:18px 0 8px;font-weight:700;color:var(--ink)}
 .bilan-rapport h3{font-size:12px;margin:0;font-weight:700;color:var(--ink)}
 .bilan-rapport .sub{color:var(--ink-2);font-size:13px}
-.bilan-rapport .head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+.bilan-rapport .head{display:flex;align-items:center;margin-bottom:16px}
 .bilan-rapport .who{display:flex;gap:16px;align-items:center}
 .bilan-rapport .logo{width:54px;height:54px;flex-shrink:0;object-fit:contain}
-.bilan-rapport .coach{text-align:right;font-size:11px;color:var(--ink-2)}
-.bilan-rapport .kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:6px}
-.bilan-rapport .kpi{padding:10px 12px 9px;border-left:1px solid var(--line)}
-.bilan-rapport .kpi:first-child{border-left:none}
-.bilan-rapport .kpi b{display:block;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
-.bilan-rapport .withtrend{display:flex;align-items:center;gap:10px}
-.bilan-rapport .kpi .withtrend > span:first-child{font-size:24px;font-weight:700;line-height:1.1;color:var(--ink)}
-.bilan-rapport .tr{display:inline-flex;align-items:center;gap:2px}
-.bilan-rapport .tr svg{display:block}
-.bilan-rapport .tr i{font-style:normal;font-size:14px;font-weight:700;line-height:1}
-.bilan-rapport .kpi span{font-size:11px;color:var(--ink-2)}
-.bilan-rapport .kpi small{display:block;margin-top:4px;font-size:11px;color:var(--ink-3)}
 .bilan-rapport .two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
 .bilan-rapport .chart{border:1px solid var(--line);border-radius:6px;padding:10px 12px}
 .bilan-rapport .chart svg{display:block;width:100%;height:auto}
 .bilan-rapport table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .bilan-rapport th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;text-align:left;padding:0 8px 7px 0}
 .bilan-rapport th.r,.bilan-rapport td.r{text-align:right}
+.bilan-rapport th.c,.bilan-rapport td.c{text-align:center;padding-right:0}
+.bilan-rapport .votes{color:var(--ink-3);font-size:11px}
+.bilan-rapport .legende{display:flex;gap:14px;margin-top:4px;font-size:11px;color:var(--ink-2)}
+.bilan-rapport .legende i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 .bilan-rapport td{padding:5px 8px 5px 0;border-top:1px solid var(--line);vertical-align:top}
 .bilan-rapport .blk{margin-bottom:10px;border-left:3px solid var(--club);padding-left:12px}
 .bilan-rapport .blk.t{border-left-color:var(--club2)}

@@ -183,7 +183,7 @@ export async function chargerBilan({ groupeId, debut, fin }) {
     return {
       id: e.id, date: e.date, type: e.type, titre: e.titre, adversaire: e.adversaire, domicile: e.domicile,
       duree: e.duree_min,
-      presents: reps.length || null, rpe: arrondi1(rpe), cardio: arrondi1(cardio), jambes: arrondi1(jambes), contact: arrondi1(contact),
+      votes: reps.length || null, rpe: arrondi1(rpe), cardio: arrondi1(cardio), jambes: arrondi1(jambes), contact: arrondi1(contact),
       documents: docsParEvt[e.id] || [],
       trame: trame.lignes.length ? trame : null,
       jeuSec: trame.jeuTotal,
@@ -203,9 +203,36 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   const seanceDeExo = {}
   const exosParSeance = {}
   exos.sort((a, b) => (a.ordre || 0) - (b.ordre || 0)).forEach(x => { seanceDeExo[x.id] = x.seance_id; (exosParSeance[x.seance_id] ||= []).push(x) })
-  const suivi = await selectEnLots('serie_tracking', 'exercice_id, semaine', 'exercice_id', exos.map(x => x.id), q => q.eq('is_done', true))
+  // Présent = au moins une série remplie (charge ou reps) ou validée, ou un RPE
+  // de fin de séance. Les séries « validées » seules sous-comptaient : sur la
+  // 1re semaine d'un cycle, beaucoup remplissent leurs charges sans valider.
+  const suivi = await selectEnLots('serie_tracking', 'exercice_id, semaine, is_done, poids, reps_reelles', 'exercice_id', exos.map(x => x.id))
+  const rpeMuscu = await selectEnLots('rpe_seances', 'seance_id, semaine', 'seance_id', seances.map(x => x.id))
   const faits = new Set()
-  suivi.forEach(t => faits.add(`${seanceDeExo[t.exercice_id]}|${t.semaine}`))
+  suivi.forEach(t => {
+    if (t.is_done || (t.poids != null && t.poids !== '') || (t.reps_reelles != null && t.reps_reelles !== '')) faits.add(`${seanceDeExo[t.exercice_id]}|${t.semaine}`)
+  })
+  rpeMuscu.forEach(r => faits.add(`${r.seance_id}|${r.semaine}`))
+
+  // Sous-groupes de l'équipe (avants, trois-quarts) pour nommer le groupe d'une séance
+  const { data: sousGroupes } = await supabase.from('groupes').select('id, nom').eq('parent_id', groupeId).eq('type', 'sous_groupe').order('nom')
+  const membresSG = {}
+  if (sousGroupes?.length) {
+    const { data: msg } = await supabase.from('groupe_membres').select('groupe_id, client_id').in('groupe_id', sousGroupes.map(g => g.id))
+    ;(msg || []).forEach(m => { (membresSG[m.groupe_id] ||= new Set()).add(m.client_id) })
+  }
+  const nomGroupe = ids => {
+    const prevus = new Set(ids)
+    const sg = (sousGroupes || []).filter(g => {
+      const mb = membresSG[g.id]
+      if (!mb?.size) return false
+      let n = 0; mb.forEach(id => { if (prevus.has(id)) n++ })
+      return n / mb.size >= 0.5
+    })
+    if (!sg.length) return null
+    if (sg.length === (sousGroupes || []).length && sg.length > 1) return 'Tout le groupe'
+    return sg.map(g => g.nom).join(' et ')
+  }
 
   const aujourdhui = isoLocal(new Date())
   const groupesMuscu = {}
@@ -220,10 +247,12 @@ export async function chargerBilan({ groupeId, debut, fin }) {
       g.clients.push({ id: prog.client_id, fait: faits.has(`${se.id}|${w}`) })
     }
   })
-  const muscu = Object.values(groupesMuscu).map(g => {
+  // Seule la séance du groupe compte : une séance prévue pour un seul joueur
+  // (programme individuel, ex. Bryan) n'est pas une séance d'équipe.
+  const muscu = Object.values(groupesMuscu).filter(g => new Set(g.clients.map(c => c.id)).size >= 2).map(g => {
     const presents = g.clients.filter(c => c.fait)
     return {
-      date: g.date, nom: g.nom,
+      date: g.date, nom: g.nom, groupe: nomGroupe(g.clients.map(c => c.id)),
       presents: presents.length || null,
       absents: !presents.length ? [] : g.clients.filter(c => !c.fait).map(c => nomClient[c.id]).filter(Boolean).sort(),
       exercices: (exosParSeance[g.modele] || []).map(x => ({
@@ -236,13 +265,18 @@ export async function chargerBilan({ groupeId, debut, fin }) {
     }
   }).sort((a, b) => a.date.localeCompare(b.date))
 
-  // Blessés (provisoire, en attendant la refonte) : actifs à une date donnée
-  const { data: joueurs } = await supabase.from('groupe_joueurs').select('id').eq('groupe_id', groupeId)
-  const joueurIds = (joueurs || []).map(j => j.id)
-  const blessures = await selectEnLots('joueur_blessures', 'joueur_id, statut, date_debut, date_fin_reelle', 'joueur_id', joueurIds)
-  const blessesAu = iso => blessures.filter(b => b.statut !== 'ok' && b.date_debut && b.date_debut <= iso && (!b.date_fin_reelle || b.date_fin_reelle > iso)).length
-  const veille = new Date(dateDe(debut)); veille.setDate(veille.getDate() - 1)
-  const blesses = { fin: blessesAu(fin), avant: blessesAu(isoLocal(veille)) }
+  // Score des matchs (résultats FFR synchronisés), rapproché par date
+  const { data: ffr } = await supabase.from('matchs_ffr')
+    .select('date_match, score_dom, score_ext, est_domicile')
+    .eq('groupe_id', groupeId).gte('date_match', debut).lte('date_match', fin)
+  ;(ffr || []).forEach(f => {
+    if (f.score_dom == null || f.score_ext == null) return
+    const m = terrain.find(t => t.type === 'match' && t.date === String(f.date_match).slice(0, 10))
+    if (!m) return
+    const pour = f.est_domicile ? f.score_dom : f.score_ext
+    const contre = f.est_domicile ? f.score_ext : f.score_dom
+    m.score = { pour, contre, issue: pour > contre ? 'Victoire' : pour < contre ? 'Défaite' : 'Nul' }
+  })
 
   // Semaines (lundi → dimanche) couvrant la période
   const semaines = []
@@ -257,10 +291,14 @@ export async function chargerBilan({ groupeId, debut, fin }) {
     ;[...entrainements, ...matchs].forEach(t => { (jours[t.date] ||= []).push({ kind: t.type, ...t }) })
     semaines.push({
       cle: a, libelle: libelleSemaine(lundi, dimanche), debut: a, fin: b,
-      muscu: { seances: mus.length, presents: arrondi1(moyenne(mus.map(m => m.presents).filter(v => v != null))) },
+      muscu: {
+        seances: mus.length,
+        presents: arrondi1(moyenne(mus.map(m => m.presents).filter(v => v != null))),
+        groupe: [...new Set(mus.map(m => m.groupe).filter(Boolean))].join(', ') || null,
+      },
       entrainements: {
         nombre: entrainements.length,
-        presents: arrondi1(moyenne(entrainements.map(t => t.presents).filter(v => v != null))),
+        votes: entrainements.reduce((a2, t) => a2 + (t.votes || 0), 0) || null,
         jeuSec: entrainements.reduce((a2, t) => a2 + t.jeuSec, 0),
         rpe: arrondi1(moyenne(entrainements.map(t => t.rpe).filter(v => v != null))),
       },
@@ -274,11 +312,10 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   return {
     identite, effectif, debut, fin, semaines,
     synthese: {
-      seancesMuscu: muscu.length,
-      presentsMuscu: arrondi1(moyenne(muscu.map(m => m.presents).filter(v => v != null))),
       rpeMoyen: arrondi1(moyenne(avecRpe.map(t => t.rpe))),
-      blesses,
-      courbeRpe: avecRpe.map(t => ({ date: t.date, rpe: t.rpe, type: t.type })),
+      // Tous les entraînements et matchs (avec ou sans RPE) : la date apparaît
+      // sur l'axe, le point seulement s'il y a une note
+      courbeRpe: terrain.map(t => ({ date: t.date, rpe: t.rpe, type: t.type })),
     },
   }
 }
