@@ -199,7 +199,7 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   // - les programmes individuels (un seul joueur, ex. Bryan) ne comptent pas ;
   // - un jour où moins de 3 joueurs ont rempli = rattrapage perso, pas une séance.
   const SEUIL_SEANCE = 3
-  const progs = await selectEnLots('programmes', 'id, client_id, nom', 'client_id', clientIds)
+  const progs = await selectEnLots('programmes', 'id, client_id, nom, date_debut', 'client_id', clientIds)
   const joueursParNom = {}
   progs.forEach(p => { (joueursParNom[p.nom] ||= new Set()).add(p.client_id) })
   const progsGroupe = progs.filter(p => joueursParNom[p.nom].size >= 2)
@@ -212,7 +212,7 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   const seanceDeExo = {}
   const exosParSeance = {}
   exos.sort((a, b) => (a.ordre || 0) - (b.ordre || 0)).forEach(x => { seanceDeExo[x.id] = x.seance_id; (exosParSeance[x.seance_id] ||= []).push(x) })
-  const suivi = await selectEnLots('serie_tracking', 'exercice_id, created_at', 'exercice_id', exos.map(x => x.id))
+  const suivi = await selectEnLots('serie_tracking', 'exercice_id, semaine, created_at', 'exercice_id', exos.map(x => x.id))
   const rpeMuscu = await selectEnLots('rpe_seances', 'seance_id, created_at', 'seance_id', seances.map(x => x.id))
 
   // Séances placées dans le calendrier du joueur (dès qu'il ouvre et commence
@@ -251,6 +251,32 @@ export async function chargerBilan({ groupeId, debut, fin }) {
     if (n < SEUIL_SEANCE) return
     const cle = isoLocal(lundiDe(dateDe(jour)))
     if (!meilleurParSemaine[cle] || n > Object.keys(parJour[meilleurParSemaine[cle]]).length) meilleurParSemaine[cle] = jour
+  })
+
+  // Semaine remplie en retard : quand une semaine du programme est saisie la
+  // semaine suivante (ex. début de cycle fait avant que le programme soit dans
+  // l'appli, puis rempli au moment de la semaine 2), elle compte pour sa
+  // semaine prévue, si aucune séance n'a été enregistrée cette semaine-là.
+  const progParId = {}
+  progsGroupe.forEach(p => { progParId[p.id] = p })
+  const retard = {}
+  suivi.forEach(t => {
+    const se = seanceParId[seanceDeExo[t.exercice_id]]
+    const pr = se && progParId[se.programme_id]
+    if (!pr?.date_debut || !t.semaine || !t.created_at) return
+    const prevu = dateDe(String(pr.date_debut).slice(0, 10)); prevu.setDate(prevu.getDate() + 7 * (t.semaine - 1))
+    const jourPrevu = isoLocal(prevu)
+    if (jourPrevu < debut || jourPrevu > fin) return
+    const lundiPrevu = lundiDe(prevu)
+    const lundiSaisie = lundiDe(new Date(t.created_at))
+    if (Math.round((lundiSaisie - lundiPrevu) / 86400000) !== 7) return
+    ;((retard[jourPrevu] ||= {})[pr.client_id] ||= se.id)
+  })
+  Object.entries(retard).forEach(([jour, joueurs]) => {
+    const cle = isoLocal(lundiDe(dateDe(jour)))
+    if (meilleurParSemaine[cle] || Object.keys(joueurs).length < SEUIL_SEANCE) return
+    parJour[jour] = joueurs
+    meilleurParSemaine[cle] = jour
   })
   const muscu = Object.values(meilleurParSemaine).map(jour => {
     const joueurs = parJour[jour]
