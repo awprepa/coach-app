@@ -190,72 +190,79 @@ export async function chargerBilan({ groupeId, debut, fin }) {
     }
   })
 
-  // Musculation : on part du PROGRAMME de chaque joueur (cycle, semaines, séances),
-  // pas du calendrier — un joueur qui n'a rien saisi n'a aucun événement
-  // calendrier, mais la séance était bien prévue. La date d'une séance = début
-  // du cycle + 7 jours par semaine. Présent = au moins une série validée
-  // (is_done) pour cette séance et cette semaine du programme.
-  const progs = await selectEnLots('programmes', 'id, client_id, date_debut, semaines', 'client_id', clientIds)
-  const progParId = {}
-  progs.forEach(p => { progParId[p.id] = p })
-  const seances = await selectEnLots('seances', 'id, programme_id, nom, ordre', 'programme_id', progs.map(p => p.id), q => q.eq('type', 'musculation'))
+  // Musculation : on part des JOURS où les joueurs ont réellement rempli leur
+  // séance (date d'enregistrement des séries ou du RPE de fin de séance), pas
+  // de la semaine théorique du programme : les joueurs remplissent souvent deux
+  // semaines du programme le même jour. Règles (validées par Arthur) :
+  // - une seule séance de groupe par semaine, faite par un seul groupe ;
+  // - les programmes individuels (un seul joueur, ex. Bryan) ne comptent pas ;
+  // - un jour où moins de 3 joueurs ont rempli = rattrapage perso, pas une séance.
+  const SEUIL_SEANCE = 3
+  const progs = await selectEnLots('programmes', 'id, client_id, nom', 'client_id', clientIds)
+  const joueursParNom = {}
+  progs.forEach(p => { (joueursParNom[p.nom] ||= new Set()).add(p.client_id) })
+  const progsGroupe = progs.filter(p => joueursParNom[p.nom].size >= 2)
+  const clientDeProg = {}
+  progsGroupe.forEach(p => { clientDeProg[p.id] = p.client_id })
+  const seances = await selectEnLots('seances', 'id, programme_id, nom', 'programme_id', progsGroupe.map(p => p.id), q => q.eq('type', 'musculation'))
+  const seanceParId = {}
+  seances.forEach(x => { seanceParId[x.id] = x })
   const exos = await selectEnLots('exercices', 'id, seance_id, code, nom, series, repetitions, tempo, recuperation, type_intensite, valeur_intensite, ordre', 'seance_id', seances.map(x => x.id))
   const seanceDeExo = {}
   const exosParSeance = {}
   exos.sort((a, b) => (a.ordre || 0) - (b.ordre || 0)).forEach(x => { seanceDeExo[x.id] = x.seance_id; (exosParSeance[x.seance_id] ||= []).push(x) })
-  // Présent = au moins une série remplie (charge ou reps) ou validée, ou un RPE
-  // de fin de séance. Les séries « validées » seules sous-comptaient : sur la
-  // 1re semaine d'un cycle, beaucoup remplissent leurs charges sans valider.
-  const suivi = await selectEnLots('serie_tracking', 'exercice_id, semaine, is_done, poids, reps_reelles', 'exercice_id', exos.map(x => x.id))
-  const rpeMuscu = await selectEnLots('rpe_seances', 'seance_id, semaine', 'seance_id', seances.map(x => x.id))
-  const faits = new Set()
-  suivi.forEach(t => {
-    if (t.is_done || (t.poids != null && t.poids !== '') || (t.reps_reelles != null && t.reps_reelles !== '')) faits.add(`${seanceDeExo[t.exercice_id]}|${t.semaine}`)
-  })
-  rpeMuscu.forEach(r => faits.add(`${r.seance_id}|${r.semaine}`))
+  const suivi = await selectEnLots('serie_tracking', 'exercice_id, created_at', 'exercice_id', exos.map(x => x.id))
+  const rpeMuscu = await selectEnLots('rpe_seances', 'seance_id, created_at', 'seance_id', seances.map(x => x.id))
 
-  // Sous-groupes de l'équipe (avants, trois-quarts) pour nommer le groupe d'une séance
+  // jour réel → joueurs présents (et séance utilisée par chacun)
+  const parJour = {}
+  const noter = (seanceId, createdAt) => {
+    const se = seanceParId[seanceId]
+    if (!se || !createdAt) return
+    const jour = isoLocal(new Date(createdAt))
+    if (jour < debut || jour > fin) return
+    const cid = clientDeProg[se.programme_id]
+    ;((parJour[jour] ||= {})[cid] ||= se.id)
+  }
+  suivi.forEach(t => noter(seanceDeExo[t.exercice_id], t.created_at))
+  rpeMuscu.forEach(r => noter(r.seance_id, r.created_at))
+
+  // Sous-groupes de l'équipe (avants, trois-quarts) : le groupe d'une séance =
+  // celui auquel appartient la majorité des joueurs présents
   const { data: sousGroupes } = await supabase.from('groupes').select('id, nom').eq('parent_id', groupeId).eq('type', 'sous_groupe').order('nom')
+  const sgDeClient = {}
   const membresSG = {}
   if (sousGroupes?.length) {
     const { data: msg } = await supabase.from('groupe_membres').select('groupe_id, client_id').in('groupe_id', sousGroupes.map(g => g.id))
-    ;(msg || []).forEach(m => { (membresSG[m.groupe_id] ||= new Set()).add(m.client_id) })
-  }
-  const nomGroupe = ids => {
-    const prevus = new Set(ids)
-    const sg = (sousGroupes || []).filter(g => {
-      const mb = membresSG[g.id]
-      if (!mb?.size) return false
-      let n = 0; mb.forEach(id => { if (prevus.has(id)) n++ })
-      return n / mb.size >= 0.5
-    })
-    if (!sg.length) return null
-    if (sg.length === (sousGroupes || []).length && sg.length > 1) return 'Tout le groupe'
-    return sg.map(g => g.nom).join(' et ')
+    ;(msg || []).forEach(m => { sgDeClient[m.client_id] = m.groupe_id; (membresSG[m.groupe_id] ||= []).push(m.client_id) })
   }
 
-  const aujourdhui = isoLocal(new Date())
-  const groupesMuscu = {}
-  seances.forEach(se => {
-    const prog = progParId[se.programme_id]
-    if (!prog?.date_debut) return
-    for (let w = 1; w <= (prog.semaines || 0); w++) {
-      const d = dateDe(prog.date_debut); d.setDate(d.getDate() + 7 * (w - 1))
-      const date = isoLocal(d)
-      if (date < debut || date > fin || date > aujourdhui) continue
-      const g = (groupesMuscu[`${date}|${se.nom}`] ||= { date, nom: se.nom, clients: [], modele: se.id })
-      g.clients.push({ id: prog.client_id, fait: faits.has(`${se.id}|${w}`) })
-    }
+  // Une séance par semaine : le jour qui a réuni le plus de joueurs
+  const meilleurParSemaine = {}
+  Object.entries(parJour).forEach(([jour, joueurs]) => {
+    const n = Object.keys(joueurs).length
+    if (n < SEUIL_SEANCE) return
+    const cle = isoLocal(lundiDe(dateDe(jour)))
+    if (!meilleurParSemaine[cle] || n > Object.keys(parJour[meilleurParSemaine[cle]]).length) meilleurParSemaine[cle] = jour
   })
-  // Seule la séance du groupe compte : une séance prévue pour un seul joueur
-  // (programme individuel, ex. Bryan) n'est pas une séance d'équipe.
-  const muscu = Object.values(groupesMuscu).filter(g => new Set(g.clients.map(c => c.id)).size >= 2).map(g => {
-    const presents = g.clients.filter(c => c.fait)
+  const muscu = Object.values(meilleurParSemaine).map(jour => {
+    const joueurs = parJour[jour]
+    const ids = Object.keys(joueurs)
+    const compte = {}
+    ids.forEach(id => { const g = sgDeClient[id]; if (g) compte[g] = (compte[g] || 0) + 1 })
+    const sgId = Object.keys(compte).sort((a, b) => compte[b] - compte[a])[0] || null
+    const sg = (sousGroupes || []).find(g => g.id === sgId)
+    // séance modèle : la plus utilisée ce jour-là
+    const usage = {}
+    ids.forEach(id => { usage[joueurs[id]] = (usage[joueurs[id]] || 0) + 1 })
+    const modele = Object.keys(usage).sort((a, b) => usage[b] - usage[a])[0]
+    const presentsSet = new Set(ids)
     return {
-      date: g.date, nom: g.nom, groupe: nomGroupe(g.clients.map(c => c.id)),
-      presents: presents.length || null,
-      absents: !presents.length ? [] : g.clients.filter(c => !c.fait).map(c => nomClient[c.id]).filter(Boolean).sort(),
-      exercices: (exosParSeance[g.modele] || []).map(x => ({
+      date: jour, nom: seanceParId[modele]?.nom || 'Musculation',
+      groupe: sg?.nom || null,
+      presents: ids.length,
+      absents: (sg ? membresSG[sg.id] : []).filter(id => !presentsSet.has(id)).map(id => nomClient[id]).filter(Boolean).sort(),
+      exercices: (exosParSeance[modele] || []).map(x => ({
         nom: (x.code ? x.code + ' · ' : '') + x.nom,
         seriesReps: [x.series, x.repetitions].filter(v => v != null && v !== '').join(' × ') || '—',
         tempo: x.tempo && x.tempo !== '-' ? x.tempo : '—',
@@ -294,7 +301,7 @@ export async function chargerBilan({ groupeId, debut, fin }) {
       muscu: {
         seances: mus.length,
         presents: arrondi1(moyenne(mus.map(m => m.presents).filter(v => v != null))),
-        groupe: [...new Set(mus.map(m => m.groupe).filter(Boolean))].join(', ') || null,
+        groupe: mus[0]?.groupe || null,
       },
       entrainements: {
         nombre: entrainements.length,

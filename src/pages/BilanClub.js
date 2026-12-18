@@ -177,11 +177,10 @@ function Entete({ id, periodeTxt }) {
 }
 
 function Jour({ it, b }) {
-  const eff = b.effectif
   if (it.kind === 'muscu') {
     return (
       <div className="day mu">
-        <div className="dayhead"><b>{libelleJour(it.date)}</b><span>Musculation · {it.nom}</span></div>
+        <div className="dayhead"><b>{libelleJour(it.date)}</b><span>Musculation{it.groupe ? ` · ${it.groupe}` : ''} · {it.nom}</span></div>
         <div className="sec"><div className="k">Séance</div><div>
           {it.exercices.length === 0 ? <span className="muted">Aucun exercice enregistré.</span> : (
             <table>
@@ -193,7 +192,7 @@ function Jour({ it, b }) {
           )}
         </div></div>
         <div className="sec"><div className="k">Présence</div><div>
-          {it.presents == null ? <span className="muted">Non renseignée</span> : <b>{it.presents} joueur{it.presents > 1 ? 's' : ''} sur {eff}</b>}
+          {it.presents == null ? <span className="muted">Non renseignée</span> : <b>{it.presents} joueur{it.presents > 1 ? 's' : ''}</b>}
           {it.absents.length > 0 && <div className="muted">Absents : {it.absents.join(', ')}</div>}
         </div></div>
       </div>
