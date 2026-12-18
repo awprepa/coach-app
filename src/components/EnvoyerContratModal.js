@@ -71,7 +71,7 @@ export default function EnvoyerContratModal({ client, onClose, onEnvoye }) {
         </select>
 
         <label style={S.label}>Prix par mois (€)</label>
-        <input type="text" inputMode="decimal" placeholder="ex : 79" value={prix} onChange={e => setPrix(e.target.value)} style={S.select} />
+        <input type="text" inputMode="decimal" placeholder="Ton prix" value={prix} onChange={e => setPrix(e.target.value)} style={S.select} />
 
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <div style={{ flex: 1 }}>

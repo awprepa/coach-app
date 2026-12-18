@@ -101,14 +101,11 @@ export default function NouveauClient() {
           </div>
           {(form.offre === 'preparation_physique' || form.offre === 'coaching') && (
             <div style={{ marginBottom: '1rem' }}>
-              <label style={styles.label}>Engagement (premier engagement — 3 mois minimum)</label>
+              <label style={styles.label}>Engagement</label>
               <select name="engagement_mois" value={form.engagement_mois} onChange={handleChange} style={styles.select}>
-                <option value="3">3 mois — 69€/mois</option>
-                <option value="6">6 mois — 69€/mois</option>
+                <option value="3">3 mois</option>
+                <option value="6">6 mois</option>
               </select>
-              <p style={{ fontSize: '0.72rem', color: '#6b7280', margin: '0.4rem 0 0' }}>
-                Le tarif dégressif sans engagement (89€/79€/69€) ne s'applique qu'au renouvellement, depuis la fiche client.
-              </p>
             </div>
           )}
           {categories.length > 0 && (
