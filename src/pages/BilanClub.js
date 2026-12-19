@@ -72,7 +72,7 @@ export default function BilanClub() {
           {bilan && <button onClick={() => window.print()} style={S.btnClair}>Exporter en PDF</button>}
         </div>
         {erreur && <p style={{ color: '#b42318', fontSize: 13 }}>{erreur}</p>}
-        {bilan && <p style={S.aide}>Dans la fenêtre d'impression, choisis « Enregistrer au format PDF » et décoche les en-têtes et pieds de page.</p>}
+        {bilan && <p style={S.aide}>Dans la fenêtre d'impression, choisis « Enregistrer au format PDF ».</p>}
       </div>
       {bilan && <Rapport b={bilan} />}
     </div>
@@ -87,6 +87,12 @@ function Rapport({ b }) {
 
   return (
     <div className="bilan-rapport" style={style}>
+      {/* Cadre d'impression : l'en-tête et le pied vides se répètent sur chaque
+          page et servent de marges, car les marges de page sont à zéro pour
+          que le navigateur n'imprime ni titre, ni date, ni adresse du site. */}
+      <table className="cadre"><thead><tr><td className="cadre-td"><div className="esp-haut" /></td></tr></thead>
+      <tfoot><tr><td className="cadre-td"><div className="esp-bas" /></td></tr></tfoot>
+      <tbody><tr><td className="cadre-td">
       <section className="page synth">
         <Entete id={id} periodeTxt={periodeTxt} />
         <h2>Évolution sur la période</h2>
@@ -149,6 +155,7 @@ function Rapport({ b }) {
         ))}
         {semaines.every(w => w.jours.length === 0) && <p className="muted">Aucune activité enregistrée sur la période.</p>}
       </section>
+      </td></tr></tbody></table>
       <div className="pied-fixe">Bilan {id.nom} · {periodeTxt}</div>
     </div>
   )
@@ -331,6 +338,8 @@ const CSS = `
 .bilan-rapport *{box-sizing:border-box}
 .bilan-rapport .page{width:100%;max-width:794px;margin:0 auto 18px;background:var(--paper);padding:32px 40px 28px;box-shadow:0 1px 3px rgba(0,0,0,.12);position:relative}
 .bilan-rapport .pied-fixe{display:none}
+.bilan-rapport table.cadre,.bilan-rapport table.cadre>thead,.bilan-rapport table.cadre>tbody,.bilan-rapport table.cadre>tfoot,.bilan-rapport table.cadre>*>tr,.bilan-rapport td.cadre-td{display:block;padding:0;border:0;width:auto}
+.bilan-rapport table.cadre>thead,.bilan-rapport table.cadre>tfoot{display:none}
 .bilan-rapport .semaine-titre{margin:16px 0 8px;break-after:avoid;page-break-after:avoid}
 .bilan-rapport .semaine:first-child .semaine-titre{margin-top:0}
 .bilan-rapport h1{font-size:26px;line-height:1.1;margin:6px 0 3px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
@@ -367,12 +376,20 @@ const CSS = `
 .bilan-rapport .muted{color:var(--ink-3)}
 .bilan-rapport .docimg{display:block;width:100%;max-width:420px;border:1px solid var(--line);border-radius:4px;margin-bottom:6px}
 @media print{
-  @page{size:A4;margin:12mm 12mm 14mm}
+  @page{size:A4;margin:0}
   body *{visibility:hidden}
   .bilan-rapport,.bilan-rapport *{visibility:visible}
   .bilan-hors-page{display:none!important}
-  .bilan-rapport{position:absolute;left:0;top:0;width:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bilan-rapport{position:absolute;left:0;top:0;width:100%;padding:0 12mm;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bilan-rapport table.cadre{display:table;width:100%}
+  .bilan-rapport table.cadre>thead{display:table-header-group}
+  .bilan-rapport table.cadre>tfoot{display:table-footer-group}
+  .bilan-rapport table.cadre>tbody{display:table-row-group}
+  .bilan-rapport table.cadre>*>tr{display:table-row}
+  .bilan-rapport td.cadre-td{display:table-cell}
+  .bilan-rapport .esp-haut{height:12mm}
+  .bilan-rapport .esp-bas{height:14mm}
   .bilan-rapport .page{box-shadow:none;margin:0;max-width:none;padding:0}
-  .bilan-rapport .pied-fixe{display:block;position:fixed;left:0;right:0;bottom:-9mm;font-size:10px;color:var(--ink-3);text-align:right}
+  .bilan-rapport .pied-fixe{display:block;position:fixed;left:0;right:0;bottom:5mm;right:12mm;left:12mm;font-size:10px;color:var(--ink-3);text-align:right}
 }
 `
