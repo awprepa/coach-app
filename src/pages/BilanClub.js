@@ -24,6 +24,36 @@ export default function BilanClub() {
   const [groupeId, setGroupeId] = useState('')
   const [periode, setPeriode] = useState(periodeParDefaut)
   const [bilan, setBilan] = useState(null)
+  const [pdfEnCours, setPdfEnCours] = useState(false)
+
+  // Téléchargement direct du PDF (sans passer par la fenêtre d'impression du
+  // navigateur, peu fiable pour enregistrer). Bibliothèque chargée à la demande.
+  async function telechargerPdf() {
+    const el = document.querySelector('.bilan-rapport')
+    if (!el || pdfEnCours) return
+    setPdfEnCours(true)
+    el.classList.add('export-pdf')
+    // Les graphiques SVG ont besoin d'une taille fixe pour être bien capturés
+    const svgs = [...el.querySelectorAll('.chart svg')]
+    svgs.forEach(sv => { const r = sv.getBoundingClientRect(); sv.setAttribute('width', r.width); sv.setAttribute('height', r.height) })
+    try {
+      const { default: html2pdf } = await import('html2pdf.js')
+      await html2pdf().set({
+        margin: [8, 0, 10, 0],
+        filename: `Bilan ${bilan.identite.nom} ${bilan.debut} au ${bilan.fin}.pdf`,
+        image: { type: 'jpeg', quality: 0.95 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['css'], before: '.page ~ .page', avoid: ['.day', '.chart', 'tr', '.blkt', '.semaine-titre'] },
+      }).from(el).save()
+    } catch (e) {
+      setErreur("Le PDF n'a pas pu être créé. Réessaie.")
+    } finally {
+      el.classList.remove('export-pdf')
+      svgs.forEach(sv => { sv.removeAttribute('width'); sv.removeAttribute('height') })
+      setPdfEnCours(false)
+    }
+  }
   const [chargement, setChargement] = useState(false)
   const [erreur, setErreur] = useState('')
 
@@ -69,10 +99,9 @@ export default function BilanClub() {
           <button onClick={generer} disabled={!groupeId || chargement} style={{ ...S.btn, opacity: !groupeId || chargement ? .5 : 1 }}>
             {chargement ? 'Génération…' : 'Générer'}
           </button>
-          {bilan && <button onClick={() => window.print()} style={S.btnClair}>Exporter en PDF</button>}
+          {bilan && <button onClick={telechargerPdf} disabled={pdfEnCours} style={{ ...S.btnClair, opacity: pdfEnCours ? .5 : 1 }}>{pdfEnCours ? 'Création du PDF…' : 'Télécharger le PDF'}</button>}
         </div>
         {erreur && <p style={{ color: '#b42318', fontSize: 13 }}>{erreur}</p>}
-        {bilan && <p style={S.aide}>Dans la fenêtre d'impression, choisis « Enregistrer au format PDF ».</p>}
       </div>
       {bilan && <Rapport b={bilan} />}
     </div>
@@ -338,6 +367,9 @@ const CSS = `
 .bilan-rapport *{box-sizing:border-box}
 .bilan-rapport .page{width:100%;max-width:794px;margin:0 auto 18px;background:var(--paper);padding:32px 40px 28px;box-shadow:0 1px 3px rgba(0,0,0,.12);position:relative}
 .bilan-rapport .pied-fixe{display:none}
+.bilan-rapport.export-pdf{width:794px;margin:0 auto}
+.bilan-rapport.export-pdf .page{box-shadow:none;margin:0}
+.bilan-rapport.export-pdf *{letter-spacing:0!important}
 .bilan-rapport table.cadre,.bilan-rapport table.cadre>thead,.bilan-rapport table.cadre>tbody,.bilan-rapport table.cadre>tfoot,.bilan-rapport table.cadre>*>tr,.bilan-rapport td.cadre-td{display:block;padding:0;border:0;width:auto}
 .bilan-rapport table.cadre>thead,.bilan-rapport table.cadre>tfoot{display:none}
 .bilan-rapport .semaine-titre{margin:16px 0 8px;break-after:avoid;page-break-after:avoid}
