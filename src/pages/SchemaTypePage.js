@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import SchemaTerrainEditor from '../components/SchemaTerrainEditor'
+import { exporterFicheSchema } from '../utils/ficheSchema'
 
 // Bibliothèque > Schémas : création / modification d'un schéma type avec
 // l'éditeur de terrain (distances réelles, course à la VMI, cadenas).
@@ -20,6 +21,7 @@ export default function SchemaTypePage() {
   const [saving, setSaving] = useState(false)
   const [modifie, setModifie] = useState(false)
   const [erreur, setErreur] = useState(null)
+  const [exportant, setExportant] = useState(false)
   // La page occupe tout l'espace sous la barre de navigation
   const cadreRef = useRef(null)
   const [haut, setHaut] = useState(0)
@@ -73,6 +75,15 @@ export default function SchemaTypePage() {
     if (nouveau && data?.id) navigate(`/bibliotheque/schemas/${data.id}`, { replace: true })
   }
 
+  // Fiche en image, au format de celle du calculateur de course
+  async function exporter() {
+    if (!nom.trim()) { setErreur('Donne un nom au schéma.'); return }
+    setExportant(true); setErreur(null)
+    try { await exporterFicheSchema({ nom: nom.trim(), contenu: donnees.contenu || [], schema: donnees.schema }) }
+    catch (e) { setErreur('L’image n’a pas été créée. Réessaie.') }
+    setExportant(false)
+  }
+
   function quitter() {
     if (modifie && !window.confirm('Quitter sans enregistrer les modifications ?')) return
     navigate('/bibliotheque?tab=schemas')
@@ -90,6 +101,9 @@ export default function SchemaTypePage() {
       </select>
       {erreur && <span style={S.erreur}>{erreur}</span>}
       {!modifie && !nouveau && !erreur && <span style={S.ok}>Enregistré</span>}
+      <button onClick={exporter} disabled={exportant} style={{ ...S.btnExport, opacity: exportant ? 0.6 : 1 }}>
+        {exportant ? 'Création…' : 'Exporter l’image'}
+      </button>
       <button onClick={enregistrer} disabled={saving} style={{ ...S.btnSave, opacity: saving ? 0.6 : 1 }}>
         {saving ? 'Enregistrement…' : 'Enregistrer'}
       </button>
@@ -122,6 +136,7 @@ const S = {
   nom: { flex: '1 1 220px', minWidth: 180, maxWidth: 420, border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '7px 10px', fontSize: 14, fontWeight: 800, color: '#1a1a1a', boxSizing: 'border-box' },
   select: { border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '6px 8px', fontSize: 13, fontWeight: 600, color: '#374151', background: '#fff' },
   btnSave: { background: '#333333', color: '#e4f816', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' },
+  btnExport: { border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700, color: '#374151', background: '#fff', cursor: 'pointer', whiteSpace: 'nowrap' },
   ok: { fontSize: 12.5, color: '#6b7280', fontWeight: 600 },
   erreur: { fontSize: 12.5, color: '#dc2626', fontWeight: 600 },
   label: { fontSize: 11.5, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', marginBottom: 6 },
