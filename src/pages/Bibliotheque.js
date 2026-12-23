@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import BibliothequeExercices from './BibliothequeExercices'
 import EchauffementsTemplates from './EchauffementsTemplates'
@@ -7,12 +7,15 @@ import CycleTemplates from './CycleTemplates'
 import SchemasEntrainement from './SchemasEntrainement'
 import SciencesNutrition from '../components/SciencesNutrition'
 
+const Anatomie = lazy(() => import('./Anatomie')) // 3D : chargée seulement à l'ouverture de l'onglet
+
 const TABS = [
   { key: 'exercices',      label: 'Exercices' },
   { key: 'echauffements',  label: 'Échauffements' },
   { key: 'modeles',        label: 'Modèles de séances' },
   { key: 'cycles',         label: 'Templates de cycles' },
   { key: 'schemas',        label: 'Schémas' },
+  { key: 'anatomie',       label: 'Anatomie' },
   { key: 'sciences',       label: 'Sciences' },
 ]
 
@@ -22,6 +25,8 @@ export default function Bibliotheque() {
     const t = searchParams.get('tab')
     return TABS.some(x => x.key === t) ? t : 'exercices'
   })
+
+  const [exercice3D, setExercice3D] = useState(null)
 
   useEffect(() => {
     const t = searchParams.get('tab')
@@ -51,7 +56,7 @@ export default function Bibliotheque() {
 
       {/* Contenu */}
       <div style={{ display: tab === 'exercices' ? 'block' : 'none' }}>
-        <BibliothequeExercices />
+        <BibliothequeExercices onVoir3D={ex => { setExercice3D(ex); setTab('anatomie'); window.scrollTo(0, 0) }} />
       </div>
       <div style={{ display: tab === 'echauffements' ? 'block' : 'none' }}>
         <EchauffementsTemplates />
@@ -65,6 +70,11 @@ export default function Bibliotheque() {
       <div style={{ display: tab === 'schemas' ? 'block' : 'none' }}>
         <SchemasEntrainement />
       </div>
+      {tab === 'anatomie' && (
+        <Suspense fallback={null}>
+          <Anatomie exercice={exercice3D} onExercice={setExercice3D} />
+        </Suspense>
+      )}
       {tab === 'sciences' && (
         <SciencesNutrition coachMode={true} />
       )}

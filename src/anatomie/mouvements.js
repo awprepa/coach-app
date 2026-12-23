@@ -1,0 +1,41 @@
+// Lien entre les exercices de la bibliothèque et l'anatomie 3D.
+// - Exercice reconnu ici : mouvement animé avec étirement et rôle de chaque muscle.
+// - Sinon : les muscles renseignés dans la bibliothèque sont colorés sur le corps.
+import { findMuscles } from '../data/muscleData'
+import { DEVELOPPE_COUCHE } from './developpeCouche'
+
+export const sansAccent = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
+const MOUVEMENTS = [
+  {
+    modele: 'developpe-couche', titre: 'Développé couché à la barre', muscles: DEVELOPPE_COUCHE,
+    debut: 'Bras tendus', fin: 'Barre en bas',
+    oui: /(developpe|dev\.?) couche|bench press|^bench$/,
+    // Autre trajectoire, autre prise ou autre matériel : pas la même animation
+    non: /inclin|declin|incline|decline|halter|\(h\)|\bh\b|\bdb\b|dumbbell|kettlebell|\bkb\b|machine|converg|smith|guide|serre|close|invers|reverse|poulie|cable|elastique|unilat|\buni\b|\bsol\b|floor|\b1 bras/,
+  },
+]
+
+export function mouvementDe(nom) {
+  const n = sansAccent(nom)
+  return MOUVEMENTS.find(m => m.oui.test(n) && !m.non.test(n)) || null
+}
+
+// Groupes musculaires d'un exercice : ceux de la bibliothèque, sinon déduits du nom
+export function groupesDe(ex) {
+  let p = ex.muscles_primaires || [], s = ex.muscles_secondaires || []
+  if (!p.length && !s.length && ex.description) {
+    try { const j = JSON.parse(ex.description); p = j?.p || []; s = j?.s || [] } catch (_) {}
+  }
+  if (!p.length && !s.length) { const m = findMuscles(ex.nom || ''); if (m) return { p: m.primary, s: m.secondary, deduit: true } }
+  return { p, s, deduit: false }
+}
+
+// Rôle de chaque muscle du modèle : 1 principal, 2 secondaire, 3 peu ou pas moteur
+export function rolesDe(ex, fiches) {
+  const mvt = mouvementDe(ex.nom)
+  if (mvt) return Object.fromEntries(Object.entries(mvt.muscles).map(([b, m]) => [b, m.role]))
+  const { p, s } = groupesDe(ex), r = {}
+  for (const b in fiches) { const g = fiches[b].g; if (p.includes(g)) r[b] = 1; else if (s.includes(g)) r[b] = 2 }
+  return r
+}

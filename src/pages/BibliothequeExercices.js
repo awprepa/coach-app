@@ -204,7 +204,7 @@ function frToEn(nom) {
     .trim()
 }
 
-export default function BibliothequeExercices() {
+export default function BibliothequeExercices({ onVoir3D }) {
   const [exercices, setExercices]       = useState([])
   const [loading, setLoading]           = useState(true)
   const [search, setSearch]             = useState('')
@@ -681,6 +681,7 @@ export default function BibliothequeExercices() {
                 >
                   {addingToSeance === ex.id ? 'Annuler' : '+ Ajouter à une séance'}
                 </button>
+                {!modeEchauff && <button onClick={() => onVoir3D(ex)} style={BIB.btnPetit} title="Voir les muscles en 3D" aria-label="Voir les muscles en 3D">3D</button>}
                 <button onClick={() => {
                   setEnEdition(ex.id); setAddingToSeance(null); setShowForm(false)
                   setFormEdit({ nom: ex.nom, categorie: ex.categorie || '', primary, secondary, image_url: ex.image_url || '' })
