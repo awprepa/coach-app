@@ -247,6 +247,13 @@ export default function FicheClient() {
     }
   }
 
+  // Clic droit dans la liste : si c'est le client affiché, la fiche suit
+  function clientModifie({ id: cid, supprime }) {
+    if (cid !== id) return
+    if (supprime) navigate('/clients')
+    else fetchClient()
+  }
+
   async function supprimerClient() {
     if (!window.confirm('Supprimer ce client et toutes ses données ?')) return
     const { error } = await supabase.from('clients').delete().eq('id', id)
@@ -478,7 +485,7 @@ export default function FicheClient() {
   // reste en place (liste de gauche comprise) et la fiche se fond.
   if (!id || !client) return (
     <div style={styles.shell}>
-      <ClientListSidebar activeId={id} onSelect={cid => navigate(`/client/${cid}`)} />
+      <ClientListSidebar activeId={id} onSelect={cid => navigate(`/client/${cid}`)} onClientChange={clientModifie} />
       <div style={{ ...styles.loading, flex: 1 }}>
         <p style={{ color: '#6b7280' }}>
           {!id ? 'Choisis un client dans la liste.' : loading ? 'Chargement...' : 'Client introuvable.'}
@@ -520,7 +527,7 @@ export default function FicheClient() {
       {/* Liste dépliée : elle prend sa place. Repliée : elle glisse par-dessus la page au survol du bord, sans la tasser. */}
       <div className={`fc-listcol${listCollapsed ? ' collapsed' : ''}${listPeek ? ' peek' : ''}`}>
         <div className="fc-listpanel" onMouseLeave={() => setListPeek(false)}>
-          <ClientListSidebar activeId={id} onSelect={cid => { navigate(`/client/${cid}`); setListPeek(false) }} />
+          <ClientListSidebar activeId={id} onSelect={cid => { navigate(`/client/${cid}`); setListPeek(false) }} onClientChange={clientModifie} />
         </div>
       </div>
 

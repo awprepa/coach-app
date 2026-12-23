@@ -1,5 +1,7 @@
+import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { isoLocal } from '../utils/dates'
+import MenuClient from './MenuClient'
 
 // Tableau de bord coach : suivi de la semaine des clients individuels
 // (wellness, séances, cycle, abonnement) et résumé des joueurs par équipe.
@@ -50,8 +52,10 @@ function suivi(c, programmes, evenements) {
   return { c, wellness, etats, cycle, reste, attention }
 }
 
-export default function SuiviClients({ clients, programmes, evenements }) {
+export default function SuiviClients({ clients, programmes, evenements, onClientChange }) {
   const navigate = useNavigate()
+  const [menu, setMenu] = useState(null) // clic droit : { client, x, y }
+  const fermerMenu = useCallback(() => setMenu(null), [])
   const lignes = clients.map(c => suivi(c, programmes, evenements))
     .sort((a, b) => b.attention - a.attention || a.c.prenom.localeCompare(b.c.prenom))
 
@@ -76,7 +80,7 @@ export default function SuiviClients({ clients, programmes, evenements }) {
                   const wCouleur = wellness.valeur == null ? '#6b7280' : wellness.valeur <= 2 ? '#b91c1c' : wellness.valeur <= 3 ? '#b45309' : '#15803d'
                   const abo = reste == null ? null : reste < 0 ? { t: 'Expiré', bg: '#f3f4f6', c: '#6b7280' } : reste <= 7 ? { t: `${reste} j`, bg: '#fef2f2', c: '#b91c1c' } : reste <= 30 ? { t: `${reste} j`, bg: '#fffbeb', c: '#92400e' } : { t: `${reste} j`, bg: '#f0fdf4', c: '#15803d' }
                   return (
-                    <tr key={c.id} onClick={() => navigate(`/client/${c.id}`)} style={{ cursor: 'pointer' }}>
+                    <tr key={c.id} onClick={() => navigate(`/client/${c.id}`)} onContextMenu={e => { e.preventDefault(); setMenu({ client: c, x: e.clientX, y: e.clientY }) }} style={{ cursor: 'pointer' }}>
                       <td style={S.td}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
                           {c.avatar_url
@@ -122,6 +126,7 @@ export default function SuiviClients({ clients, programmes, evenements }) {
             </table>
           </div>
         )}
+        <MenuClient menu={menu} onClose={fermerMenu} onChange={onClientChange} />
       </div>
   )
 }

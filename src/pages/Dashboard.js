@@ -263,7 +263,7 @@ export default function Dashboard() {
         />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: 0 }}>
-          <SuiviClients clients={clientsIndividuels} programmes={programmes} evenements={weekEvents} />
+          <SuiviClients clients={clientsIndividuels} programmes={programmes} evenements={weekEvents} onClientChange={fetchAll} />
 
           <div style={S.grille3}>
           {/* Alertes — à traiter en priorité */}

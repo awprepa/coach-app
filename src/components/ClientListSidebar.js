@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { idsAvecProgrammePerso } from '../utils/programmePerso'
+import MenuClient from './MenuClient'
 
 const OFFRE_LABEL = {
   gratuit: 'Gratuit', essai: 'Essai',
@@ -25,7 +26,7 @@ function getAvatar(prenom, nom) {
 // Les joueurs appartenant à un groupe n'apparaissent pas dans la liste
 // individuelle : les groupes sont listés à part, en dessous.
 // Exception : un joueur de groupe mis en favori, ou avec un programme perso en cours, apparaît aussi dans la liste.
-export default function ClientListSidebar({ activeId, onSelect }) {
+export default function ClientListSidebar({ activeId, onSelect, onClientChange }) {
   const navigate = useNavigate()
   const [clients, setClients] = useState([])
   const [groupMemberIds, setGroupMemberIds] = useState(new Set())
@@ -40,6 +41,8 @@ export default function ClientListSidebar({ activeId, onSelect }) {
   // Glisser-déposer : { id, from, to, dy, shift } pendant le geste ; posee = coupe les transitions le temps du dépôt
   const [drag, setDrag] = useState(null)
   const [posee, setPosee] = useState(false)
+  const [menu, setMenu] = useState(null) // clic droit : { client, x, y }
+  const fermerMenu = useCallback(() => setMenu(null), [])
   const rowRefs = useRef({})
   const scrollRef = useRef(null)
 
@@ -59,6 +62,13 @@ export default function ClientListSidebar({ activeId, onSelect }) {
       setLoading(false)
     })
   }, [])
+
+  // Après une action du menu clic droit : recharge la liste et prévient la page
+  async function clientModifie(info) {
+    const { data } = await supabase.from('clients').select('*').order('nom', { ascending: true })
+    if (data) setClients(data)
+    onClientChange?.(info)
+  }
 
   const individuels = clients.filter(c => !groupMemberIds.has(c.id) || c.favori || progPerso.has(c.id))
   const [typeFiltre, valFiltre] = filtre.split(':')
@@ -225,6 +235,7 @@ export default function ClientListSidebar({ activeId, onSelect }) {
             <div key={c.id}>
             {i === filtered.length && <p style={S.groupsHead}>Inactifs</p>}
             <div role="button" tabIndex={0} onClick={() => onSelect(c.id)}
+              onContextMenu={e => { e.preventDefault(); setMenu({ client: c, x: e.clientX, y: e.clientY }) }}
               ref={el => { if (i < filtered.length) rowRefs.current[c.id] = el }}
               className="cls-row"
               style={{
@@ -294,6 +305,7 @@ export default function ClientListSidebar({ activeId, onSelect }) {
           )
         })()}
       </div>
+      <MenuClient menu={menu} onClose={fermerMenu} onChange={clientModifie} />
     </div>
   )
 }
