@@ -78,7 +78,7 @@ const VUES = {
 // rappels : surClic(nom du modèle ou null), surPhase(phase 0..1, texte), nom(nom du modèle) → nom affiché,
 // bulles { survol, selection } : éléments HTML où écrire le nom du muscle
 export function creerMoteur(canvas, { D, lire }, rappels) {
-  const mouvement = !!D.phases
+  const mouvement = !!D.phases, scene = D.scene // scene : décor propre au mouvement (sans : développé couché)
   const boite = canvas.parentElement
   const R = new THREE.WebGLRenderer({ canvas, antialias: true })
   let dpr = Math.min(window.devicePixelRatio, 2)
@@ -106,6 +106,10 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   const corps = new THREE.Group(); corps.matrixAutoUpdate = false
   if (mouvement) { corps.matrix.set(-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); sun.position.set(1.4, 2.6, 2.6); sun.target.position.set(0, 0, 1.1); contre.position.set(-2, 1.2, -1.5) }
   else corps.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1)
+  if (scene) {
+    const [x, y, z] = scene.centre
+    sun.target.position.set(x, y - 0.2, z); sun.position.set(x - 1.4, y + 2.4, z + (scene.debout ? 2 : 1.4)); contre.position.set(x + 2, y + 1, z - 2)
+  }
   const droit = new THREE.Group(), gauche = new THREE.Group()
   gauche.matrixAutoUpdate = false; gauche.matrix.makeScale(-1, 1, 1)
   corps.add(droit, gauche); sc.add(corps)
@@ -150,25 +154,31 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   // ── Banc et barre du mouvement ─────────────────────────────────────────────
   const barre = new THREE.Group()
   if (mouvement) {
-    const bas = -D.sol, haut = -D.dos - 0.004
+    const bas = scene ? scene.sol : -D.sol, haut = -D.dos - 0.004
     sol.position.y = bas
     const noir = new THREE.MeshStandardMaterial({ color: '#26272a', roughness: 0.6 }), acier = new THREE.MeshStandardMaterial({ color: '#3b3d41', roughness: 0.35, metalness: 0.7 })
-    const bloc = (a, h, c, r, mat, x, y, z) => { const m = new THREE.Mesh(new RoundedBoxGeometry(a, h, c, 4, r), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; sc.add(m) }
-    bloc(0.27, 0.075, 1.22, 0.022, noir, 0, haut - 0.0375, 1.21)
-    const H = haut - 0.075 - bas
-    for (const z of [0.78, 1.66]) { bloc(0.06, H, 0.06, 0.008, acier, 0, bas + H / 2, z); bloc(0.46, 0.05, 0.06, 0.008, acier, 0, bas + 0.025, z) }
-    bloc(0.05, 0.05, 0.9, 0.008, acier, 0, haut - 0.1, 1.22)
+    const bloc = (a, h, c, r, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(new RoundedBoxGeometry(a, h, c, 4, r), mat); m.position.set(x, y, z); m.rotation.x = rx * Math.PI / 180; m.castShadow = m.receiveShadow = true; sc.add(m) }
+    if (scene) for (const [a, h, c, r, mat, ...lieu] of scene.blocs) bloc(a, h, c, r, mat === 'noir' ? noir : acier, ...lieu)
+    else {
+      bloc(0.27, 0.075, 1.22, 0.022, noir, 0, haut - 0.0375, 1.21)
+      const H = haut - 0.075 - bas
+      for (const z of [0.78, 1.66]) { bloc(0.06, H, 0.06, 0.008, acier, 0, bas + H / 2, z); bloc(0.46, 0.05, 0.06, 0.008, acier, 0, bas + 0.025, z) }
+      bloc(0.05, 0.05, 0.9, 0.008, acier, 0, haut - 0.1, 1.22)
+    }
     const chrome = new THREE.MeshStandardMaterial({ color: '#b9bcc2', roughness: 0.28, metalness: 1 }), disque = new THREE.MeshStandardMaterial({ color: '#2a2b2e', roughness: 0.55 }), jaune = new THREE.MeshStandardMaterial({ color: '#c9da14', roughness: 0.6 })
     const cyl = (r, l, x, mat, n = 40) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, n), mat); c.rotation.z = Math.PI / 2; c.position.x = x; c.castShadow = c.receiveShadow = true; barre.add(c) }
     cyl(0.014, 1.31, 0, chrome)
-    for (const s of [-1, 1]) { cyl(0.025, 0.415, s * 0.862, chrome); cyl(0.036, 0.03, s * 0.668, chrome); cyl(0.225, 0.05, s * 0.71, disque, 72); cyl(0.15, 0.054, s * 0.71, jaune, 64); cyl(0.142, 0.056, s * 0.71, disque, 64); cyl(0.19, 0.036, s * 0.757, disque, 64); cyl(0.034, 0.045, s * 0.80, chrome) }
-    sc.add(barre)
+    const d = scene ? scene.disque / 0.225 : 1 // taille des disques
+    for (const s of [-1, 1]) { cyl(0.025, 0.415, s * 0.862, chrome); cyl(0.036, 0.03, s * 0.668, chrome); cyl(0.225 * d, 0.05, s * 0.71, disque, 72); cyl(0.15 * d, 0.054, s * 0.71, jaune, 64); cyl(0.142 * d, 0.056, s * 0.71, disque, 64); cyl(0.19 * d, 0.036, s * 0.757, disque, 64); cyl(0.034, 0.045, s * 0.80, chrome) }
+    if (!scene || scene.disque) sc.add(barre)
   } else {
     // Le soleil suit la caméra (voir boucle) : le dos est éclairé comme la face
     sun.target.position.set(0, 0.86, 0)
   }
 
   // ── Mouvement : interpolation cubique entre les positions calculées ────────
+  const [aller, tenue, retour, fin] = scene ? scene.durees : [2, 0.3, 1.3, 0.5]
+  const textes = scene ? scene.textes : ['Descente (excentrique)', 'Barre sur la poitrine', 'Montée (concentrique)', 'Bras tendus']
   let phase = 0, faite = -1, jeu = mouvement, vitesse = 1, T = 0
   const M4 = new THREE.Matrix4(), K = D.cles
   function poserPhase(s) {
@@ -179,7 +189,8 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
       for (const m of groupes[g]) { m.matrix.copy(M4); m.matrixWorldNeedsUpdate = true }
     }
     const b = A.bar.map((v, k) => v + (Z.bar[k] - v) * f)
-    barre.position.set(0, -b[1], b[2])
+    if (A.monde) { corps.matrix.set(...A.monde.map((v, k) => v + (Z.monde[k] - v) * f), 0, 0, 0, 1); corps.matrixWorldNeedsUpdate = true }
+    barre.position.set(0, b[1], b[2]).applyMatrix4(corps.matrix)
     const t = s * (K - 1), k = Math.min(Math.floor(t), K - 2), u = t - k, u2 = u * u, u3 = u2 * u
     const w = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2], id = [k - 1, k, k + 1, k + 2]
     if (k === 0) { w[1] += 2 * w[0]; w[2] -= w[0]; w[0] = 0; id[0] = 0 }
@@ -261,7 +272,7 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   }
   function vue(nom, direct) {
     refaire = d => vue(nom, d)
-    const [p, t] = VUES[mouvement ? 'mouvement' : 'atlas'][nom], c = new THREE.Vector3(...t)
+    const [p, t] = (scene ? scene.vues : VUES[mouvement ? 'mouvement' : 'atlas'])[nom], c = new THREE.Vector3(...t)
     // L'atlas doit tenir en hauteur comme en largeur ; le mouvement est surtout large
     const k = mouvement ? (cam.aspect < 1 ? 1.75 : 1) : Math.max(1, 0.62 / cam.aspect)
     voler(c.clone().add(new THREE.Vector3(...p).sub(c).multiplyScalar(k)), c, direct)
@@ -381,10 +392,11 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     arret = requestAnimationFrame(boucle)
     const t = performance.now(), dt = Math.min(0.05, (t - av) / 1000); av = t
     let sens = ''
-    if (jeu) { // descente 2 s, pause, montée 1,3 s, pause
-      T = (T + dt * vitesse) % 4.1
-      phase = T < 2 ? doux(T / 2) : T < 2.3 ? 1 : T < 3.6 ? 1 - doux((T - 2.3) / 1.3) : 0
-      sens = T < 2 ? 'Descente (excentrique)' : T < 2.3 ? 'Barre sur la poitrine' : T < 3.6 ? 'Montée (concentrique)' : 'Bras tendus'
+    if (jeu) { // aller, pause, retour, pause
+      T = (T + dt * vitesse) % (aller + tenue + retour + fin)
+      const k = T < aller ? 0 : T < aller + tenue ? 1 : T < aller + tenue + retour ? 2 : 3
+      phase = [doux(Math.min(1, T / aller)), 1, 1 - doux(Math.min(1, Math.max(0, (T - aller - tenue) / retour))), 0][k]
+      sens = textes[k]
     }
     if (vol) {
       const x = Math.min(1, (t - vol.debut) / 700), e = doux(x), { lerp } = THREE.MathUtils

@@ -206,7 +206,7 @@ export default function Anatomie({ exercice, onExercice }) {
             <div style={S.attente}>{etatModele === 'charge' ? 'Chargement du modèle 3D…' : 'Le modèle 3D n\'a pas pu se charger. Vérifie ta connexion, puis rouvre cet onglet.'}</div>
           )}
           <div style={S.haut}>
-            {VUES[mvt ? 'mouvement' : 'atlas'].map(([v, l]) => <button key={v} style={S.btnVue} onClick={() => moteur.current?.vue(v)}>{l}</button>)}
+            {(mvt?.vues || VUES[mvt ? 'mouvement' : 'atlas']).map(([v, l]) => <button key={v} style={S.btnVue} onClick={() => moteur.current?.vue(v)}>{l}</button>)}
             {(modifie || mvt) && <button style={S.btnVue} onClick={toutRemettre}>Tout remettre</button>}
           </div>
           {mvt && etatModele === 'pret' && (
@@ -341,7 +341,7 @@ function Etirement({ mesure, phase, mvt, moteur }) {
       {moteur && moyenne > 0.15 && (
         <>
           <h3 style={S.sousTitre}>Sens de traction</h3>
-          <p style={S.texte}>{moyenne > 0.55 ? 'Bien aligné' : 'En partie aligné'} avec la montée. Le muscle est le mieux placé {ou(a.indexOf(Math.max(...a)))}.</p>
+          <p style={S.texte}>{moyenne > 0.55 ? 'Bien aligné' : 'En partie aligné'} avec {mvt.effort || 'la montée'}. Le muscle est le mieux placé {ou(a.indexOf(Math.max(...a)))}.</p>
         </>
       )}
     </>
