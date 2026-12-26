@@ -337,6 +337,7 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   }
   const libre = () => { refaire = null; vol = null; finSurvol() }
   ctl.addEventListener('start', libre)
+  ctl.addEventListener('change', () => { rendu = true }) // la molette bouge la caméra hors de la boucle d'affichage
   const surBas = e => { bas = [e.clientX, e.clientY] }
   const surHaut = e => {
     if (!bas || Math.hypot(e.clientX - bas[0], e.clientY - bas[1]) > 5) return

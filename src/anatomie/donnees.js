@@ -1,6 +1,6 @@
 // Lecture des modèles 3D compactés (écarts entre valeurs voisines, octets rangés
 // par plan, puis gzip). Fabriqués par video-montages/anatomie-3d/atlas.
-const VERSION = 1 // à augmenter quand les fichiers de public/anatomie changent
+const VERSION = 2 // à augmenter quand les fichiers de public/anatomie changent
 const enCours = {}
 
 export function chargerJson(nom) {
