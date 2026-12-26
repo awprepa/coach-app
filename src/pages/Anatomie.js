@@ -5,7 +5,7 @@ import Icon from '../components/Icon'
 import { Cadre, TitrePanneau, Recherche, GroupeTri, ItemTri, LienTri, Segment, BIB } from '../components/BiblioCadre'
 import { chargerJson, chargerModele } from '../anatomie/donnees'
 import { creerMoteur, valeur, COULEUR_ORIGINE, COULEUR_TERMINAISON } from '../anatomie/moteur'
-import { mouvementDe, groupesDe, rolesDe, sansAccent } from '../anatomie/mouvements'
+import { mouvementDe, EXERCICES_ANIMES, groupesDe, rolesDe, sansAccent } from '../anatomie/mouvements'
 
 // Groupes du modèle : ceux de la bibliothèque (muscleData) + ceux qu'elle n'a pas
 const GROUPES = [
@@ -123,6 +123,7 @@ export default function Anatomie({ exercice, onExercice }) {
   }, [cherche, atlas])
   const exosTrouves = useMemo(() => exercices.filter(e => sansAccent(e.nom).includes(cherche))
     .sort((a, b) => !!mouvementDe(b.nom) - !!mouvementDe(a.nom) || a.nom.localeCompare(b.nom)), [exercices, cherche])
+  const animesTrouves = EXERCICES_ANIMES.filter(e => sansAccent(e.nom).includes(cherche))
   const musclesDuGroupe = k => Object.keys(atlas.fiches).filter(b => atlas.fiches[b].g === k).sort((a, b) => parNom[a].n.localeCompare(parNom[b].n))
   const modifie = groupe || selection || caches.size > 0 || profondeur > 0 || Object.values(couches).some(v => !v)
 
@@ -164,8 +165,15 @@ export default function Anatomie({ exercice, onExercice }) {
         </>
       ))}
 
+      {mode === 'exercice' && animesTrouves.length > 0 && (
+        <GroupeTri titre="Mouvements animés">
+          {animesTrouves.map(e => (
+            <ItemTri key={e.id} actif={exercice?.id === e.id} icone="play" onClick={() => choisirExercice(e)}>{e.nom}</ItemTri>
+          ))}
+        </GroupeTri>
+      )}
       {mode === 'exercice' && (
-        <GroupeTri titre={`${exosTrouves.length} exercice${exosTrouves.length > 1 ? 's' : ''}`}>
+        <GroupeTri titre={`Ta bibliothèque (${exosTrouves.length})`}>
           {exosTrouves.map(e => (
             <ItemTri key={e.id} actif={exercice?.id === e.id} icone={mouvementDe(e.nom) ? 'play' : undefined} onClick={() => choisirExercice(e)}>{e.nom}</ItemTri>
           ))}

@@ -3,7 +3,7 @@
 // - Sinon : les muscles renseignés dans la bibliothèque sont colorés sur le corps.
 import { findMuscles } from '../data/muscleData'
 import { DEVELOPPE_COUCHE } from './developpeCouche'
-import { DEVELOPPE_INCLINE, DEVELOPPE_SERRE, POMPES, BARRE_FRONT, CURL_BARRE, ROWING_BARRE } from './autresMouvements'
+import { DEVELOPPE_INCLINE, DEVELOPPE_SERRE, POMPES, BARRE_FRONT, CURL_BARRE, CURL_EZ, ROWING_BARRE } from './autresMouvements'
 
 export const sansAccent = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
@@ -34,19 +34,25 @@ const MOUVEMENTS = [
     modele: 'pompes', titre: 'Pompes', muscles: POMPES, vues: [['trois', 'Vue générale'], ['epaule', 'De près'], ['dessus', 'Dessus'], ['cote', 'Côté'], ['dos', 'Dos']],
     debut: 'Bras tendus', fin: 'Poitrine en bas',
     oui: /\bpompes?\b|\bpush.?ups?\b/,
-    non: /inclin|declin|sureleve|diamant|serre|large|pike|piqu|stand|mur|anneau|ring|trx|sangle|genou|bras|archer|claqu|plyo|pliom|hspu|swiss|ballon|medecine|elastique|indien|hindu|rotation|spider/,
+    non: /inclin|declin|sureleve|diamant|serre|large|pike|piqu|stand|mur|anneau|ring|trx|sangle|genou|bras|archer|claqu|saut|jump|explos|plyo|pliom|hspu|swiss|ballon|medecine|elastique|indien|hindu|rotation|spider/,
   },
   {
     modele: 'barre-front', titre: 'Barre au front', muscles: BARRE_FRONT, vues: VUES_BANC,
     debut: 'Bras tendus', fin: 'Coudes pliés',
     oui: /barre (au )?front|skull.?crusher/,
-    non: /halter|\bdb\b|dumbbell|kettlebell|poulie|cable|inclin|declin|elastique|unilat/,
+    non: /\bez\b|halter|\bdb\b|dumbbell|kettlebell|poulie|cable|inclin|declin|elastique|unilat/,
   },
   {
     modele: 'curl-barre', titre: 'Curl à la barre', muscles: CURL_BARRE, vues: VUES_DEBOUT,
     debut: 'Bras tendus', fin: 'Bras fléchis',
-    oui: /\bcurl.*\b(barre|ez)\b|barbell curl/,
-    non: /marteau|hammer|invers|reverse|pronation|pupitre|larry|scott|concentr|inclin|poulie|cable|poignet|wrist|avant.?bras|leg|jambe|ischio|cuisse|nordi|halter|araignee|spider|unilat/,
+    oui: /\bcurl.*\bbarre\b|barbell curl/,
+    non: /\bez\b|marteau|hammer|invers|reverse|pronation|pupitre|larry|scott|concentr|inclin|poulie|cable|poignet|wrist|avant.?bras|leg|jambe|ischio|cuisse|nordi|halter|araignee|spider|unilat/,
+  },
+  {
+    modele: 'curl-ez', titre: 'Curl à la barre EZ', muscles: CURL_EZ, vues: VUES_DEBOUT,
+    debut: 'Bras tendus', fin: 'Bras fléchis',
+    oui: /\bcurl.*\bez\b|\bez\b.*\bcurl/,
+    non: /marteau|hammer|invers|reverse|pronation|pupitre|larry|scott|concentr|inclin|poulie|cable|poignet|wrist|avant.?bras|araignee|spider|unilat/,
   },
   {
     modele: 'rowing-barre', titre: 'Rowing à la barre', muscles: ROWING_BARRE, vues: VUES_DEBOUT, effort: 'le tirage',
@@ -55,6 +61,9 @@ const MOUVEMENTS = [
     non: /t.?bar|barre t\b|\ben t\b|halter|\bdb\b|dumbbell|machine|poulie|menton|upright|pendlay|yates|supination|invers|reverse|austral|landmine|seal|appuy|smith|guide|unilat|elastique/,
   },
 ]
+
+// Mouvements animés, toujours proposés même s'ils ne sont pas dans la bibliothèque
+export const EXERCICES_ANIMES = MOUVEMENTS.map(m => ({ id: 'anime-' + m.modele, nom: m.titre }))
 
 export function mouvementDe(nom) {
   const n = sansAccent(nom)

@@ -167,9 +167,20 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     }
     const chrome = new THREE.MeshStandardMaterial({ color: '#b9bcc2', roughness: 0.28, metalness: 1 }), disque = new THREE.MeshStandardMaterial({ color: '#2a2b2e', roughness: 0.55 }), jaune = new THREE.MeshStandardMaterial({ color: '#c9da14', roughness: 0.6 })
     const cyl = (r, l, x, mat, n = 40) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, n), mat); c.rotation.z = Math.PI / 2; c.position.x = x; c.castShadow = c.receiveShadow = true; barre.add(c) }
-    cyl(0.014, 1.31, 0, chrome)
+    if (scene?.ez) { // barre EZ : profil coudé, symétrique
+      const pts = [...scene.ez.slice(1).map(([x, y]) => [-x, y]).reverse(), ...scene.ez], trajet = new THREE.CurvePath()
+      const v = pts.map(([x, y]) => new THREE.Vector3(x, y, 0)), coude = 0.014
+      let avant = v[0]
+      for (let i = 1; i < v.length; i++) {
+        const fin = i === v.length - 1, recule = v[i].clone().sub(v[i - 1]).setLength(coude), a = fin ? v[i] : v[i].clone().sub(recule)
+        trajet.add(new THREE.LineCurve3(avant, a))
+        if (!fin) { avant = v[i].clone().add(v[i + 1].clone().sub(v[i]).setLength(coude)); trajet.add(new THREE.QuadraticBezierCurve3(a, v[i], avant)) }
+      }
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(trajet, 240, 0.014, 20), chrome); tube.castShadow = tube.receiveShadow = true; barre.add(tube)
+    } else cyl(0.014, 1.31, 0, chrome)
     const d = scene ? scene.disque / 0.225 : 1 // taille des disques
-    for (const s of [-1, 1]) { cyl(0.025, 0.415, s * 0.862, chrome); cyl(0.036, 0.03, s * 0.668, chrome); cyl(0.225 * d, 0.05, s * 0.71, disque, 72); cyl(0.15 * d, 0.054, s * 0.71, jaune, 64); cyl(0.142 * d, 0.056, s * 0.71, disque, 64); cyl(0.19 * d, 0.036, s * 0.757, disque, 64); cyl(0.034, 0.045, s * 0.80, chrome) }
+    const e = scene?.ez ? 0.24 : 0 // barre EZ plus courte
+    for (const s of [-1, 1]) { cyl(0.025, e ? 0.215 : 0.415, s * (e ? 0.522 : 0.862), chrome); cyl(0.036, 0.03, s * (0.668 - e), chrome); cyl(0.225 * d, 0.05, s * (0.71 - e), disque, 72); cyl(0.15 * d, 0.054, s * (0.71 - e), jaune, 64); cyl(0.142 * d, 0.056, s * (0.71 - e), disque, 64); cyl(0.19 * d, 0.036, s * (0.757 - e), disque, 64); cyl(0.034, 0.045, s * (0.80 - e), chrome) }
     if (!scene || scene.disque) sc.add(barre)
   } else {
     // Le soleil suit la caméra (voir boucle) : le dos est éclairé comme la face
@@ -191,6 +202,11 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     const b = A.bar.map((v, k) => v + (Z.bar[k] - v) * f)
     if (A.monde) { corps.matrix.set(...A.monde.map((v, k) => v + (Z.monde[k] - v) * f), 0, 0, 0, 1); corps.matrixWorldNeedsUpdate = true }
     barre.position.set(0, b[1], b[2]).applyMatrix4(corps.matrix)
+    if (A.axe) { // la barre EZ tourne avec les mains
+      const [, y, z] = A.axe.map((v, k) => v + (Z.axe[k] - v) * f), v = new THREE.Vector3(0, y, z).normalize()
+      barre.matrix.makeBasis(new THREE.Vector3(1, 0, 0), v, new THREE.Vector3(1, 0, 0).cross(v)).premultiply(corps.matrix)
+      barre.quaternion.setFromRotationMatrix(barre.matrix)
+    }
     const t = s * (K - 1), k = Math.min(Math.floor(t), K - 2), u = t - k, u2 = u * u, u3 = u2 * u
     const w = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2], id = [k - 1, k, k + 1, k + 2]
     if (k === 0) { w[1] += 2 * w[0]; w[2] -= w[0]; w[0] = 0; id[0] = 0 }

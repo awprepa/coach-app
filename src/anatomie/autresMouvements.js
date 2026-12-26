@@ -67,6 +67,11 @@ export const CURL_BARRE = {
   [TRI_E]: peu('Antagoniste : il s\'allonge quand le coude plie.'),
   [TRI_M]: peu('Antagoniste : il s\'allonge quand le coude plie.'),
 }
+export const CURL_EZ = {
+  ...CURL_BARRE,
+  [BIC_L]: moteur(['C'], 'Plie le coude. Les mains un peu tournées vers l\'intérieur, il est légèrement moins à son avantage qu\'à la barre droite, mais les poignets sont plus à l\'aise.'),
+  [BRR]: aide(['C'], 'Plie le coude. La prise semi-tournée de la barre EZ le place un peu mieux que la barre droite.'),
+}
 export const ROWING_BARRE = {
   [DORSAL]: moteur(['E'], 'Tire le bras vers l\'arrière. Il est très étiré bras tendus.'),
   [G_ROND]: moteur(['E'], 'Même action que le grand dorsal sur le bras.'),
