@@ -55,6 +55,9 @@ export default function Anatomie({ exercice, onExercice }) {
   const canvas = useRef(null)
   const moteur = useRef(null)
   const ficheRef = useRef(null)
+  const bulleSurvol = useRef(null)
+  const bulleSelection = useRef(null)
+  const nomsRef = useRef({})
 
   const ex = mode === 'exercice' ? exercice : null
   const mvt = ex ? mouvementDe(ex.nom) : null
@@ -67,6 +70,7 @@ export default function Anatomie({ exercice, onExercice }) {
   useEffect(() => { if (exercice) setMode('exercice') }, [exercice])
 
   const parNom = useMemo(() => Object.fromEntries((atlas?.pieces || []).map(p => [p.b, p])), [atlas])
+  nomsRef.current = parNom
   const roles = useMemo(() => (ex && atlas ? rolesDe(ex, atlas.fiches) : null), [ex, atlas])
   const seuls = useMemo(() => {
     if (selection && (isole || attaches)) return new Set([selection])
@@ -83,6 +87,8 @@ export default function Anatomie({ exercice, onExercice }) {
       moteur.current = creerMoteur(canvas.current, donnees, {
         surClic: b => { setSelection(b); if (!b) { setIsole(false); setAttaches(false) } },
         surPhase: (x, texte) => setPhase({ x, texte }),
+        nom: b => nomsRef.current[b]?.n || b,
+        bulles: { survol: bulleSurvol.current, selection: bulleSelection.current },
       })
       setMesures(donnees.D.mesures || {})
       setJeu(true); setVitesse(1)
@@ -194,6 +200,8 @@ export default function Anatomie({ exercice, onExercice }) {
         <div className="ana-vue" style={S.vue}>
           {/* Un canvas neuf par modèle : un contexte 3D fermé ne se réutilise pas */}
           <canvas key={modele} ref={canvas} style={S.canvas} aria-label="Corps humain en 3D, à faire tourner" />
+          <div ref={bulleSelection} style={S.bulle} />
+          <div ref={bulleSurvol} style={S.bulle} />
           {etatModele !== 'pret' && (
             <div style={S.attente}>{etatModele === 'charge' ? 'Chargement du modèle 3D…' : 'Le modèle 3D n\'a pas pu se charger. Vérifie ta connexion, puis rouvre cet onglet.'}</div>
           )}
@@ -343,6 +351,7 @@ function Etirement({ mesure, phase, mvt, moteur }) {
 const S = {
   vue:       { flex: 1, minWidth: 0, position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#e9eaec', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' },
   canvas:    { width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: 'grab' },
+  bulle:     { display: 'none', position: 'absolute', top: 0, left: 0, maxWidth: 240, background: 'white', color: '#333333', borderRadius: 8, padding: '5px 10px', fontSize: '0.8rem', fontWeight: 700, lineHeight: 1.3, boxShadow: '0 1px 3px rgba(0,0,0,0.2)', pointerEvents: 'none' },
   attente:   { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 24, color: '#6b7280', fontSize: '0.85rem', fontWeight: 600 },
   haut:      { position: 'absolute', top: 12, left: 12, right: 12, display: 'flex', gap: 6, flexWrap: 'wrap', pointerEvents: 'none' },
   btnVue:    { ...BIB.btnPetit, border: 'none', boxShadow: '0 1px 3px rgba(0,0,0,0.1)', pointerEvents: 'auto' },

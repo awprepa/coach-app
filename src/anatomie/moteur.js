@@ -31,10 +31,10 @@ float fibre(vec2 u){ float w=(vn(u*vec2(14.,60.))-.5)*.0016; float v=u.y+w; floa
       .replace('#include <color_fragment>', `#include <color_fragment>
 float fb=fibre(vU); float tn=smoothstep(.25,.8,vC.y);
 vec3 mu=mix(uS,uT,clamp(vC.x*.75+.25+(fb-.5)*.9,0.,1.)); vec3 te=mix(vec3(.50,.42,.33),vec3(.86,.80,.70),clamp(vC.x*.7+.2+(fb-.5)*.5,0.,1.));
-diffuseColor.rgb=mix(mu,te,tn);`)
+diffuseColor.rgb=mix(mix(mu,te,tn),vec3(1.,.66,.55),uA*.36);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition); float hx=dFdx(fb),hy=dFdy(fb); vec3 r1=cross(py,normal),r2=cross(normal,px); float dt=dot(px,r1); vec3 g=sign(dt)*(hx*r1+hy*r2); normal=normalize(abs(dt)*normal-g*.00045); }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*uA*.35;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*uA*.5;')
   }
   return m
 }
@@ -75,7 +75,8 @@ const VUES = {
   mouvement: { trois: [[1.55, 0.95, -0.15], [0, 0.08, 1.2]], epaule: [[0.62, 0.62, 0.62], [0.14, 0.08, 1.3]], dessus: [[0, 2.5, 1.15], [0, 0.05, 1.24]], cote: [[2.5, 0.35, 1.2], [0, 0.12, 1.2]], dos: [[1.1, -0.35, 2.5], [0, 0.05, 1.25]] },
 }
 
-// rappels : surClic(nom du modèle ou null), surPhase(phase 0..1, texte)
+// rappels : surClic(nom du modèle ou null), surPhase(phase 0..1, texte), nom(nom du modèle) → nom affiché,
+// bulles { survol, selection } : éléments HTML où écrire le nom du muscle
 export function creerMoteur(canvas, { D, lire }, rappels) {
   const mouvement = !!D.phases
   const boite = canvas.parentElement
@@ -92,7 +93,7 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   pm.dispose()
   const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 30)
   const ctl = new OrbitControls(cam, canvas)
-  ctl.enableDamping = true; ctl.minDistance = 0.15; ctl.maxDistance = 6.5
+  ctl.enableDamping = true; ctl.zoomToCursor = true; ctl.minDistance = 0.15; ctl.maxDistance = 6.5
   if (mouvement) ctl.maxPolarAngle = 1.62
   const sun = new THREE.DirectionalLight('#fff3e4', 2.6)
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048)
@@ -197,10 +198,13 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   // seuls (Set ou null), selection, attaches (bool), roles ({nom: 1|2|3} ou null),
   // couleur ('travail' | 'etirement' | 'naturel')
   let etat = { couches: { muscle: true, os: true, ligament: true }, profondeur: 0, caches: new Set(), seuls: null, selection: null, attaches: false, roles: null, couleur: 'naturel' }
-  let rendu = true, zones = []
+  let survol = null, ancre = null // survol : pièce sous la souris ; ancre : point du modèle où accrocher le nom du muscle sélectionné
+  let rendu = true, zones = [], pulse = null // pulse : muscle sélectionné, qui s'éclaircit et revient en boucle
+  const calme = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const col = new THREE.Color(), cB = new THREE.Color('#2f6fb5'), cN = new THREE.Color('#d9d2c8'), cR = new THREE.Color('#c81e1e')
 
   function peindre() {
+    pulse = null
     for (const P of pieces) {
       const sel = etat.selection === P.b
       if (P.ty !== 'muscle') { for (const m of P.meshes) m.material = sel ? (P.ty === 'os' ? mOsSel : mLigSel) : P.mat; continue }
@@ -212,7 +216,9 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
         const t = etat.couleur === 'naturel' ? NATUREL : role === 1 ? ROUGE : role === 2 ? ORANGE : NEUTRE
         u.teinte.value.set(t[0]); u.sombre.value.set(t[1])
       }
-      u.actif.value = sel && !etat.seuls ? 1 : 0
+      // Seul à l'écran ou montré avec ses attaches : inutile de le signaler
+      u.actif.value = survol?.b === P.b ? 0.5 : 0
+      if (sel && !etat.attaches && etat.seuls?.size !== 1) pulse = u.actif
       const clair = sel && etat.attaches
       if (P.mat.transparent !== clair) { P.mat.transparent = clair; P.mat.opacity = clair ? 0.3 : 1; P.mat.depthWrite = !clair; P.mat.needsUpdate = true }
     }
@@ -278,23 +284,87 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     voler(s.center.clone().addScaledVector(dir, dist), s.center.clone(), direct)
   }
 
-  // ── Clic sur le corps ──────────────────────────────────────────────────────
-  const ray = new THREE.Raycaster(); let bas = null
-  const libre = () => { refaire = null; vol = null }
+  // ── Souris : clic, nom au survol, zoom à deux doigts ───────────────────────
+  const ray = new THREE.Raycaster(), { bulles } = rappels; let bas = null, attente = 0, repos = null
+  function viser(x, y) {
+    const r = canvas.getBoundingClientRect()
+    ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), cam)
+    const h = ray.intersectObjects(cibles.filter(m => m.visible), false)[0]
+    if (!h) return null
+    const lieu = { mesh: h.object, i: h.face.a }
+    if (h.object.userData.P) return { b: h.object.userData.P.b, ...lieu }
+    const n = h.object.userData.os.noms; let k = 0
+    while (k + 1 < n.length && n[k + 1][0] <= h.faceIndex) k++
+    return { b: base(n[k][1]), ...lieu }
+  }
+  // Écrit un nom au-dessus d'un point de la zone 3D, sans déborder sur les côtés
+  function ecrire(bulle, b, x, y) {
+    bulle.style.display = b ? 'block' : 'none'
+    if (!b) return
+    const texte = rappels.nom(b)
+    if (bulle.textContent !== texte) bulle.textContent = texte
+    const l = bulle.offsetWidth, h = bulle.offsetHeight
+    bulle.style.transform = `translate(${Math.round(Math.max(8, Math.min(boite.clientWidth - l - 8, x - l / 2)))}px,${Math.round(Math.max(8, y - h - 14))}px)`
+  }
+  function survoler(v, x, y) {
+    if (v?.b !== survol?.b) { survol = v; peindre() }
+    ecrire(bulles.survol, v && v.b !== etat.selection ? v.b : null, x, y)
+  }
+  const finSurvol = () => { clearTimeout(attente); repos = null; if (survol) survoler(null) }
+  const surBouge = e => {
+    if (e.pointerType !== 'mouse' || e.buttons) return finSurvol()
+    const { clientX: x, clientY: y } = e
+    if (repos && Math.hypot(x - repos[0], y - repos[1]) > 12) finSurvol()
+    clearTimeout(attente)
+    attente = setTimeout(() => { const r = canvas.getBoundingClientRect(); repos = [x, y]; survoler(viser(x, y), x - r.left, y - r.top) }, 250)
+  }
+  const point = new THREE.Vector3()
+  function suivreSelection() {
+    if (!ancre) return
+    point.fromBufferAttribute(ancre.mesh.geometry.attributes.position, ancre.i).applyMatrix4(ancre.mesh.matrixWorld).project(cam)
+    const dedans = ancre.mesh.visible && Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && point.z < 1
+    ecrire(bulles.selection, dedans ? ancre.b : null, (point.x + 1) / 2 * boite.clientWidth, (1 - point.y) / 2 * boite.clientHeight)
+  }
+  // Muscle choisi dans une liste : le nom s'accroche au point le plus proche de son centre
+  function ancrer(b) {
+    if (ancre?.b === b) return
+    const P = b && pieces.find(p => p.b === b)
+    ancre = null; ecrire(bulles.selection, null)
+    if (!P) return
+    const pos = P.g.attributes.position, c = P.g.boundingSphere.center; let i = 0, mieux = Infinity
+    for (let k = 0; k < pos.count; k++) { const d = point.fromBufferAttribute(pos, k).distanceToSquared(c); if (d < mieux) { mieux = d; i = k } }
+    ancre = { b, mesh: P.meshes[0], i }
+  }
+  const libre = () => { refaire = null; vol = null; finSurvol() }
   ctl.addEventListener('start', libre)
   const surBas = e => { bas = [e.clientX, e.clientY] }
   const surHaut = e => {
     if (!bas || Math.hypot(e.clientX - bas[0], e.clientY - bas[1]) > 5) return
-    const r = canvas.getBoundingClientRect()
-    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam)
-    const h = ray.intersectObjects(cibles.filter(m => m.visible), false)[0]
-    if (!h) return rappels.surClic(null)
-    if (h.object.userData.P) return rappels.surClic(h.object.userData.P.b)
-    const n = h.object.userData.os.noms; let k = 0
-    while (k + 1 < n.length && n[k + 1][0] <= h.faceIndex) k++
-    rappels.surClic(base(n[k][1]))
+    ancre = viser(e.clientX, e.clientY)
+    if (!ancre) ecrire(bulles.selection, null)
+    rendu = true
+    rappels.surClic(ancre ? ancre.b : null)
   }
   canvas.addEventListener('pointerdown', surBas); canvas.addEventListener('pointerup', surHaut)
+  canvas.addEventListener('pointermove', surBouge); canvas.addEventListener('pointerleave', finSurvol)
+
+  // Pincement du pavé tactile : Chrome envoie une molette avec ctrlKey, Safari ses propres gestes.
+  // Les deux deviennent un zoom du modèle, jamais de la page.
+  const zoomer = (rapport, e) => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 * Math.log(rapport) / Math.log(0.95), clientX: e.clientX, clientY: e.clientY, cancelable: true }))
+  let echelle = 1
+  const surPince = e => {
+    if (!e.ctrlKey) return
+    e.preventDefault(); e.stopPropagation()
+    zoomer(Math.exp(THREE.MathUtils.clamp(e.deltaY, -25, 25) * 0.01), e)
+  }
+  const surGeste = e => {
+    e.preventDefault()
+    if (navigator.maxTouchPoints) return // écran tactile : déjà géré par OrbitControls
+    if (e.type === 'gesturechange') zoomer(echelle / e.scale, e)
+    echelle = e.type === 'gesturechange' ? e.scale : 1
+  }
+  boite.addEventListener('wheel', surPince, { capture: true, passive: false })
+  boite.addEventListener('gesturestart', surGeste); boite.addEventListener('gesturechange', surGeste)
 
   function taille() {
     const w = boite.clientWidth, h = boite.clientHeight
@@ -305,7 +375,7 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   const obs = new ResizeObserver(taille); obs.observe(boite); taille()
 
   // ── Boucle d'affichage : ne dessine que s'il se passe quelque chose ────────
-  let av = performance.now(), n = 0, lent = 0, arret = 0
+  let debutPulse = 0, av = performance.now(), n = 0, lent = 0, arret = 0
   function boucle() {
     arret = requestAnimationFrame(boucle)
     const t = performance.now(), dt = Math.min(0.05, (t - av) / 1000); av = t
@@ -328,16 +398,18 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
       if (etat.couleur === 'etirement') peindre()
       if (change) rappels.surPhase?.(phase, `${sens ? sens + ' · ' : ''}coude ${Math.round(D.phases[Math.round(phase * (D.phases.length - 1))].coude)}°`)
     }
+    if (pulse) pulse.value = calme ? 0.6 : 0.5 - 0.5 * Math.cos((t - debutPulse) / 1400 * 2 * Math.PI)
     const bouge = ctl.update()
-    if (bouge || rendu || jeu) {
+    if (bouge || rendu || jeu || pulse) {
       if (!mouvement) {
         const a = Math.atan2(cam.position.x - ctl.target.x, cam.position.z - ctl.target.z) + 0.5
         sun.position.set(Math.sin(a) * 3, 2.9, Math.cos(a) * 3); contre.position.set(-Math.sin(a) * 2, 1.2, -Math.cos(a) * 2)
       }
       if (rendu || bouge || (jeu && n % 3 === 0)) R.shadowMap.needsUpdate = true
       R.render(sc, cam)
-      // Si l'appareil peine pendant l'animation, baisse la netteté par paliers
-      if (jeu && !document.hidden) { lent = lent * 0.95 + dt * 0.05; if (n % 60 === 59 && lent > 0.029 && lent < 0.048 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); R.setPixelRatio(dpr); taille() } }
+      suivreSelection()
+      // Si l'appareil peine pendant l'animation ou la pulsation, baisse la netteté par paliers
+      if ((jeu || pulse) && !document.hidden) { lent = lent * 0.95 + dt * 0.05; if (n % 60 === 59 && lent > 0.029 && lent < 0.048 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); R.setPixelRatio(dpr); taille() } }
     }
     rendu = false; n++
   }
@@ -345,7 +417,10 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   vue(mouvement ? 'trois' : 'face', true); peindre(); visibles(); boucle()
   return {
     mouvement, pieces,
-    appliquer(suite) { etat = { ...etat, ...suite }; peindre(); visibles(); montrerZones() },
+    appliquer(suite) {
+      if (suite.selection !== etat.selection) debutPulse = performance.now()
+      etat = { ...etat, ...suite }; ancrer(etat.selection); if (survol?.b === etat.selection) ecrire(bulles.survol, null); peindre(); visibles(); montrerZones()
+    },
     vue, cadrer,
     jouer(x) { jeu = x; rendu = true },
     aller(x) { jeu = false; phase = x; rendu = true },
@@ -353,6 +428,10 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     detruire() {
       cancelAnimationFrame(arret); obs.disconnect(); ctl.dispose()
       canvas.removeEventListener('pointerdown', surBas); canvas.removeEventListener('pointerup', surHaut)
+      canvas.removeEventListener('pointermove', surBouge); canvas.removeEventListener('pointerleave', finSurvol)
+      boite.removeEventListener('wheel', surPince, { capture: true })
+      boite.removeEventListener('gesturestart', surGeste); boite.removeEventListener('gesturechange', surGeste)
+      clearTimeout(attente); ecrire(bulles.survol, null); ecrire(bulles.selection, null)
       sc.traverse(o => { o.geometry?.dispose(); if (o.material) [].concat(o.material).forEach(m => m.dispose()) })
       sc.environment.dispose(); sun.shadow.map?.dispose(); R.dispose()
     },
