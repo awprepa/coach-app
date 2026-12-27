@@ -152,7 +152,7 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
   sol.rotation.x = -Math.PI / 2; sol.receiveShadow = true; sc.add(sol)
 
   // ── Banc et barre du mouvement ─────────────────────────────────────────────
-  const barre = new THREE.Group()
+  const barre = new THREE.Group(), halteres = [], cable = {}
   if (mouvement) {
     const bas = scene ? scene.sol : -D.sol, haut = -D.dos - 0.004
     sol.position.y = bas
@@ -182,6 +182,25 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     const e = scene?.ez ? 0.24 : 0 // barre EZ plus courte
     for (const s of [-1, 1]) { cyl(0.025, e ? 0.215 : 0.415, s * (e ? 0.522 : 0.862), chrome); cyl(0.036, 0.03, s * (0.668 - e), chrome); cyl(0.225 * d, 0.05, s * (0.71 - e), disque, 72); cyl(0.15 * d, 0.054, s * (0.71 - e), jaune, 64); cyl(0.142 * d, 0.056, s * (0.71 - e), disque, 64); cyl(0.19 * d, 0.036, s * (0.757 - e), disque, 64); cyl(0.034, 0.045, s * (0.80 - e), chrome) }
     if (!scene || scene.disque) sc.add(barre)
+    const tour = (r, l, x, mat, parent, n = 40) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, n), mat); c.rotation.z = Math.PI / 2; c.position.x = x; c.castShadow = c.receiveShadow = true; parent.add(c) }
+    if (scene?.halteres) for (const cote of [droit, gauche]) { // un haltère dans chaque main
+      const h = new THREE.Group(); h.matrixAutoUpdate = false
+      tour(0.014, 0.2, 0, chrome, h)
+      for (const s of [-1, 1]) { tour(0.062, 0.062, s * 0.1, disque, h, 48); tour(0.05, 0.07, s * 0.1, jaune, h, 48); tour(0.045, 0.072, s * 0.1, disque, h, 48) }
+      cote.add(h); halteres.push(h)
+    }
+    if (scene?.rouleau) { // boudin de la machine, solidaire du tibia
+      const [y, z, r] = scene.rouleau
+      for (const cote of [droit, gauche]) {
+        const g = new THREE.CylinderGeometry(r, r, 0.2, 40); g.rotateZ(Math.PI / 2); g.translate(-0.1, y, z)
+        const m = new THREE.Mesh(g, noir); m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; cote.add(m); (groupes.tib ??= []).push(m)
+      }
+    }
+    if (scene?.cable) { // poulie haute : câble tendu jusqu'à une barre courte
+      const b = new THREE.Group(); tour(0.014, 0.5, 0, chrome, b); sc.add(b); cable.barre = b
+      cable.fil = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 12), noir); cable.haut = new THREE.Vector3(...scene.cable); sc.add(cable.fil)
+      const poulie = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 40), acier); poulie.rotation.z = Math.PI / 2; poulie.position.copy(cable.haut); sc.add(poulie)
+    }
   } else {
     // Le soleil suit la caméra (voir boucle) : le dos est éclairé comme la face
     sun.target.position.set(0, 0.86, 0)
@@ -202,6 +221,14 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
     const b = A.bar.map((v, k) => v + (Z.bar[k] - v) * f)
     if (A.monde) { corps.matrix.set(...A.monde.map((v, k) => v + (Z.monde[k] - v) * f), 0, 0, 0, 1); corps.matrixWorldNeedsUpdate = true }
     barre.position.set(0, b[1], b[2]).applyMatrix4(corps.matrix)
+    if (halteres.length) {
+      const x = new THREE.Vector3(...A.hx.map((v, k) => v + (Z.hx[k] - v) * f)).normalize(), y = new THREE.Vector3(0.3, 0.5, 0.8).cross(x).normalize()
+      for (const h of halteres) { h.matrix.makeBasis(x, y, x.clone().cross(y)).setPosition(...b); h.matrixWorldNeedsUpdate = true }
+    }
+    if (cable.fil) {
+      const p = barre.position; cable.barre.position.copy(p); const d = cable.haut.clone().sub(p)
+      cable.fil.position.copy(p).addScaledVector(d, 0.5); cable.fil.scale.y = d.length(); cable.fil.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())
+    }
     if (A.axe) { // la barre EZ tourne avec les mains
       const [, y, z] = A.axe.map((v, k) => v + (Z.axe[k] - v) * f), v = new THREE.Vector3(0, y, z).normalize()
       barre.matrix.makeBasis(new THREE.Vector3(1, 0, 0), v, new THREE.Vector3(1, 0, 0).cross(v)).premultiply(corps.matrix)
@@ -425,7 +452,7 @@ export function creerMoteur(canvas, { D, lire }, rappels) {
       const change = faite !== phase
       poserPhase(phase)
       if (etat.couleur === 'etirement') peindre()
-      if (change) rappels.surPhase?.(phase, `${sens ? sens + ' · ' : ''}coude ${Math.round(D.phases[Math.round(phase * (D.phases.length - 1))].coude)}°`)
+      if (change) rappels.surPhase?.(phase, `${sens ? sens + ' · ' : ''}${scene?.angle || 'coude'} ${Math.round(D.phases[Math.round(phase * (D.phases.length - 1))].coude)}°`)
     }
     if (pulse) pulse.value = calme ? 0.6 : 0.5 - 0.5 * Math.cos((t - debutPulse) / 1400 * 2 * Math.PI)
     const bouge = ctl.update()

@@ -4,11 +4,13 @@
 import { findMuscles } from '../data/muscleData'
 import { DEVELOPPE_COUCHE } from './developpeCouche'
 import { DEVELOPPE_INCLINE, DEVELOPPE_SERRE, POMPES, BARRE_FRONT, CURL_BARRE, CURL_EZ, ROWING_BARRE } from './autresMouvements'
+import { SQUAT, BOX_SQUAT, SOULEVE_DE_TERRE, JAMBES_TENDUES, HIP_THRUST, LEG_EXTENSION, LEG_CURL, CURL_MARTEAU, CURL_SUPINATION, TRICEPS_POULIE, COUCHE_HALTERES } from './mouvementsSuite'
 
 export const sansAccent = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
 const VUES_BANC = [['trois', 'Vue générale'], ['epaule', 'De près'], ['dessus', 'Dessus'], ['cote', 'Côté'], ['dos', 'Dos']]
 const VUES_DEBOUT = [['trois', 'Vue générale'], ['epaule', 'De près'], ['face', 'Face'], ['cote', 'Côté'], ['dos', 'Dos']]
+const VUES_JAMBES = [['trois', 'Vue générale'], ['cuisse', 'De près'], ['face', 'Face'], ['cote', 'Côté'], ['dos', 'Dos']]
 // vues : angles proposés ; effort : phase où les muscles moteurs poussent ou tirent (par défaut : la montée)
 const MOUVEMENTS = [
   {
@@ -45,7 +47,7 @@ const MOUVEMENTS = [
   {
     modele: 'curl-barre', titre: 'Curl à la barre', muscles: CURL_BARRE, vues: VUES_DEBOUT,
     debut: 'Bras tendus', fin: 'Bras fléchis',
-    oui: /\bcurl.*\bbarre\b|barbell curl/,
+    oui: /\bcurl.*(\bbarre\b|\(b\))|barbell curl/,
     non: /\bez\b|marteau|hammer|invers|reverse|pronation|pupitre|larry|scott|concentr|inclin|poulie|cable|poignet|wrist|avant.?bras|leg|jambe|ischio|cuisse|nordi|halter|araignee|spider|unilat/,
   },
   {
@@ -57,8 +59,74 @@ const MOUVEMENTS = [
   {
     modele: 'rowing-barre', titre: 'Rowing à la barre', muscles: ROWING_BARRE, vues: VUES_DEBOUT, effort: 'le tirage',
     debut: 'Bras tendus', fin: 'Barre au ventre',
-    oui: /\browing.*\bbarre\b|barbell row|bent.?over row/,
+    oui: /\browing.*(\bbarre\b|\(b\))|barbell row|bent.?over row/,
     non: /t.?bar|barre t\b|\ben t\b|halter|\bdb\b|dumbbell|machine|poulie|menton|upright|pendlay|yates|supination|invers|reverse|austral|landmine|seal|appuy|smith|guide|unilat|elastique/,
+  },
+  {
+    modele: 'squat', titre: 'Squat à la barre', muscles: SQUAT, vues: VUES_JAMBES,
+    debut: 'Debout', fin: 'En bas',
+    oui: /\bsquat\b/,
+    non: /box|front|avant|zercher|gobelet|goblet|jump|saut|bulgare|split|hack|smith|guide|machine|halter|\(h\)|\(kb\)|kettlebell|landmine|overhead|sumo|pistol|unilat|elastique|profond|mobil|iso|poids (du|de) corps|\bpdc\b/,
+  },
+  {
+    modele: 'box-squat', titre: 'Box squat à la barre', muscles: BOX_SQUAT, vues: VUES_JAMBES,
+    debut: 'Debout', fin: 'Assis sur la box',
+    oui: /box.?squat|squat.*\bbox\b/,
+    non: /front|zercher|gobelet|goblet|jump|saut|halter|\(h\)|kettlebell|unilat/,
+  },
+  {
+    modele: 'souleve-de-terre', titre: 'Soulevé de terre à la barre', muscles: SOULEVE_DE_TERRE, vues: VUES_JAMBES,
+    debut: 'Debout', fin: 'Barre au sol',
+    oui: /souleve de terre|\bsdt\b|deadlift/,
+    non: /jambes? tendues?|roumain|romanian|jump|saut|trap|hex|sumo|unilat|\buni\b|halter|\(h\)|kettlebell|\(kb\)|elastique|machine|smith|landmine/,
+  },
+  {
+    modele: 'sdt-jambes-tendues', titre: 'Soulevé de terre jambes tendues aux haltères', muscles: JAMBES_TENDUES, vues: VUES_JAMBES,
+    debut: 'Debout', fin: 'Haltères en bas',
+    oui: /(souleve de terre|\bsdt\b).*(jambes? tendues?|roumain)|romanian deadlift/,
+    non: /unilat|\buni\b|\bbarre\b|\(b\)|trap|kettlebell|\(kb\)|elastique|machine|smith|landmine|poulie|\(p\)/,
+  },
+  {
+    modele: 'hip-thrust', titre: 'Hip thrust à la barre', muscles: HIP_THRUST, vues: VUES_JAMBES,
+    debut: 'Hanches en bas', fin: 'Hanches en haut',
+    oui: /hip.?thrust/,
+    non: /unilat|\buni\b|\(m\)|machine|smith|halter|\(h\)|elastique|iso|une jambe/,
+  },
+  {
+    modele: 'leg-extension', titre: 'Leg extension', muscles: LEG_EXTENSION, vues: VUES_JAMBES, effort: 'l\'extension',
+    debut: 'Genoux pliés', fin: 'Jambes tendues',
+    oui: /leg.?extension/,
+    non: /unilat|\buni\b|une jambe|iso/,
+  },
+  {
+    modele: 'leg-curl', titre: 'Leg curl allongé', muscles: LEG_CURL, vues: VUES_JAMBES, effort: 'la flexion',
+    debut: 'Jambes tendues', fin: 'Genoux pliés',
+    oui: /leg.?curl/,
+    non: /assis|seated|debout|unilat|\buni\b|nordi|swiss|ballon|slide|elastique|iso/,
+  },
+  {
+    modele: 'curl-marteau', titre: 'Curl marteau aux haltères', muscles: CURL_MARTEAU, vues: VUES_DEBOUT,
+    debut: 'Bras tendus', fin: 'Bras fléchis',
+    oui: /curl.*marteau|marteau.*curl|hammer.?curl/,
+    non: /spider|araignee|inclin|poulie|\(p\)|cable|corde|iso|pupitre|larry|unilat|barre|\(b\)|elastique/,
+  },
+  {
+    modele: 'curl-supination', titre: 'Curl aux haltères avec supination', muscles: CURL_SUPINATION, vues: VUES_DEBOUT,
+    debut: 'Bras tendus', fin: 'Bras fléchis',
+    oui: /curl.*supination|curl.*(halter|\(h\))|dumbbell curl/,
+    non: /marteau|hammer|spider|araignee|inclin|poulie|\(p\)|cable|pupitre|larry|concentr|unilat|poignet|avant.?bras|invers|pronation|zottman|barre|\(b\)|\bez\b|leg|jambe|ischio/,
+  },
+  {
+    modele: 'triceps-poulie', titre: 'Extension triceps à la poulie', muscles: TRICEPS_POULIE, vues: VUES_DEBOUT, effort: 'l\'extension',
+    debut: 'Coudes pliés', fin: 'Bras tendus',
+    oui: /triceps.*(\(p\)|poulie)|push.?down/,
+    non: /nuque|\bdos\b|corde|unilat|\buni\b|overhead|invers|supination|kick/,
+  },
+  {
+    modele: 'developpe-couche-halteres', titre: 'Développé couché aux haltères', muscles: COUCHE_HALTERES, vues: VUES_BANC,
+    debut: 'Bras tendus', fin: 'Haltères en bas',
+    oui: /(developpe|dev\.?) couche.*(halter|\(h\))|dumbbell bench/,
+    non: /inclin|declin|serre|unilat|\buni\b|\bsol\b|floor|neutre|marteau/,
   },
 ]
 
