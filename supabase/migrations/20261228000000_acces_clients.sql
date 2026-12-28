@@ -20,7 +20,8 @@ begin
   end if;
   if NEW.statut <> 'signe'
      or lower(trim(coalesce(NEW.mention, ''))) <> 'lu et approuvé'
-     or coalesce(NEW.pdf_url, '') not like OLD.client_id || '/' || OLD.id || '%.pdf' then
+     or coalesce(NEW.pdf_url, '') !~ ('^' || OLD.client_id::text || '/' || OLD.id::text || '(-[0-9]+)?[.]pdf$')
+     or not exists (select 1 from storage.objects where bucket_id = 'contrats-pdf' and name = NEW.pdf_url) then
     raise exception 'Signature incomplète';
   end if;
   NEW.date_signature := now(); -- l'heure du serveur, pas celle du téléphone
