@@ -13,6 +13,8 @@ import ClubEquipes from '../components/ClubEquipes'
 import Icon from '../components/Icon'
 import { isoLocal } from '../utils/dates'
 import { rangerParPoste } from '../utils/rangerParPoste'
+import { MESSAGE_RETRAIT, retirerDuGroupe } from '../utils/effectif'
+import { lireSeancesProgramme, mettreAJourCopieGroupe, remplirNouveauProgramme } from '../utils/cyclesModeles'
 
 const PALETTE_SG = ['#6366f1','#ec4899','#f59e0b','#10b981','#3b82f6','#ef4444','#8b5cf6','#06b6d4','#e4f816','#f97316']
 
@@ -560,6 +562,16 @@ export default function FicheGroupe() {
     }
   }
 
+  // Copie complète d'un programme du groupe pour un joueur
+  async function creerCopieMembre(prog, clientId, seances) {
+    const { data: copie, error } = await supabase.from('programmes').insert({
+      nom: prog.nom, semaines: prog.semaines, date_debut: prog.date_debut,
+      client_id: clientId, groupe_id: id, template_id: prog.id,
+    }).select().single()
+    if (error || !copie) throw new Error(error?.message || 'Programme non créé')
+    await remplirNouveauProgramme(copie.id, seances)
+  }
+
   async function pousserANouveaux() {
     if (!selectedProgsForNew.size || !newMembresIds.length) return
     setPushingToNew(true)
@@ -582,19 +594,19 @@ export default function FicheGroupe() {
 
     // Récupérer les copies déjà existantes pour éviter les doublons
     const templateIds = progsToPush.map(p => p.id)
-    const { data: existingCopies } = await supabase
+    const { data: existingCopies, error: errCopies } = await supabase
       .from('programmes')
       .select('client_id, template_id')
       .in('template_id', templateIds)
       .in('client_id', newMembresIds)
+    if (errCopies) { alert(errCopies.message); setPushingToNew(false); return }
     const alreadyHas = new Set((existingCopies || []).map(r => `${r.client_id}:${r.template_id}`))
 
+    let echecs = 0
     for (const prog of progsToPush) {
-      const { data: seancesData } = await supabase
-        .from('seances')
-        .select('*, exercices(*)')
-        .eq('programme_id', prog.id)
-        .order('ordre', { ascending: true })
+      let seances
+      try { seances = await lireSeancesProgramme(prog.id) }
+      catch (e) { echecs += newMembresIds.length; console.error('[FicheGroupe]', e.message); continue }
 
       for (const clientId of newMembresIds) {
         if (alreadyHas.has(`${clientId}:${prog.id}`)) continue
@@ -602,42 +614,11 @@ export default function FicheGroupe() {
         // date_debut reprise du programme du groupe : le nouveau membre est aligné
         // sur la même période que tout le monde. S'il arrive en cours de cycle, les
         // semaines déjà écoulées le sont aussi pour lui, et il finit avec le groupe.
-        const { data: progCopy, error: pe } = await supabase.from('programmes').insert({
-          nom: prog.nom,
-          semaines: prog.semaines,
-          date_debut: prog.date_debut,
-          client_id: clientId,
-          groupe_id: id,
-          template_id: prog.id,
-        }).select().single()
-
-        if (pe || !progCopy) continue
-
-        for (const s of seancesData || []) {
-          const { data: sc } = await supabase.from('seances').insert({
-            programme_id: progCopy.id,
-            nom: s.nom,
-            ordre: s.ordre,
-            type: s.type || 'musculation',
-            echauffement: s.echauffement || null,
-          }).select().single()
-
-          if (sc && s.exercices?.length) {
-            await supabase.from('exercices').insert(
-              s.exercices.map(ex => ({
-                seance_id: sc.id,
-                code: ex.code, nom: ex.nom, series: ex.series,
-                repetitions: ex.repetitions, tempo: ex.tempo,
-                recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-                valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
-                bibliotheque_id: ex.bibliotheque_id || null,
-                contenu: ex.contenu || null, schema: ex.schema || null,
-              }))
-            )
-          }
-        }
+        try { await creerCopieMembre(prog, clientId, seances) }
+        catch (e) { echecs++; console.error('[FicheGroupe]', e.message) }
       }
     }
+    if (echecs) alert(`${echecs} programme${echecs > 1 ? 's' : ''} non envoyé${echecs > 1 ? 's' : ''}. Vérifie ta connexion puis utilise « Pousser » sur le programme : les joueurs déjà servis sont ignorés.`)
 
     setPushingToNew(false)
     setShowPushToNew(false)
@@ -647,13 +628,10 @@ export default function FicheGroupe() {
   }
 
   async function retirerMembre(clientId) {
-    if (!window.confirm('Retirer ce membre du groupe ? Il redeviendra un client individuel — sa fiche et ses données restent intactes.')) return
-    await supabase.from('groupe_membres').delete().eq('groupe_id', id).eq('client_id', clientId)
-    // Retire aussi sa fiche de l'effectif tactique du groupe (poste, statut...) —
-    // ne touche jamais aux tables client/programme/wellness, propres au client.
-    await supabase.from('groupe_joueurs').delete().eq('groupe_id', id).eq('client_id', clientId)
+    if (!window.confirm(MESSAGE_RETRAIT)) return
+    try { await retirerDuGroupe(id, clientId) }
+    catch (e) { alert(`Le joueur n'a pas été retiré : ${e.message}`); return }
     setMembres(prev => prev.filter(m => m.id !== clientId))
-    setRosterClientIds(prev => { const next = new Set(prev); next.delete(clientId); return next })
   }
 
   // ── Programmes — Pousser à tous ────────────────────────────────────────────
@@ -663,66 +641,30 @@ export default function FicheGroupe() {
 
     setPushLoading(prog.id)
 
-    // Charger les séances + exercices du template
-    const { data: seancesData } = await supabase
-      .from('seances')
-      .select('*, exercices(*)')
-      .eq('programme_id', prog.id)
-      .order('ordre', { ascending: true })
+    let seances
+    try { seances = await lireSeancesProgramme(prog.id) }
+    catch (e) { setPushLoading(null); alert(`Rien n'a été envoyé : ${e.message}`); return }
 
     // Anti-doublon : membres qui ont déjà une copie de ce programme
-    const { data: existingCopies } = await supabase
+    const { data: existingCopies, error: errCopies } = await supabase
       .from('programmes')
       .select('client_id')
       .eq('template_id', prog.id)
       .in('client_id', membres.map(m => m.id))
+    if (errCopies) { setPushLoading(null); alert(`Rien n'a été envoyé : ${errCopies.message}`); return }
     const alreadyHasIds = new Set((existingCopies || []).map(r => r.client_id))
 
     let count = 0
+    const echecs = []
     for (const m of membres) {
       if (alreadyHasIds.has(m.id)) continue
-
-      // Créer la copie individuelle
-      const { data: progCopy, error: pe } = await supabase.from('programmes').insert({
-        nom: prog.nom,
-        semaines: prog.semaines,
-        date_debut: prog.date_debut,
-        client_id: m.id,
-        groupe_id: id,
-        template_id: prog.id,
-      }).select().single()
-
-      if (pe || !progCopy) continue
-
-      // Copier séances + exercices
-      for (const s of seancesData || []) {
-        const { data: sc } = await supabase.from('seances').insert({
-          programme_id: progCopy.id,
-          nom: s.nom,
-          ordre: s.ordre,
-          type: s.type || 'musculation',
-          echauffement: s.echauffement || null,
-        }).select().single()
-
-        if (sc && s.exercices?.length) {
-          await supabase.from('exercices').insert(
-            s.exercices.map(ex => ({
-              seance_id: sc.id,
-              code: ex.code, nom: ex.nom, series: ex.series,
-              repetitions: ex.repetitions, tempo: ex.tempo,
-              recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-              valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
-              bibliotheque_id: ex.bibliotheque_id || null,
-              contenu: ex.contenu || null, schema: ex.schema || null,
-            }))
-          )
-        }
-      }
-      count++
+      try { await creerCopieMembre(prog, m.id, seances); count++ }
+      catch (e) { echecs.push(`${m.prenom} ${m.nom}`); console.error('[FicheGroupe]', e.message) }
     }
 
     setPushLoading(null)
-    alert(`Programme envoyé à ${count} membre(s) !`)
+    alert(`Programme envoyé à ${count} membre(s) !` +
+      (echecs.length ? `\n\nNon envoyé à : ${echecs.join(', ')}.\nRecommence : les joueurs déjà servis seront ignorés.` : ''))
   }
 
   async function supprimerDoublons(prog) {
@@ -791,9 +733,9 @@ export default function FicheGroupe() {
         .update({ semaines: nouvelle }).eq('id', prog.id)
       if (te) throw te
 
-      // 2. Toutes les copies : même durée + même date de début (réalignement)
+      // 2. Toutes les copies : même durée + même date de début, si le programme en a une
       const { data: copies, error: ce } = await supabase.from('programmes')
-        .update({ semaines: nouvelle, date_debut: prog.date_debut })
+        .update({ semaines: nouvelle, ...(prog.date_debut ? { date_debut: prog.date_debut } : {}) })
         .eq('template_id', prog.id)
         .select('id')
       if (ce) throw ce
@@ -842,75 +784,41 @@ export default function FicheGroupe() {
   }
 
   async function propaguerATous(prog) {
-    if (!window.confirm(`Mettre à jour TOUTES les copies existantes de "${prog.nom}" ?\nLe contenu de chaque copie individuelle sera remplacé par celui du groupe. Les charges déjà saisies par les joueurs et leurs séances passées sont conservées.`)) return
+    if (!window.confirm(`Mettre à jour TOUTES les copies existantes de "${prog.nom}" ?\nLe contenu de chaque copie individuelle sera remplacé par celui du groupe, y compris le cardio, les progressions et les RPE cibles que tu aurais ajustés joueur par joueur. Les charges déjà saisies par les joueurs et leurs séances passées sont conservées.`)) return
     setPushLoading(prog.id)
+    try {
+      // Tout lire avant de toucher à quoi que ce soit : un programme mal lu
+      // paraîtrait vide et viderait les copies.
+      const seances = await lireSeancesProgramme(prog.id)
+      if (!seances.length) throw new Error('le programme du groupe ne contient aucune séance.')
+      const { data: copies, error } = await supabase.from('programmes')
+        .select('id, clients(prenom, nom)').eq('template_id', prog.id)
+      if (error) throw error
 
-    // Charger le contenu actuel du template
-    const { data: seancesData } = await supabase
-      .from('seances').select('*, exercices(*)').eq('programme_id', prog.id).order('ordre', { ascending: true })
+      // Réaligner la période : même durée et même date de début pour tout le monde,
+      // y compris les membres ajoutés en cours de cycle. Sans date sur le programme
+      // du groupe, chaque joueur garde la sienne.
+      const { error: e2 } = await supabase.from('programmes')
+        .update({ semaines: prog.semaines, ...(prog.date_debut ? { date_debut: prog.date_debut } : {}) })
+        .eq('template_id', prog.id)
+      if (e2) throw e2
 
-    // Trouver toutes les copies
-    const { data: copies } = await supabase.from('programmes').select('id').eq('template_id', prog.id)
-    let count = 0
-
-    // Réaligner la période : même durée et même date de début pour tout le monde,
-    // y compris les membres ajoutés en cours de cycle (dont la copie pouvait être
-    // créée sans date de début avant le correctif).
-    await supabase.from('programmes')
-      .update({ semaines: prog.semaines, date_debut: prog.date_debut })
-      .eq('template_id', prog.id)
-
-    // Mise à jour SUR PLACE de chaque copie : on garde les séances et les
-    // exercices existants (mêmes identifiants) au lieu de les supprimer puis
-    // recréer. Sinon les charges saisies par les joueurs (rattachées aux
-    // exercices) étaient effacées et les séances passées du calendrier
-    // perdaient leur lien vers la séance.
-    const champsExo = ex => ({
-      code: ex.code, nom: ex.nom, series: ex.series,
-      repetitions: ex.repetitions, tempo: ex.tempo,
-      recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-      valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
-      bibliotheque_id: ex.bibliotheque_id || null,
-      contenu: ex.contenu || null, schema: ex.schema || null,
-    })
-    const norm = v => (v || '').trim().toLowerCase()
-    for (const copy of copies || []) {
-      const { data: anciennes } = await supabase
-        .from('seances').select('id, nom, ordre, exercices(id, code, ordre)').eq('programme_id', copy.id)
-      const restantes = [...(anciennes || [])]
-      const prendre = (liste, test) => { const k = liste.findIndex(test); return k < 0 ? null : liste.splice(k, 1)[0] }
-
-      for (const s of seancesData || []) {
-        const champsSeance = { nom: s.nom, ordre: s.ordre, type: s.type || 'musculation', echauffement: s.echauffement || null }
-        // Même séance : même nom d'abord, sinon même position
-        const old = prendre(restantes, o => norm(o.nom) === norm(s.nom)) || prendre(restantes, o => o.ordre === s.ordre)
-        if (!old) {
-          const { data: sc } = await supabase.from('seances').insert({ programme_id: copy.id, ...champsSeance }).select().single()
-          if (sc && s.exercices?.length) {
-            await supabase.from('exercices').insert(s.exercices.map(ex => ({ seance_id: sc.id, ...champsExo(ex) })))
-          }
-          continue
+      let count = 0
+      const echecs = []
+      for (const copie of copies || []) {
+        try { await mettreAJourCopieGroupe(copie.id, seances); count++ }
+        catch (e) {
+          echecs.push(copie.clients ? `${copie.clients.prenom} ${copie.clients.nom}` : 'un joueur')
+          console.error('[FicheGroupe]', e.message)
         }
-        await supabase.from('seances').update(champsSeance).eq('id', old.id)
-        // Même exercice : même code (A1, B2…), sinon même position
-        const exosRestants = [...(old.exercices || [])]
-        const aInserer = []
-        for (const ex of s.exercices || []) {
-          const vieux = prendre(exosRestants, o => norm(o.code) && norm(o.code) === norm(ex.code)) || prendre(exosRestants, o => o.ordre === ex.ordre)
-          if (vieux) await supabase.from('exercices').update(champsExo(ex)).eq('id', vieux.id)
-          else aInserer.push({ seance_id: old.id, ...champsExo(ex) })
-        }
-        if (aInserer.length) await supabase.from('exercices').insert(aInserer)
-        // Exercices retirés du programme du groupe
-        if (exosRestants.length) await supabase.from('exercices').delete().in('id', exosRestants.map(e => e.id))
       }
-      // Séances retirées du programme du groupe
-      if (restantes.length) await supabase.from('seances').delete().in('id', restantes.map(o => o.id))
-      count++
+      alert(`${count} copie(s) mise(s) à jour !` +
+        (echecs.length ? `\n\nMise à jour incomplète pour : ${echecs.join(', ')}.\nRelance « Propager » pour terminer.` : ''))
+    } catch (e) {
+      alert(`Rien n'a été modifié dans les séances des joueurs : ${e.message}`)
+    } finally {
+      setPushLoading(null)
     }
-
-    setPushLoading(null)
-    alert(`${count} copie(s) mise(s) à jour !`)
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

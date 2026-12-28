@@ -39,7 +39,7 @@ export default function ClubEquipes({ club, equipes, onCree }) {
     for (const e of equipes) {
       const cl = (membres || []).filter(m => m.groupe_id === e.id).map(m => m.client_id)
       const blesses = new Set((joueurs || [])
-        .filter(j => equipeDe(j.groupe_id) === e.id && getActiveBlessure(j.joueur_blessures))
+        .filter(j => equipeDe(j.groupe_id) === e.id && (!j.client_id || cl.includes(j.client_id)) && getActiveBlessure(j.joueur_blessures))
         .map(j => j.client_id || `${j.prenom} ${j.nom}`))
       res[e.id] = {
         joueurs: cl.length,

@@ -7,6 +7,7 @@ import { autoLinkBiblio } from '../utils/exerciceMatch'
 import ChoixBibliotheque from '../components/ChoixBibliotheque'
 import { searchFreeExDB } from '../utils/freeExerciseDB'
 import Icon from '../components/Icon'
+import { champsExercice, enregistrerModeleEnSortant } from '../utils/cyclesModeles'
 
 const ICONE_FLAMME = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.5 1.5 1.5 2.5 3 2.5-1-2-1-4.5 0-7z"/></svg>
 
@@ -189,13 +190,18 @@ export default function Seance() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { fetchSeance(); fetchBiblioFull() }, [])
 
+  // Séance d'un cycle modèle : le modèle suit, même en partant par le menu
+  const programmeRef = useRef(null)
+  programmeRef.current = seance?.programmes
+  useEffect(() => () => enregistrerModeleEnSortant(programmeRef.current), [])
+
   async function fetchBiblioFull() {
     const { data } = await supabase.from('bibliotheque_exercices').select('id, nom, categorie, image_url').order('nom')
     if (data) setBiblioFull(data)
   }
 
   async function fetchSeance() {
-    const { data, error } = await supabase.from('seances').select('*, programmes(id, nom, client_id, semaines)').eq('id', id).single()
+    const { data, error } = await supabase.from('seances').select('*, programmes(id, nom, client_id, semaines, bibliotheque_template_id)').eq('id', id).single()
     if (error) console.error(error)
     else { setSeance(data); setSemaines(data.programmes?.semaines || 4); setEchauffement(data.echauffement || []); setCardioDebut(data.cardio_debut || {}); setCardioFin(data.cardio_fin || {}); setCardioBlocs(Array.isArray(data.cardio_blocs) ? data.cardio_blocs : []); await fetchExercices(); await fetchRpeSeances(); fetchNotesClient() }
     setLoading(false)
@@ -719,14 +725,10 @@ export default function Seance() {
   async function sauvegarderTemplate() {
     const aDuContenu = exercices.length > 0 || cardioBlocs.length > 0 || echauffement.length > 0
     if (!aDuContenu) { alert('Ajoutez des exercices ou un bloc cardio avant de sauvegarder comme modèle.'); return }
-    const exData = exercices.map(ex => ({
-      code: ex.code, nom: ex.nom, series: ex.series, repetitions: ex.repetitions,
-      tempo: ex.tempo, recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-      valeur_intensite: ex.valeur_intensite, ordre: ex.ordre, bibliotheque_id: ex.bibliotheque_id,
-      progressions: ex.progressions?.length > 0 ? ex.progressions : null,
-      series_echauffement: ex.series_echauffement?.length > 0 ? ex.series_echauffement : null,
-      media_url: ex.media_url || null,
-    }))
+    // Les modèles de séance n'ont pas de place pour le cardio d'avant / d'après
+    const cardioPerdu = [cardioDebut, cardioFin].some(c => Object.values(c).some(v => v?.type))
+    if (cardioPerdu && !window.confirm("Le cardio avant et après séance ne peut pas être gardé dans un modèle de séance.\n\nPour le conserver, annule et recopie-le dans un bloc cardio en texte libre.\n\nEnregistrer le modèle sans ce cardio ?")) return
+    const exData = exercices.map(champsExercice)
     // RPE cibles uniquement (pas les réels)
     const rpeCibles = {}
     Object.entries(rpeSeances).forEach(([sem, r]) => { if (r?.rpe_cible) rpeCibles[sem] = r.rpe_cible })

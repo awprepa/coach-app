@@ -14,6 +14,7 @@ import { CREATE_TYPES, DOW, HAS_BLOCS, MATCH_CATEGORIES, STYLE_COLORS, TYPES, bu
 import { isLight } from './couleurs'
 import { clipLabel, formatPopDate } from './seqHelpers'
 import { S } from './styles'
+import { toutesLesLignes } from '../../utils/toutesLesLignes'
 
 const EMPTY_LIST = []
 
@@ -522,9 +523,17 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
     // Resync en fond, sans bloquer la fermeture
     loadSeason(true)
   }
+  // Les notes RPE des joueurs disparaissent avec la séance : on l'annonce.
+  async function avertissementNotes(ids) {
+    const { data, error } = await toutesLesLignes(() => supabase.from('groupe_seance_rpe').select('id, evenement_id').in('evenement_id', ids).order('id'))
+    if (error || !navigator.onLine) return "\n\nAttention : impossible de vérifier si des joueurs ont déjà noté. Leurs notes seraient effacées aussi."
+    if (!data.length) return ''
+    const n = new Set(data.map(r => r.evenement_id)).size
+    return `\n\nAttention : ${ids.length === 1 ? 'cette séance a déjà été notée' : `${n} ${n > 1 ? 'séances ont déjà été notées' : 'séance a déjà été notée'}`} par les joueurs. ${data.length} note${data.length > 1 ? 's' : ''} RPE ${data.length > 1 ? 'seront effacées' : 'sera effacée'} définitivement.`
+  }
   async function deleteEvent() {
     if (!panel?.evt) return
-    if (!window.confirm(`Supprimer « ${clipLabel(panel.evt)} » du ${formatPopDate(panel.evt.date)} ?`)) return
+    if (!window.confirm(`Supprimer « ${clipLabel(panel.evt)} » du ${formatPopDate(panel.evt.date)} ?${await avertissementNotes([panel.evt.id])}`)) return
     const delId = panel.evt.id
     setSaving(true)
     const { error } = await supabase.from('groupe_evenements').delete().eq('id', delId)
@@ -535,7 +544,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
     loadSeason(true)
   }
   async function deleteEventDirect(e) {
-    if (!window.confirm(`Supprimer « ${clipLabel(e)} » du ${formatPopDate(e.date)} ?`)) return
+    if (!window.confirm(`Supprimer « ${clipLabel(e)} » du ${formatPopDate(e.date)} ?${await avertissementNotes([e.id])}`)) return
     const { error } = await supabase.from('groupe_evenements').delete().eq('id', e.id)
     if (error) { alert('Erreur : ' + error.message); return }
     setEvenements(prev => prev.filter(x => x.id !== e.id))
@@ -691,7 +700,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
     // multiple depuis un sous-groupe supprimerait l'entraînement de tout le monde.
     const toDelete = evenements.filter(ev => ev.date >= start && ev.date <= end && !ev._inherited)
     if (!toDelete.length) return
-    if (!window.confirm(`Supprimer ${toDelete.length} évènement${toDelete.length > 1 ? 's' : ''} (du ${formatPopDate(start)} au ${formatPopDate(end)}) ?`)) return
+    if (!window.confirm(`Supprimer ${toDelete.length} évènement${toDelete.length > 1 ? 's' : ''} (du ${formatPopDate(start)} au ${formatPopDate(end)}) ?${await avertissementNotes(toDelete.map(ev => ev.id))}`)) return
     const { error } = await supabase.from('groupe_evenements').delete().in('id', toDelete.map(ev => ev.id))
     if (error) { alert('Erreur : ' + error.message); return }
     setSel(null)

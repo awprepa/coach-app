@@ -28,14 +28,17 @@ export default function Groupes() {
     (async () => {
       const [{ data: gs }, { data: membres }, { data: joueurs }] = await Promise.all([
         supabase.from('groupes').select('id, nom, couleur, logo_url, parent_id').order('nom'),
-        supabase.from('groupe_membres').select('groupe_id'),
-        supabase.from('groupe_joueurs').select('groupe_id, prenom, nom, joueur_blessures(statut, description, duree_estimee, date_retour_prevue)'),
+        supabase.from('groupe_membres').select('groupe_id, client_id'),
+        supabase.from('groupe_joueurs').select('groupe_id, client_id, prenom, nom, joueur_blessures(statut, description, duree_estimee, date_retour_prevue)'),
       ])
       const all = gs || []
       const c = {}
       ;(membres || []).forEach(m => { c[m.groupe_id] = (c[m.groupe_id] || 0) + 1 })
       const b = {}
+      const appartenances = new Set((membres || []).map(m => `${m.groupe_id}:${m.client_id}`))
       ;(joueurs || []).forEach(j => {
+        // Un joueur retiré garde sa fiche, mais ne compte plus parmi les blessés
+        if (j.client_id && !appartenances.has(`${j.groupe_id}:${j.client_id}`)) return
         const bl = getActiveBlessure(j.joueur_blessures)
         if (bl) {
           (b[j.groupe_id] ||= []).push({

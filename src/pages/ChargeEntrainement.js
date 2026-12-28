@@ -162,8 +162,8 @@ export default function ChargeEntrainement() {
           const dateStr = isoLocal(dd)
           const entry = wellnessMap[dateStr]
           if (entry && (entry.fatigue || entry.douleurs)) {
-            const val = ((entry.fatigue || 0) + (entry.douleurs || 0)) / 2
-            dayScores.push(val)
+            const notes = [entry.fatigue, entry.douleurs].filter(Boolean)
+            dayScores.push(notes.reduce((s, v) => s + v, 0) / notes.length)
           }
         }
         if (dayScores.length > 0) {
@@ -356,15 +356,15 @@ export default function ChargeEntrainement() {
 
   function wellnessColor(score) {
     if (score === null || score === undefined) return '#9ca3af'
-    if (score <= 2) return '#22c55e'   // fatigue/douleurs faibles = bonne récup
-    if (score <= 3.5) return '#f59e0b'
-    return '#ef4444'
+    if (score >= 3) return '#22c55e'   // 4 = en pleine forme, sans douleur
+    if (score >= 2) return '#f59e0b'
+    return '#ef4444'                   // 1 = épuisé, douleurs intenses
   }
 
   function wellnessLabel(score) {
     if (score === null || score === undefined) return '—'
-    if (score <= 2) return 'Bonne récup'
-    if (score <= 3.5) return 'Fatigue modérée'
+    if (score >= 3) return 'Bonne récup'
+    if (score >= 2) return 'Fatigue modérée'
     return 'Fatigue élevée'
   }
 
@@ -388,8 +388,8 @@ export default function ChargeEntrainement() {
     else if (mono >= 1.5) orangeFlags++
 
     if (wellness !== null) {
-      if (wellness > 4) redFlags++
-      else if (wellness > 3.5) orangeFlags++
+      if (wellness < 1.5) redFlags++
+      else if (wellness < 2) orangeFlags++
     }
 
     if (redFlags >= 1 || orangeFlags >= 2) return redFlags >= 1 ? 'red' : 'red'
@@ -618,7 +618,7 @@ export default function ChargeEntrainement() {
                       <div style={S.indLabel}>Récupération</div>
                       <div style={{ ...S.indValue, color }}>
                         {lastRow.wellnessScore.toFixed(1)}
-                        <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/5</span>
+                        <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/4</span>
                       </div>
                       <div style={{ ...S.indBadge, background: color + '20', color }}>{wellnessLabel(lastRow.wellnessScore)}</div>
                       <div style={S.indRef}>Fatigue + douleurs moy. (wellness)</div>
@@ -1216,7 +1216,8 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
           const dateStr = isoLocal(dd)
           const entry = wellnessMap[dateStr]
           if (entry && (entry.fatigue || entry.douleurs)) {
-            dayScores.push(((entry.fatigue || 0) + (entry.douleurs || 0)) / 2)
+            const notes = [entry.fatigue, entry.douleurs].filter(Boolean)
+            dayScores.push(notes.reduce((s, v) => s + v, 0) / notes.length)
           }
         }
         if (dayScores.length > 0) wellnessScore = dayScores.reduce((s, v) => s + v, 0) / dayScores.length
@@ -1351,14 +1352,14 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
   }
   function wellnessColor(score) {
     if (score === null || score === undefined) return '#9ca3af'
-    if (score <= 2) return '#22c55e'
-    if (score <= 3.5) return '#f59e0b'
+    if (score >= 3) return '#22c55e'   // 4 = en pleine forme, 1 = épuisé
+    if (score >= 2) return '#f59e0b'
     return '#ef4444'
   }
   function wellnessLabel(score) {
     if (score === null || score === undefined) return '—'
-    if (score <= 2) return 'Bonne récup'
-    if (score <= 3.5) return 'Fatigue modérée'
+    if (score >= 3) return 'Bonne récup'
+    if (score >= 2) return 'Fatigue modérée'
     return 'Fatigue élevée'
   }
   function getRiskLevel(row, idx, rows) {
@@ -1370,7 +1371,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     if (acwr > 1.5) redFlags++; else if (acwr > 1.3) orangeFlags++
     if (tACWR > 1.5) redFlags++; else if (tACWR > 1.3) orangeFlags++
     if (mono >= 2.0) redFlags++; else if (mono >= 1.5) orangeFlags++
-    if (wellness !== null) { if (wellness > 4) redFlags++; else if (wellness > 3.5) orangeFlags++ }
+    if (wellness !== null) { if (wellness < 1.5) redFlags++; else if (wellness < 2) orangeFlags++ }
     if (redFlags >= 1 || orangeFlags >= 2) return redFlags >= 1 ? 'red' : 'red'
     if (orangeFlags >= 1) return 'orange'
     return 'green'
@@ -1726,7 +1727,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                 {(() => { const tACWR = getTonnageACWR(data, lastIdx); if (!tACWR) return null; const color = acwrColor(tACWR); return (<div style={S.indCard}><div style={S.indLabel}>ACWR tonnage</div><div style={{ ...S.indValue, color }}>{tACWR}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(tACWR)}</div><div style={S.indRef}>Hulin 2016 · {Math.round(lastRow.tonnage).toLocaleString('fr-FR')} kg cette sem.</div></div>) })()}
                 {lastRow.monotonie !== null && (() => { const color = monotonyColor(lastRow.monotonie); return (<div style={S.indCard}><div style={S.indLabel}>Monotonie</div><div style={{ ...S.indValue, color }}>{lastRow.monotonie.toFixed(2)}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{monotonyLabel(lastRow.monotonie)}</div><div style={S.indRef}>Foster 1998 · Risque si &gt; 2.0</div></div>) })()}
                 {lastRow.monotonie !== null && (() => { const strain = getStrain(lastRow); const color = strainColor(strain); return (<div style={S.indCard}><div style={S.indLabel}>Strain</div><div style={{ ...S.indValue, color }}>{strain !== null ? strain.toLocaleString('fr-FR') : '—'}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{strain < 4000 ? 'Faible' : strain < 6000 ? 'Modéré' : 'Élevé'}</div><div style={S.indRef}>Foster 1998 · Charge × Monotonie</div></div>) })()}
-                {lastRow.wellnessScore !== null && lastRow.wellnessScore !== undefined && (() => { const color = wellnessColor(lastRow.wellnessScore); return (<div style={S.indCard}><div style={S.indLabel}>Récupération</div><div style={{ ...S.indValue, color }}>{lastRow.wellnessScore.toFixed(1)}<span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/5</span></div><div style={{ ...S.indBadge, background: color + '20', color }}>{wellnessLabel(lastRow.wellnessScore)}</div><div style={S.indRef}>Fatigue + douleurs moy. (wellness)</div></div>) })()}
+                {lastRow.wellnessScore !== null && lastRow.wellnessScore !== undefined && (() => { const color = wellnessColor(lastRow.wellnessScore); return (<div style={S.indCard}><div style={S.indLabel}>Récupération</div><div style={{ ...S.indValue, color }}>{lastRow.wellnessScore.toFixed(1)}<span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/4</span></div><div style={{ ...S.indBadge, background: color + '20', color }}>{wellnessLabel(lastRow.wellnessScore)}</div><div style={S.indRef}>Fatigue + douleurs moy. (wellness)</div></div>) })()}
               </div>
               {(() => {
                 const risk = getRiskLevel(lastRow, lastIdx, data)

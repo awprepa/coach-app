@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase'
+import { estParti, membresDuGroupe } from '../utils/effectif'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { isoLocal } from '../utils/dates'
 
@@ -36,12 +37,15 @@ export default function GroupeTestsView({ groupeId, accent }) {
 
   async function load() {
     setLoading(true)
-    const { data } = await supabase
-      .from('groupe_joueurs')
-      .select('id, prenom, nom, joueur_tests_physiques(*)')
-      .eq('groupe_id', groupeId)
-      .order('nom')
-    setJoueurs(data || [])
+    const [{ data }, membres] = await Promise.all([
+      supabase
+        .from('groupe_joueurs')
+        .select('id, client_id, prenom, nom, joueur_tests_physiques(*)')
+        .eq('groupe_id', groupeId)
+        .order('nom'),
+      membresDuGroupe(groupeId),
+    ])
+    setJoueurs((data || []).filter(j => !estParti(j, membres)))
     setLoading(false)
   }
 

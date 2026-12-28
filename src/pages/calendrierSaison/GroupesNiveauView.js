@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../../supabase'
+import { estParti, membresDuGroupe } from '../../utils/effectif'
 import CalculateurIntensite from '../../components/CalculateurIntensite'
 import { isLight } from './couleurs'
 
@@ -22,11 +23,12 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
 
   async function fetchAll() {
     if (!groupeId) return
-    const [{ data: jData }, { data: nData }] = await Promise.all([
+    const [{ data: jData }, { data: nData }, membres] = await Promise.all([
       supabase.from('groupe_joueurs').select('*, joueur_tests_physiques(*)').eq('groupe_id', groupeId),
       supabase.from('groupes_niveau').select('*, groupes_niveau_membres(joueur_id)').eq('groupe_id', groupeId).order('ordre'),
+      membresDuGroupe(groupeId),
     ])
-    setJoueurs(jData || [])
+    setJoueurs((jData || []).filter(j => !estParti(j, membres)))
     setNiveaux(nData || [])
   }
 

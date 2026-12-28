@@ -10,6 +10,14 @@ const _client = createClient(
 const TABLE_PK = { app_settings: 'key' }
 function pk(table) { return TABLE_PK[table] || 'id' }
 
+// Filtres que l'on sait appliquer sans réseau, sur les données de l'appareil
+const FILTRES_LOCAUX = ['eq', 'neq', 'in', 'gte', 'lte', 'gt', 'lt']
+
+// Remet sur une requête les filtres mémorisés dans la file d'attente
+function appliquerFiltres(requete, filtres) {
+  return filtres.reduce((q, f) => f.a ? q[f.t](...f.a) : q[f.t](f.c, f.t === 'in' ? f.vs : f.v), requete)
+}
+
 // ── Proxy builder (intercepte chaque query supabase) ──────────────────────
 class OfflineBuilder {
   constructor(real, table) {
@@ -31,17 +39,17 @@ class OfflineBuilder {
   in(c, vs)               { this._real = this._real.in(c, vs);       this._filters.push({ t:'in',  c, vs }); return this }
   gte(c, v)               { this._real = this._real.gte(c, v);       this._filters.push({ t:'gte', c, v  }); return this }
   lte(c, v)               { this._real = this._real.lte(c, v);       this._filters.push({ t:'lte', c, v  }); return this }
-  gt(c, v)                { this._real = this._real.gt(c, v);        return this }
-  lt(c, v)                { this._real = this._real.lt(c, v);        return this }
-  not(c, op, v)           { this._real = this._real.not(c, op, v);   return this }
-  or(f, opts)             { this._real = this._real.or(f, opts);     return this }
-  ilike(c, v)             { this._real = this._real.ilike(c, v);     return this }
-  filter(c, op, v)        { this._real = this._real.filter(c, op, v); return this }
-  contains(c, v)          { this._real = this._real.contains(c, v);  return this }
-  overlaps(c, v)          { this._real = this._real.overlaps(c, v);  return this }
-  textSearch(c, q, opts)  { this._real = this._real.textSearch(c, q, opts); return this }
-  match(q)                { this._real = this._real.match(q);        return this }
-  is(c, v)                { this._real = this._real.is(c, v);        return this }
+  gt(c, v)                { this._real = this._real.gt(c, v);        this._filters.push({ t:'gt',  c, v  }); return this }
+  lt(c, v)                { this._real = this._real.lt(c, v);        this._filters.push({ t:'lt',  c, v  }); return this }
+  not(c, op, v)           { this._real = this._real.not(c, op, v);   this._filters.push({ t:'not', a: [c, op, v] }); return this }
+  or(f, opts)             { this._real = this._real.or(f, opts);     this._filters.push({ t:'or',  a: opts ? [f, opts] : [f] }); return this }
+  ilike(c, v)             { this._real = this._real.ilike(c, v);     this._filters.push({ t:'ilike', a: [c, v] }); return this }
+  filter(c, op, v)        { this._real = this._real.filter(c, op, v); this._filters.push({ t:'filter', a: [c, op, v] }); return this }
+  contains(c, v)          { this._real = this._real.contains(c, v);  this._filters.push({ t:'contains', a: [c, v] }); return this }
+  overlaps(c, v)          { this._real = this._real.overlaps(c, v);  this._filters.push({ t:'overlaps', a: [c, v] }); return this }
+  textSearch(c, q, opts)  { this._real = this._real.textSearch(c, q, opts); this._filters.push({ t:'textSearch', a: opts ? [c, q, opts] : [c, q] }); return this }
+  match(q)                { this._real = this._real.match(q);        this._filters.push({ t:'match', a: [q] }); return this }
+  is(c, v)                { this._real = this._real.is(c, v);        this._filters.push({ t:'is', a: [c, v] }); return this }
   order(c, opts)          { this._real = this._real.order(c, opts);  this._order = { c, asc: opts?.ascending !== false }; return this }
   limit(n)                { this._real = this._real.limit(n);        this._limitN = n; return this }
   range(f, t)             { this._real = this._real.range(f, t);     return this }
@@ -65,6 +73,8 @@ class OfflineBuilder {
       if (f.t === 'in')  r = r.filter(x => f.vs.includes(x[f.c]))
       if (f.t === 'gte') r = r.filter(x => x[f.c] >= f.v)
       if (f.t === 'lte') r = r.filter(x => x[f.c] <= f.v)
+      if (f.t === 'gt')  r = r.filter(x => x[f.c] > f.v)
+      if (f.t === 'lt')  r = r.filter(x => x[f.c] < f.v)
     }
     if (this._order) {
       const { c, asc } = this._order
@@ -77,6 +87,10 @@ class OfflineBuilder {
     if (this._limitN) r = r.slice(0, this._limitN)
     return r
   }
+
+  // Tous les filtres sont-ils applicables sur l'appareil ? Sinon une écriture
+  // hors ligne toucherait trop de lignes locales : elle attend le réseau.
+  _filtresLocaux() { return this._filters.every(f => FILTRES_LOCAUX.includes(f.t)) }
 
   _shape(rows) {
     if (this._single) return { data: rows[0] ?? null, error: rows[0] ? null : { message: 'not found' } }
@@ -130,11 +144,11 @@ class OfflineBuilder {
   async _offlineRead() {
     try {
       const tbl = localDB.tables.find(t => t.name === this._table)
-      if (!tbl) return this._shape([])
+      if (!tbl) return { ...this._shape([]), _offline: true }
       const rows = this._filter(await tbl.toArray())
-      return this._shape(rows)
+      return { ...this._shape(rows), _offline: true }
     } catch {
-      return this._shape([])
+      return { ...this._shape([]), _offline: true }
     }
   }
 
@@ -160,7 +174,7 @@ class OfflineBuilder {
         localData = rows.length === 1 ? rows[0] : rows
 
       } else if (op === 'update') {
-        if (tbl) {
+        if (tbl && this._filtresLocaux()) {
           const all = await tbl.toArray()
           const targets = this._filter(all)
           const updated = targets.map(r => ({ ...r, ...payload, _offline: true }))
@@ -169,7 +183,7 @@ class OfflineBuilder {
         }
 
       } else if (op === 'delete') {
-        if (tbl) {
+        if (tbl && this._filtresLocaux()) {
           const all = await tbl.toArray()
           const targets = this._filter(all)
           const keys = targets.map(r => r[pkField]).filter(Boolean)
@@ -256,17 +270,21 @@ export async function _flushQueue() {
     try {
       const payload = JSON.parse(item.payload)
       const filters  = JSON.parse(item.filters)
+      // Sans cible, une modification ou une suppression toucherait toute la table
+      if (['update', 'delete'].includes(item.operation) && !filters?.length) {
+        console.error('[sync] action sans cible abandonnée', item.table, item.operation)
+        await localDB._sync_queue.delete(item.id)
+        window.dispatchEvent(new CustomEvent('aw:queue-updated'))
+        continue
+      }
       let b = _client.from(item.table)
 
       if (item.operation === 'insert') b = b.insert(payload).select()
       else if (item.operation === 'upsert') b = b.upsert(payload, item.onConflict ? { onConflict: item.onConflict } : undefined).select()
       else if (item.operation === 'update') {
-        b = b.update(payload)
-        for (const f of filters) if (f.t === 'eq') b = b.eq(f.c, f.v)
-        b = b.select()
+        b = appliquerFiltres(b.update(payload), filters).select()
       } else if (item.operation === 'delete') {
-        b = b.delete()
-        for (const f of filters) if (f.t === 'eq') b = b.eq(f.c, f.v)
+        b = appliquerFiltres(b.delete(), filters)
       }
 
       const { error } = await b

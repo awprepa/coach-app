@@ -16,6 +16,8 @@ import TestsClientPanel from '../components/TestsClientPanel'
 import ClientListSidebar from '../components/ClientListSidebar'
 import { ensureJoueurId, getActiveBlessure, ZONES, NIVEAUX, formatRetour } from '../components/BlessureButton'
 import { isoLocal } from '../utils/dates'
+import { lireSeancesProgramme, remplirNouveauProgramme } from '../utils/cyclesModeles'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
 
 
 const OFFRES = {
@@ -274,39 +276,27 @@ export default function FicheClient() {
     if (!window.confirm(`Dupliquer le cycle "${prog.nom}" ?`)) return
     setDupliquerLoading(prog.id)
     try {
-      // 1. Créer le nouveau programme
+      // 1. Lire tout le cycle d'origine avant de créer quoi que ce soit
+      const seancesOrig = await lireSeancesProgramme(prog.id)
+      const idsExos = seancesOrig.flatMap(s => s.exercices.map(ex => ex.id))
+      const { data: charges, error: e0 } = await toutesLesLignes(() => supabase.from('charges')
+        .select('id, exercice_id, semaine, charge').in('exercice_id', idsExos).not('charge', 'is', null).order('id'))
+      if (e0) throw e0
+
+      // 2. Créer la copie, avec tout son contenu
       const { data: newProg, error: e1 } = await supabase.from('programmes')
         .insert([{ client_id: id, nom: prog.nom + ' (copie)', semaines: prog.semaines, date_debut: null }])
         .select().single()
       if (e1) throw e1
+      const nouveaux = await remplirNouveauProgramme(newProg.id, seancesOrig)
 
-      // 2. Récupérer les séances originales
-      const { data: seancesOrig } = await supabase.from('seances')
-        .select('*').eq('programme_id', prog.id).order('ordre')
-
-      for (const s of (seancesOrig || [])) {
-        // 3. Créer la séance
-        const { data: newSeance, error: e2 } = await supabase.from('seances')
-          .insert([{ programme_id: newProg.id, nom: s.nom, ordre: s.ordre, type: s.type || 'musculation', echauffement: s.echauffement }])
-          .select().single()
-        if (e2) throw e2
-        if (!newSeance) throw new Error('Erreur création séance')
-
-        // 4. Récupérer et copier les exercices
-        const { data: exos } = await supabase.from('exercices')
-          .select('*').eq('seance_id', s.id).order('ordre')
-
-        for (const ex of (exos || [])) {
-          const { data: newEx, error: e3 } = await supabase.from('exercices')
-            .insert([{ seance_id: newSeance.id, code: ex.code, nom: ex.nom, series: ex.series, repetitions: ex.repetitions, tempo: ex.tempo, recuperation: ex.recuperation, type_intensite: ex.type_intensite, valeur_intensite: ex.valeur_intensite, ordre: ex.ordre, bibliotheque_id: ex.bibliotheque_id, contenu: ex.contenu || null, schema: ex.schema || null }])
-            .select().single()
-          if (e3) throw e3
-
-          // 5. Copier les charges
-          const { data: charges } = await supabase.from('charges').select('*').eq('exercice_id', ex.id)
-          if (charges?.length) {
-            await supabase.from('charges').insert(charges.map(c => ({ exercice_id: newEx.id, semaine: c.semaine, charge: c.charge, rpe_reel: c.rpe_reel })))
-          }
+      // 3. Charges prévues — jamais les RPE ressentis de l'ancien cycle
+      if (charges.length) {
+        const { error: e2 } = await supabase.from('charges')
+          .insert(charges.map(c => ({ exercice_id: nouveaux[c.exercice_id], semaine: c.semaine, charge: c.charge })))
+        if (e2) {
+          await supabase.from('programmes').delete().eq('id', newProg.id)
+          throw e2
         }
       }
       await fetchCycles()

@@ -4,11 +4,13 @@ import { supabase } from '../../supabase'
 import { formatRetour, getActiveBlessure } from '../../components/BlessureButton'
 import { isLight } from './couleurs'
 import { localISO } from './constants'
+import { MESSAGE_RETRAIT, estParti, membresDuGroupe, retirerDuGroupe } from '../../utils/effectif'
 
 /* ── Effectif du groupe — organigramme rugby ── */
 export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   const navigate = useNavigate()
   const [joueurs, setJoueurs] = useState([])    // groupe_joueurs avec leurs postes et blessure
+  const [partis, setPartis] = useState([])      // fiches gardées de joueurs qui ne sont plus membres
   const [wellness, setWellness] = useState({})  // client_id → { score, poids, date } (dernière entrée)
   const [clientInfo, setClientInfo] = useState({ dateNaissance: {}, taille: {}, poids: {}, age: {} }) // client_id → valeur (fallback compte lié)
   const [recentEvents, setRecentEvents] = useState([]) // derniers événements du groupe (rappel, non personnalisé)
@@ -42,11 +44,24 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   async function fetchAll() {
     if (!groupeId) return
     // Joueurs + leurs postes
-    const { data: jData } = await supabase
-      .from('groupe_joueurs')
-      .select('*, joueur_postes(*), joueur_blessures(*), joueur_tests_physiques(*)')
-      .eq('groupe_id', groupeId)
-    setJoueurs(jData || [])
+    const [{ data: fiches }, membres] = await Promise.all([
+      supabase
+        .from('groupe_joueurs')
+        .select('*, joueur_postes(*), joueur_blessures(*), joueur_tests_physiques(*)')
+        .eq('groupe_id', groupeId),
+      membresDuGroupe(groupeId),
+    ])
+    const jData = (fiches || []).filter(j => !estParti(j, membres))
+    setJoueurs(jData)
+    // Certaines fiches n'ont pas de nom : on prend celui du compte
+    const anciens = (fiches || []).filter(j => estParti(j, membres))
+    const { data: comptes } = anciens.length
+      ? await supabase.from('clients').select('id, prenom, nom').in('id', anciens.map(j => j.client_id))
+      : { data: [] }
+    setPartis(anciens.map(j => {
+      const c = (comptes || []).find(x => x.id === j.client_id)
+      return { ...j, prenom: j.prenom || c?.prenom || '', nom: j.nom || c?.nom || '' }
+    }))
     // Wellness — dernière entrée par client lié (score = moyenne des 4 dimensions /4)
     const clientIds = (jData || []).filter(j => j.client_id).map(j => j.client_id)
     if (clientIds.length > 0) {
@@ -197,6 +212,13 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     setPanelPos(null)
   }
 
+  // Ouvre la fiche sur le poste principal du joueur
+  function ouvrirFiche(j) {
+    const postes = j.joueur_postes || []
+    const primary = postes.find(p => p.is_primary) || postes[0]
+    openPanelJoueur({ ...j, rang: primary?.rang || 99, blessure: getActiveBlessure(j.joueur_blessures) }, primary?.poste ?? null)
+  }
+
   // Ouverture directe du profil groupe depuis un autre écran (ex. la liste
   // Membres du tableau de bord) — évite de renvoyer vers la fiche client.
   const autoOpenedClientRef = useRef(null)
@@ -205,9 +227,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     const match = joueurs.find(j => j.client_id === openClientId)
     if (!match) return
     autoOpenedClientRef.current = openClientId
-    const postes = match.joueur_postes || []
-    const primary = postes.find(p => p.is_primary) || postes[0]
-    openPanelJoueur({ ...match, rang: primary?.rang || 99, blessure: getActiveBlessure(match.joueur_blessures) }, primary?.poste ?? null)
+    ouvrirFiche(match)
     onOpened?.()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openClientId, joueurs])
@@ -238,13 +258,24 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     fetchAll()
   }
 
-  async function retirerDuGroupe() {
+  // Avec un compte : il quitte le groupe et sa fiche est gardée. Sans compte
+  // (saisi à la main) ou déjà parti : la fiche elle-même est supprimée.
+  const suppressionDefinitive = !!panelJoueur && (!panelJoueur.client_id || partis.some(p => p.id === panelJoueur.id))
+  async function retirerJoueur() {
     if (!panelJoueur) return
-    if (!window.confirm('Retirer ce joueur du groupe ? Sa fiche client et son historique restent intacts, il redevient un client individuel.')) return
+    if (!window.confirm(suppressionDefinitive
+      ? `Supprimer définitivement la fiche de ${panelJoueur.prenom} ${panelJoueur.nom} dans ce groupe ?\n\nSes postes, ses blessures et ses tests physiques seront effacés, sans retour possible.`
+      : MESSAGE_RETRAIT)) return
     setSaving(true)
-    await supabase.from('groupe_joueurs').delete().eq('id', panelJoueur.id)
-    if (panelJoueur.client_id) {
-      await supabase.from('groupe_membres').delete().eq('groupe_id', groupeId).eq('client_id', panelJoueur.client_id)
+    try {
+      if (suppressionDefinitive) {
+        const { error } = await supabase.from('groupe_joueurs').delete().eq('id', panelJoueur.id)
+        if (error) throw error
+      } else await retirerDuGroupe(groupeId, panelJoueur.client_id)
+    } catch (e) {
+      setSaving(false)
+      alert(`Rien n'a été retiré : ${e.message}`)
+      return
     }
     setSaving(false)
     setPanelJoueur(null)
@@ -401,6 +432,21 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
           </div>
         ))}
       </div>
+
+      {partis.length > 0 && (
+        <div style={{ background:'#fff', borderRadius:10, boxShadow:'0 1px 4px rgba(0,0,0,0.07)', marginTop:10, padding:'12px 14px' }}>
+          <div style={{ fontSize:'0.8rem', fontWeight:800, color:'#1f2937' }}>Ne sont plus membres du groupe ({partis.length})</div>
+          <div style={{ fontSize:'0.75rem', color:'#6b7280', margin:'2px 0 10px' }}>Leur fiche est gardée, avec les postes, les blessures et les tests. Ils la retrouvent si tu les rajoutes au groupe.</div>
+          <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+            {partis.map(j => (
+              <button key={j.id} onClick={() => ouvrirFiche(j)}
+                style={{ minHeight:44, padding:'0 14px', background:'#f3f4f6', border:'1px solid #e5e7eb', borderRadius:10, color:'#374151', fontSize:'0.8rem', fontWeight:700, cursor:'pointer', fontFamily:'inherit' }}>
+                {`${j.prenom || ''} ${j.nom || ''}`.trim() || 'Joueur sans nom'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ─── Panneau liste joueurs au poste ─── */}
       {panelPos && (
@@ -662,9 +708,9 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
             </div>
 
             <div style={{ display:'flex', gap:8, padding:'12px 18px', borderTop:'1px solid #e6e8ec', background:'#fafbfc' }}>
-              <button onClick={retirerDuGroupe} disabled={saving}
+              <button onClick={retirerJoueur} disabled={saving}
                 style={{ background:'none', border:'1px solid #fbe9e9', color:'#dc2626', borderRadius:10, padding:'10px 14px', fontSize:'0.78rem', fontWeight:700, cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}>
-                Retirer du groupe
+                {suppressionDefinitive ? 'Supprimer la fiche' : 'Retirer du groupe'}
               </button>
               <button onClick={saveJoueur} disabled={saving}
                 style={{ flex:1, padding:'10px', background:groupColor,

@@ -150,7 +150,7 @@ export default function ProfilJoueurGate({ children }) {
 
       const [{ data: np }, { data: gj }] = await Promise.all([
         supabase.from('nutrition_profile').select('taille_cm, poids_kg').eq('client_id', clientData.id).maybeSingle(),
-        supabase.from('groupe_joueurs').select('id, groupe_id').eq('client_id', clientData.id),
+        supabase.from('groupe_joueurs').select('id, groupe_id').eq('client_id', clientData.id).in('groupe_id', gIds),
       ])
 
       const gjMap = Object.fromEntries((gj || []).map(g => [g.groupe_id, g.id]))

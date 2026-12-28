@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import SeanceAIModal from '../components/SeanceAIModal'
-import { copierSeanceModele } from '../utils/cyclesModeles'
+import { enregistrementsTermines, remplirNouveauProgramme } from '../utils/cyclesModeles'
 
 export default function NouveauProgramme() {
   const { id: clientId, groupeId } = useParams()
@@ -20,9 +20,9 @@ export default function NouveauProgramme() {
   const [importing, setImporting] = useState(false)
 
   useEffect(() => {
-    supabase.from('programme_templates')
+    enregistrementsTermines().then(() => supabase.from('programme_templates')
       .select('*, programme_template_seances(*)')
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }))
       .then(({ data }) => setTemplates(data || []))
   }, [])
 
@@ -50,9 +50,12 @@ export default function NouveauProgramme() {
       const seances = [...(selectedTemplate.programme_template_seances || [])]
         .sort((a, b) => a.jour - b.jour || a.ordre - b.ordre)
 
-      for (const [idx, ts] of seances.entries()) {
-        try { await copierSeanceModele(prog.id, ts, ts.ordre || idx + 1) }
-        catch (err) { console.error('[NouveauProgramme] séance non copiée :', err.message) }
+      try {
+        await remplirNouveauProgramme(prog.id, seances.map((ts, idx) => ({ ...ts, ordre: ts.ordre || idx + 1 })))
+      } catch (err) {
+        alert(`Le cycle n'a pas été créé : ${err.message}`)
+        setCreating(false)
+        return
       }
     }
 

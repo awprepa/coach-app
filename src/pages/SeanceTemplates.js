@@ -5,6 +5,7 @@ import ImportExcel from './ImportExcel'
 import useClientsEtGroupes from '../hooks/useClientsEtGroupes'
 import Icon from '../components/Icon'
 import { Cadre, TitrePanneau, Recherche, GroupeTri, ItemTri, LienTri, BIB } from '../components/BiblioCadre'
+import { copierSeanceModele } from '../utils/cyclesModeles'
 
 const TOUS = '__tous'
 const SANS = '__sans'
@@ -241,27 +242,25 @@ export default function SeanceTemplates() {
     const entries = Object.entries(selectedAssign).filter(([, progId]) => progId)
     if (entries.length === 0) return
     setAssigning(true)
-    for (const [, progId] of entries) {
-      const { count } = await supabase.from('seances')
-        .select('id', { count: 'exact', head: true }).eq('programme_id', progId)
-      const { data: newSeance } = await supabase.from('seances')
-        .insert([{
-          programme_id: progId, nom: sendingTemplate.nom, ordre: (count || 0) + 1,
-          cardio_blocs: Array.isArray(sendingTemplate.cardio_blocs) ? sendingTemplate.cardio_blocs : [],
-        }])
-        .select().single()
-      if (newSeance && sendingTemplate.exercices?.length > 0) {
-        const exInserts = sendingTemplate.exercices.map(ex => ({
-          seance_id: newSeance.id, code: ex.code, nom: ex.nom,
-          series: ex.series, repetitions: ex.repetitions, tempo: ex.tempo,
-          recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-          valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
-          bibliotheque_id: ex.bibliotheque_id || null,
-        }))
-        await supabase.from('exercices').insert(exInserts)
+    const echecs = []
+    for (const [clientId, progId] of entries) {
+      try {
+        const { count, error } = await supabase.from('seances')
+          .select('id', { count: 'exact', head: true }).eq('programme_id', progId)
+        if (error) throw error
+        await copierSeanceModele(progId, sendingTemplate, (count || 0) + 1)
+      } catch (e) {
+        echecs.push(clientId)
+        console.error('[SeanceTemplates] envoi échoué :', e.message)
       }
     }
     setAssigning(false)
+    if (echecs.length) {
+      // Les envois réussis sont décochés : on peut réessayer sans créer de doublon
+      setSelectedAssign(Object.fromEntries(entries.filter(([c]) => echecs.includes(c))))
+      alert(`Séance non envoyée à ${echecs.length} client${echecs.length > 1 ? 's' : ''} sur ${entries.length}. Vérifie ta connexion et réessaie : seuls les envois en échec restent cochés.`)
+      return
+    }
     setAssignDone(true)
     setTimeout(() => {
       setSendingTemplate(null)

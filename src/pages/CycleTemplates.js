@@ -5,7 +5,7 @@ import SeanceAIModal from '../components/SeanceAIModal'
 import ClientPicker from '../components/ClientPicker'
 import Icon from '../components/Icon'
 import { Cadre, TitrePanneau, Recherche, GroupeTri, ItemTri, LienTri, BIB } from '../components/BiblioCadre'
-import { copierSeanceModele, copiesDuModele, mettreAJourCopies, seancesManquantes } from '../utils/cyclesModeles'
+import { copierSeanceModele, copiesDuModele, enregistrementsTermines, mettreAJourCopies, seancesManquantes } from '../utils/cyclesModeles'
 
 const TOUS = '__tous'
 const SANS = '__sans'
@@ -46,6 +46,7 @@ export default function CycleTemplates() {
 
   const load = useCallback(async () => {
     setLoading(true)
+    await enregistrementsTermines()
     const { data } = await supabase
       .from('programme_templates')
       .select('*, programme_template_seances(*)')
@@ -103,11 +104,15 @@ export default function CycleTemplates() {
   // réel déjà créé — logique partagée entre l'envoi à un client et l'ouverture
   // du brouillon bibliothèque, pour que les deux matérialisent les données de la
   // même façon (cardio compris).
+  // Tout ou rien : si une séance échoue, celles déjà créées sont retirées.
   async function materialiserSeances(templateSeancesRaw, programmeId) {
     const seances = [...(templateSeancesRaw || [])].sort((a, b) => a.jour - b.jour || a.ordre - b.ordre)
-    for (const [idx, ts] of seances.entries()) {
-      try { await copierSeanceModele(programmeId, ts, ts.ordre || idx + 1) }
-      catch (err) { console.error('[CycleTemplates] séance non copiée :', err.message) }
+    const creees = []
+    try {
+      for (const [idx, ts] of seances.entries()) creees.push((await copierSeanceModele(programmeId, ts, ts.ordre || idx + 1)).id)
+    } catch (err) {
+      if (creees.length) await supabase.from('seances').delete().in('id', creees)
+      throw err
     }
   }
 
@@ -158,7 +163,13 @@ export default function CycleTemplates() {
         .insert({ nom: t.nom, semaines: t.semaines, bibliotheque_template_id: t.id })
         .select().single()
       if (error) { alert(error.message); return }
-      await materialiserSeances(t.programme_template_seances, draft.id)
+      try {
+        await materialiserSeances(t.programme_template_seances, draft.id)
+      } catch (err) {
+        await supabase.from('programmes').delete().eq('id', draft.id)
+        alert(`Le cycle n'a pas pu être ouvert : ${err.message}`)
+        return
+      }
       navigate(`/programme/${draft.id}`)
     } finally {
       setOuvrantId(null)
@@ -222,6 +233,7 @@ export default function CycleTemplates() {
     setSending(true)
 
     let progId
+    let anciennes = []
 
     if (sendMode === 'nouveau') {
       const { data: prog, error } = await supabase
@@ -233,20 +245,31 @@ export default function CycleTemplates() {
     } else {
       // Écraser le cycle existant
       progId = programmeToOverwrite.id
-      await supabase.from('programmes')
-        .update({ nom: sendForm.nom || sendModal.nom, semaines: sendModal.semaines, date_debut: sendForm.date_debut || programmeToOverwrite.date_debut, modele_id: sendModal.id })
-        .eq('id', progId)
-      // Supprimer les séances existantes (exercices supprimés en cascade)
-      const { data: oldSeances } = await supabase.from('seances').select('id').eq('programme_id', progId)
-      const oldIds = (oldSeances || []).map(s => s.id)
-      if (oldIds.length > 0) {
-        await supabase.from('exercices').delete().in('seance_id', oldIds)
-        await supabase.from('seances').delete().eq('programme_id', progId)
-      }
+      const { data: oldSeances, error } = await supabase.from('seances').select('id').eq('programme_id', progId)
+      if (error) { alert(error.message); setSending(false); return }
+      anciennes = (oldSeances || []).map(s => s.id)
     }
 
     // Insérer les séances du template
-    await materialiserSeances(sendModal.programme_template_seances, progId)
+    try {
+      await materialiserSeances(sendModal.programme_template_seances, progId)
+    } catch (err) {
+      if (sendMode === 'nouveau') await supabase.from('programmes').delete().eq('id', progId)
+      alert(`Le cycle n'a pas été envoyé : ${err.message}`)
+      setSending(false)
+      return
+    }
+
+    // Les anciennes séances ne partent qu'une fois les nouvelles en place
+    if (sendMode === 'ecraser') {
+      const { error: e1 } = anciennes.length
+        ? await supabase.from('seances').delete().in('id', anciennes)
+        : { error: null }
+      const { error: e2 } = await supabase.from('programmes')
+        .update({ nom: sendForm.nom || sendModal.nom, semaines: sendModal.semaines, date_debut: sendForm.date_debut || programmeToOverwrite.date_debut, modele_id: sendModal.id })
+        .eq('id', progId)
+      if (e1 || e2) { alert(`Le cycle n'a été remplacé qu'en partie : ${(e1 || e2).message}`); setSending(false); return }
+    }
 
     setSendSuccess(`${selectedClient?.prenom} ${selectedClient?.nom}`)
     setSending(false)
@@ -629,7 +652,7 @@ export default function CycleTemplates() {
                     )}
                     {programmeToOverwrite && (
                       <div style={{ fontSize: '0.78rem', color: '#92400e', marginTop: '0.4rem', padding: '0.4rem 0.75rem', background: '#fef3c7', borderRadius: '8px' }}>
-                        Les séances et exercices de « {programmeToOverwrite.nom} » seront effacés et remplacés par le template.
+                        Les séances et exercices de « {programmeToOverwrite.nom} » seront effacés et remplacés par le template, avec les charges et les notes déjà saisies par le client.
                       </div>
                     )}
                   </div>

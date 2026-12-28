@@ -16,11 +16,13 @@ export async function rangerParPoste(equipeId, sousGroupes) {
 
   // Poste principal : fiches effectif du joueur (toutes équipes), poste marqué principal d'abord
   const { data: fiches } = await supabase.from('groupe_joueurs')
-    .select('client_id, created_at, joueur_postes(poste, is_primary, rang)')
+    .select('groupe_id, client_id, created_at, joueur_postes(poste, is_primary, rang)')
     .in('client_id', membresEquipe)
   const posteDe = {}
   const lignes = []
-  ;(fiches || []).forEach(f => (f.joueur_postes || []).forEach(p => lignes.push({ ...p, client_id: f.client_id, created_at: f.created_at })))
+  // Un joueur retiré d'un sous-groupe y garde sa fiche : elle ne doit pas l'y ramener
+  const actuelles = (fiches || []).filter(f => ![av.id, tq.id].includes(f.groupe_id) || dans(f.groupe_id, f.client_id))
+  actuelles.forEach(f => (f.joueur_postes || []).forEach(p => lignes.push({ ...p, client_id: f.client_id, created_at: f.created_at })))
   lignes.sort((a, b) => (b.is_primary === true) - (a.is_primary === true) || (a.rang ?? 999) - (b.rang ?? 999) || (b.created_at || '').localeCompare(a.created_at || ''))
   lignes.forEach(l => { if (posteDe[l.client_id] == null) posteDe[l.client_id] = l.poste })
 

@@ -4,6 +4,7 @@ import { supabase } from '../supabase'
 import ImportExcel from './ImportExcel'
 import { sendNotif } from '../notifs'
 import Icon from '../components/Icon'
+import { copierSeanceModele, enregistrerModele } from '../utils/cyclesModeles'
 
 export default function Programme() {
   const { id } = useParams()
@@ -148,31 +149,10 @@ export default function Programme() {
   }
 
   async function chargerTemplate(template) {
-    const { data: newSeance, error } = await supabase
-      .from('seances').insert([{
-        programme_id: id, nom: template.nom, ordre: seances.length + 1,
-        echauffement: template.echauffement?.length > 0 ? template.echauffement : [],
-      }]).select().single()
-    if (error) { alert(error.message); return }
-    if (template.exercices?.length > 0) {
-      const exInserts = template.exercices.map(ex => ({
-        seance_id: newSeance.id, code: ex.code, nom: ex.nom, series: ex.series,
-        repetitions: ex.repetitions, tempo: ex.tempo, recuperation: ex.recuperation,
-        type_intensite: ex.type_intensite, valeur_intensite: ex.valeur_intensite,
-        ordre: ex.ordre, bibliotheque_id: ex.bibliotheque_id || null,
-        progressions: ex.progressions || null,
-        series_echauffement: ex.series_echauffement || null,
-        media_url: ex.media_url || null,
-      }))
-      await supabase.from('exercices').insert(exInserts)
-    }
-    // RPE cibles
-    const rpeCibles = template.rpe_cibles || {}
-    if (Object.keys(rpeCibles).length > 0) {
-      await supabase.from('rpe_seances').insert(
-        Object.entries(rpeCibles).map(([sem, val]) => ({ seance_id: newSeance.id, semaine: parseInt(sem), rpe_cible: val }))
-      )
-    }
+    let newSeance
+    try {
+      newSeance = await copierSeanceModele(id, template, seances.length + 1)
+    } catch (e) { alert(`La séance n'a pas été ajoutée : ${e.message}`); return }
     setSeances(prev => [...prev, newSeance])
     setShowTemplates(false)
   }
@@ -211,67 +191,6 @@ export default function Programme() {
     else navigate('/bibliotheque')
   }
 
-  // Construit les lignes programme_template_seances (exercices + échauffement +
-  // cardio + RPE cibles) à partir des vraies séances de CE programme. Utilisé à
-  // la fois pour créer un nouveau template et pour resynchroniser un brouillon
-  // bibliothèque vers son template existant.
-  async function construireLignesTemplate(templateId) {
-    if (seances.length === 0) return []
-    const seanceIds = seances.map(s => s.id)
-
-    const [{ data: exos }, { data: seancesData }, { data: rpeData }] = await Promise.all([
-      supabase.from('exercices').select('*').in('seance_id', seanceIds).order('ordre', { ascending: true }),
-      supabase.from('seances').select('id, type, echauffement, cardio_debut, cardio_fin, cardio_blocs').in('id', seanceIds),
-      supabase.from('rpe_seances').select('seance_id, semaine, rpe_cible').in('seance_id', seanceIds).not('rpe_cible', 'is', null),
-    ])
-
-    const bySeance = {}
-    ;(exos || []).forEach(ex => {
-      if (!bySeance[ex.seance_id]) bySeance[ex.seance_id] = []
-      bySeance[ex.seance_id].push({
-        code: ex.code, nom: ex.nom, series: ex.series,
-        repetitions: ex.repetitions, tempo: ex.tempo,
-        recuperation: ex.recuperation, type_intensite: ex.type_intensite,
-        valeur_intensite: ex.valeur_intensite, ordre: ex.ordre,
-        bibliotheque_id: ex.bibliotheque_id || null,
-        progressions: ex.progressions?.length > 0 ? ex.progressions : null,
-        series_echauffement: ex.series_echauffement?.length > 0 ? ex.series_echauffement : null,
-        media_url: ex.media_url || null,
-        contenu: ex.contenu || null,
-        schema: ex.schema || null,
-      })
-    })
-
-    const echauffMap = {}
-    const cardioMap = {}
-    const typeMap = {}
-    ;(seancesData || []).forEach(s => {
-      typeMap[s.id] = s.type || 'musculation'
-      echauffMap[s.id] = s.echauffement || []
-      cardioMap[s.id] = { cardio_debut: s.cardio_debut || null, cardio_fin: s.cardio_fin || null, cardio_blocs: s.cardio_blocs || [] }
-    })
-
-    const rpeMap = {}
-    ;(rpeData || []).forEach(r => {
-      if (!rpeMap[r.seance_id]) rpeMap[r.seance_id] = {}
-      rpeMap[r.seance_id][r.semaine] = r.rpe_cible
-    })
-
-    return seances.map((s, idx) => ({
-      template_id: templateId,
-      nom: s.nom,
-      type: typeMap[s.id] || 'musculation',
-      jour: idx + 1,
-      ordre: s.ordre || idx + 1,
-      exercices: bySeance[s.id] || [],
-      echauffement: echauffMap[s.id] || [],
-      rpe_cibles: rpeMap[s.id] || {},
-      cardio_debut: cardioMap[s.id]?.cardio_debut || null,
-      cardio_fin: cardioMap[s.id]?.cardio_fin || null,
-      cardio_blocs: cardioMap[s.id]?.cardio_blocs || [],
-    }))
-  }
-
   async function sauvegarderCommeTemplate() {
     if (!templateForm.nom.trim()) return
     setSavingTemplate(true)
@@ -282,8 +201,12 @@ export default function Programme() {
         .select('id').single()
       if (tplErr) throw tplErr
 
-      const lignes = await construireLignesTemplate(tpl.id)
-      if (lignes.length > 0) await supabase.from('programme_template_seances').insert(lignes)
+      try {
+        await enregistrerModele(id, tpl.id)
+      } catch (e) {
+        await supabase.from('programme_templates').delete().eq('id', tpl.id)
+        throw e
+      }
 
       setShowSaveTemplate(false)
       showToast(`Template "${templateForm.nom}" enregistré ✓`, true)
@@ -295,23 +218,23 @@ export default function Programme() {
 
   // Resynchronise un brouillon bibliothèque vers son template existant
   // (programme_templates.bibliotheque_template_id) : nom/semaines/description +
-  // toutes les séances (delete-all + reinsert, comme dans CycleTemplates.js).
-  async function sauvegarderDansBibliotheque(silent = false) {
+  // toutes les séances (voir enregistrerModele).
+  async function sauvegarderDansBibliotheque(auto = false) {
     const templateId = programme.bibliotheque_template_id
     if (!templateId) return
     setSavingTemplate(true)
     try {
-      await supabase.from('programme_templates')
-        .update({ nom: programme.nom, semaines: programme.semaines, description: formProgramme.description || null })
-        .eq('id', templateId)
+      const [, { error }] = await Promise.all([
+        enregistrerModele(id, templateId, { auto }),
+        supabase.from('programme_templates')
+          .update({ nom: programme.nom, semaines: programme.semaines, description: formProgramme.description || null })
+          .eq('id', templateId),
+      ])
+      if (error) throw error
 
-      const lignes = await construireLignesTemplate(templateId)
-      await supabase.from('programme_template_seances').delete().eq('template_id', templateId)
-      if (lignes.length > 0) await supabase.from('programme_template_seances').insert(lignes)
-
-      if (!silent) showToast('Enregistré dans la bibliothèque ✓', true)
+      if (!auto) showToast('Enregistré dans la bibliothèque ✓', true)
     } catch (e) {
-      if (!silent) showToast(`Erreur : ${e.message}`, false)
+      if (!auto) showToast(`Erreur : ${e.message}`, false)
       else console.warn('[bibliotheque] synchronisation auto échouée :', e)
     }
     setSavingTemplate(false)
@@ -440,7 +363,7 @@ export default function Programme() {
               <button onClick={() => setEditProgramme(true)} style={styles.btnSecondary}>Modifier</button>
               {programme.bibliotheque_template_id ? (
                 <button
-                  onClick={sauvegarderDansBibliotheque}
+                  onClick={() => sauvegarderDansBibliotheque()}
                   disabled={savingTemplate}
                   style={{ ...styles.btnPrimary, opacity: savingTemplate ? 0.7 : 1 }}
                 >

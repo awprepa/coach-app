@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase'
+import { estParti, membresDuGroupe } from '../utils/effectif'
 import { formatRetour } from './BlessureButton'
 import BlessureForm, { TYPES_LESION, GRAVITES } from './BlessureForm'
 import Icon from './Icon'
@@ -121,12 +122,15 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
 
   async function load() {
     setLoading(true)
-    const { data } = await supabase
-      .from('groupe_joueurs')
-      .select('id, prenom, nom, joueur_postes(poste, is_primary), joueur_blessures(*)')
-      .eq('groupe_id', groupeId)
-      .order('nom')
-    setJoueurs(data || [])
+    const [{ data }, membres] = await Promise.all([
+      supabase
+        .from('groupe_joueurs')
+        .select('id, client_id, prenom, nom, joueur_postes(poste, is_primary), joueur_blessures(*)')
+        .eq('groupe_id', groupeId)
+        .order('nom'),
+      membresDuGroupe(groupeId),
+    ])
+    setJoueurs((data || []).filter(j => !estParti(j, membres)))
     setLoading(false)
   }
 

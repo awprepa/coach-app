@@ -51,12 +51,15 @@ export function getActiveBlessure(joueurBlessures) {
 }
 
 export async function ensureJoueurId(clientId, prenom, nom) {
-  const { data: existing } = await supabase
-    .from('groupe_joueurs').select('id, joueur_blessures(*)')
-    .eq('client_id', clientId).limit(1).maybeSingle()
+  const [{ data: fiches }, { data: membres }] = await Promise.all([
+    supabase.from('groupe_joueurs').select('id, groupe_id, joueur_blessures(*)').eq('client_id', clientId),
+    supabase.from('groupe_membres').select('groupe_id').eq('client_id', clientId),
+  ])
+  // La fiche d'un groupe dont il est membre d'abord : celle d'un ancien groupe
+  // est gardée après son départ, mais une blessure n'y serait plus vue.
+  const existing = (fiches || []).find(f => (membres || []).some(m => m.groupe_id === f.groupe_id))
   if (existing) return existing
-  const { data: membres } = await supabase.from('groupe_membres').select('groupe_id').eq('client_id', clientId).limit(1)
-  if (!membres?.length) return null
+  if (!membres?.length) return fiches?.[0] || null
   const { data: created } = await supabase.from('groupe_joueurs').insert({
     groupe_id: membres[0].groupe_id, client_id: clientId, prenom: prenom || '', nom: nom || '',
   }).select('id, joueur_blessures(*)').maybeSingle()
