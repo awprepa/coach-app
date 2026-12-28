@@ -54,7 +54,7 @@ export default function ResetPassword() {
     if (newPassword !== confirm)  { setError('Les mots de passe ne correspondent pas.'); return }
 
     setSaving(true)
-    const { error: err } = await supabase.auth.updateUser({ password: newPassword })
+    const { error: err } = await supabase.auth.updateUser({ password: newPassword, data: { mot_de_passe_a_choisir: false } })
     if (err) {
       setError(err.message)
     } else {

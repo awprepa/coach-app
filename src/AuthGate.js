@@ -15,13 +15,17 @@ function redirect(navigate, user, path) {
     // Bascule de compte en cours : on laisse /login s'afficher même si une
     // session est encore active, pour pouvoir se connecter à l'autre compte.
     if (user && path === '/login' && !sessionStorage.getItem('aw_switch_pending')) {
-      if (user.email === COACH_EMAIL) navigate('/')
+      // Client invité : il choisit d'abord son mot de passe
+      if (user.user_metadata?.mot_de_passe_a_choisir) navigate('/reset-password')
+      else if (user.email === COACH_EMAIL) navigate('/')
       else navigate('/client/accueil')
     }
     return
   }
   if (!user) {
     navigate('/login')
+  } else if (user.user_metadata?.mot_de_passe_a_choisir) {
+    navigate('/reset-password')
   } else if (user.email === COACH_EMAIL) {
     // coach : OK partout sauf /client/*
   } else {
@@ -35,13 +39,8 @@ export default function AuthGate({ children }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Si on est sur /reset-password → laisser la page gérer, mais retirer le splash
-    if (window.location.pathname === '/reset-password') {
-      setLoading(false)
-      const splash = document.getElementById('splash')
-      if (splash) { splash.classList.add('hide'); setTimeout(() => splash.remove(), 500) }
-      return
-    }
+    // Sur /reset-password, `redirect` laisse la page gérer. On s'abonne quand même
+    // ci-dessous : sans ça, la connexion qui suit le changement ne menait nulle part.
 
     // 1. Vérifier la session existante d'abord (évite le flash /login sur deep link)
     supabase.auth.getSession().then(({ data: { session } }) => {

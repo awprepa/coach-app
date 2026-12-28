@@ -172,9 +172,10 @@ function InAppBrowserSheet({ onDismiss }) {
 }
 
 // ── BanniereNavigateur — rendu conditionnel selon contexte ────────────────────
-// Page publique du calculateur (ressource gratuite) : utilisable telle quelle,
-// sans installer l'appli ni changer de navigateur
-const estPagePublique = pathname => pathname === '/calculateur' || pathname.startsWith('/calculateur/')
+// Pages utilisables telles quelles, sans installer l'appli ni changer de
+// navigateur : le calculateur (ressource gratuite) et le choix du mot de passe
+// (un lien reçu par mail s'ouvre toujours dans le navigateur, jamais dans l'appli)
+const estPagePublique = pathname => pathname === '/calculateur' || pathname.startsWith('/calculateur/') || pathname === '/reset-password'
 
 function BanniereNavigateur() {
   const { pathname }   = useLocation()
@@ -434,7 +435,8 @@ function OngletsClient() {
     return () => window.removeEventListener('scroll', f)
   }, [])
 
-  if (!uid) return null
+  // Pas pendant le choix du mot de passe : un onglet en arrière-plan peut changer de page
+  if (!uid || pathname === '/reset-password') return null
   return (
     <div key={uid}>
       {ONGLETS.map(({ cle, Page }) => (
@@ -621,6 +623,8 @@ function App() {
           <Suspense fallback={<PageLoader />}>
             <Routes>
               {/* ── Client ── */}
+              {/* ancienne adresse, encore présente dans des notifications déjà envoyées */}
+              <Route path="/client/programme"            element={<Navigate to="/client/mon-programme" replace />} />
               <Route path="/client/programme/:id"        element={<WithNotifs><ProgrammeClient /></WithNotifs>} />
               <Route path="/client/seance/:id"           element={<WithNotifs><SeanceClient /></WithNotifs>} />
               <Route path="/client/tests"                element={<WithNotifs><TestsClient /></WithNotifs>} />

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
+import { inviterClient } from '../utils/inviterClient'
 
 export default function NouveauClient() {
   const navigate = useNavigate()
@@ -38,12 +39,10 @@ export default function NouveauClient() {
   async function sendInvite() {
     if (!form.email) return
     setInviteSending(true)
-    await supabase.auth.signInWithOtp({
-      email: form.email,
-      options: { shouldCreateUser: true, emailRedirectTo: 'https://awprepa.app' },
-    })
+    const error = await inviterClient(form)
     setInviteSending(false)
-    setInviteSent(true)
+    if (error) alert(`L'invitation n'est pas partie : ${error.message}`)
+    else setInviteSent(true)
   }
 
   if (succes) return (

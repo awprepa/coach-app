@@ -16,6 +16,7 @@ import TestsClientPanel from '../components/TestsClientPanel'
 import ClientListSidebar from '../components/ClientListSidebar'
 import { ensureJoueurId, getActiveBlessure, ZONES, NIVEAUX, formatRetour } from '../components/BlessureButton'
 import { isoLocal } from '../utils/dates'
+import { inviterClient } from '../utils/inviterClient'
 import { lireSeancesProgramme, remplirNouveauProgramme } from '../utils/cyclesModeles'
 import { toutesLesLignes } from '../utils/toutesLesLignes'
 
@@ -263,12 +264,10 @@ export default function FicheClient() {
     else navigate('/')
   }
 
-  async function inviterClient() {
+  async function inviter() {
     if (!client.email) { alert('Ce client n\'a pas d\'email renseigné.'); return }
-    const { error } = await supabase.auth.resetPasswordForEmail(client.email, {
-      redirectTo: window.location.origin + '/login'
-    })
-    if (error) alert(error.message)
+    const error = await inviterClient(client)
+    if (error) alert(`L'invitation n'est pas partie : ${error.message}`)
     else alert(`Email envoyé à ${client.email}`)
   }
 
@@ -661,7 +660,7 @@ export default function FicheClient() {
 
             <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
               <button onClick={() => setEditMode(true)} style={{ ...styles.btnSecondary, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Modifier</button>
-              <button onClick={inviterClient} style={{ ...styles.btnSecondary, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Inviter</button>
+              <button onClick={inviter} style={{ ...styles.btnSecondary, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Inviter</button>
               <button onClick={supprimerClient} style={{ ...styles.btnDanger, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Supprimer</button>
             </div>
           </div>

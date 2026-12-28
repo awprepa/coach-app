@@ -1067,7 +1067,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
         titre: 'Test max demandé par ton coach',
         corps: `"${exo?.nom || 'Cet exercice'}" : une série de 1 rep à ta charge maximale, à valider dans ta séance.`,
         type: 'test',
-        lien: '/client/programme',
+        lien: '/client/mon-programme',
       })
     }
   }
@@ -1092,7 +1092,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
         titre: 'Vidéo demandée par ton coach',
         corps: `Filme-toi sur "${exo?.nom || 'cet exercice'}" et envoie-la sur WhatsApp.`,
         type: 'video',
-        lien: '/client/programme',
+        lien: '/client/mon-programme',
       })
     }
   }

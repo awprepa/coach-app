@@ -91,9 +91,11 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
 
       const pdfBase64 = await genererPdf(contrat, client, { ip, mention: mentionTexte, dateSignature })
       const pdfBytes = Uint8Array.from(atob(pdfBase64), c => c.charCodeAt(0))
-      const pdfPath = `${clientId}/${contrat.id}.pdf`
+      // Un nom par essai : un client n'a pas le droit de remplacer un fichier, et
+      // un premier essai raté l'empêcherait de signer ensuite.
+      const pdfPath = `${clientId}/${contrat.id}-${dateSignature.getTime()}.pdf`
       const { error: upErr } = await supabase.storage.from('contrats-pdf')
-        .upload(pdfPath, pdfBytes, { contentType: 'application/pdf', upsert: true })
+        .upload(pdfPath, pdfBytes, { contentType: 'application/pdf' })
       if (upErr) throw upErr
 
       const { error: updErr } = await supabase.from('contrats').update({
@@ -203,6 +205,11 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
             style={{ ...S.btn, ...(!peutValider || saving ? S.btnOff : S.btnOn) }}>
             {saving ? 'Enregistrement…' : 'Signer le contrat'}
           </button>
+          {error && (
+            <button onClick={onSigne} style={{ ...S.btn, marginTop: '0.6rem', background: 'white', color: '#374151', border: '1.5px solid #e5e7eb' }}>
+              Signer plus tard
+            </button>
+          )}
         </div>
       </div>
     </div>
