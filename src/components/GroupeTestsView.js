@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabase'
-import { estParti, membresDuGroupe } from '../utils/effectif'
+import { assurerFiche, chargerJoueurs } from '../utils/effectif'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { isoLocal } from '../utils/dates'
+import { confirmer, informer, prevenir, quitterSaisie } from './Dialogue'
+import { isLight } from '../pages/calendrierSaison/couleurs'
 
 const TYPE_LABELS = { vmi: 'VMI', vma: 'VMA', '30m': '30m', '50m': '50m', '30-15': '30-15 IFT' }
 const TYPE_UNITS  = { vmi: 'km/h', vma: 'km/h', '30m': 's', '50m': 's', '30-15': '' }
@@ -25,6 +27,8 @@ function formatDateFull(d) {
 export default function GroupeTestsView({ groupeId, accent }) {
   const [joueurs, setJoueurs] = useState([])
   const [loading, setLoading] = useState(true)
+  const [erreur, setErreur] = useState('')
+  const equipeRef = useRef(groupeId) // groupe où une fiche manquante est créée
   const [selectedType, setSelectedType] = useState(null)
   const [selectedPlayerId, setSelectedPlayerId] = useState(null)
   const [expandedId, setExpandedId] = useState(null)
@@ -32,20 +36,18 @@ export default function GroupeTestsView({ groupeId, accent }) {
   const [showAdd, setShowAdd] = useState(false)
   const [addForm, setAddForm] = useState({ joueur_id: '', type: '', valeur: '', date: isoLocal(), notes: '' })
   const [saving, setSaving] = useState(false)
+  const [erreurForm, setErreurForm] = useState('')
 
   useEffect(() => { load() }, [groupeId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
     setLoading(true)
-    const [{ data }, membres] = await Promise.all([
-      supabase
-        .from('groupe_joueurs')
-        .select('id, client_id, prenom, nom, joueur_tests_physiques(*)')
-        .eq('groupe_id', groupeId)
-        .order('nom'),
-      membresDuGroupe(groupeId),
-    ])
-    setJoueurs((data || []).filter(j => !estParti(j, membres)))
+    try {
+      const lu = await chargerJoueurs(groupeId, 'joueur_tests_physiques(*)')
+      equipeRef.current = lu.equipe
+      setJoueurs(lu.joueurs)
+      setErreur('')
+    } catch (e) { console.error(e); setErreur('Impossible de charger les joueurs. Vérifie ta connexion puis réessaie.') }
     setLoading(false)
   }
 
@@ -130,33 +132,46 @@ export default function GroupeTestsView({ groupeId, accent }) {
 
   function openAdd(joueurId) {
     setAddForm({ joueur_id: joueurId || '', type: selectedType || availableTypes[0] || 'vmi', valeur: '', date: isoLocal(), notes: '' })
+    setErreurForm('')
     setShowAdd(true)
   }
+  function openEdit(joueurId, t) {
+    setAddForm({ id: t.id, joueur_id: joueurId, type: t.type, valeur: String(t.valeur).replace('.', ','), date: t.date, notes: t.notes || '' })
+    setErreurForm('')
+    setShowAdd(true)
+  }
+  const fermerAdd = () => quitterSaisie(!addForm.id && !!(addForm.valeur || addForm.notes), () => setShowAdd(false))
 
   async function submitAdd() {
-    if (!addForm.joueur_id || !addForm.type || addForm.valeur === '' || !addForm.date) return
+    const valeur = parseFloat(String(addForm.valeur).replace(',', '.'))
+    const manque = !addForm.joueur_id ? 'Choisis un joueur.' : !(valeur > 0) ? 'Indique le résultat (un nombre).' : !addForm.date ? 'Indique la date du test.' : ''
+    setErreurForm(manque)
+    if (manque || saving) return
     setSaving(true)
-    const { error } = await supabase.from('joueur_tests_physiques').insert({
-      joueur_id: addForm.joueur_id,
-      type: addForm.type,
-      valeur: parseFloat(String(addForm.valeur).replace(',', '.')),
-      date: addForm.date,
-      notes: addForm.notes || null,
-    })
+    try {
+      const ligne = { type: addForm.type, valeur, date: addForm.date, notes: addForm.notes || null }
+      const { error } = addForm.id
+        ? await supabase.from('joueur_tests_physiques').update(ligne).eq('id', addForm.id)
+        : await supabase.from('joueur_tests_physiques').insert({ ...ligne, joueur_id: await assurerFiche(joueurs.find(j => j.id === addForm.joueur_id), equipeRef.current) })
+      if (error) throw error
+    } catch (e) { setSaving(false); setErreurForm('Le résultat n\u2019a pas été enregistré : ' + e.message); return }
     setSaving(false)
-    if (error) { alert(error.message); return }
     setShowAdd(false)
+    informer('Résultat enregistré')
     if (!selectedType) setSelectedType(addForm.type)
     load()
   }
 
   async function supprimerTest(testId) {
-    if (!window.confirm('Supprimer ce résultat ?')) return
-    await supabase.from('joueur_tests_physiques').delete().eq('id', testId)
+    if (!await confirmer('Supprimer ce résultat ?', { action: 'Supprimer', danger: true })) return
+    const { error } = await supabase.from('joueur_tests_physiques').delete().eq('id', testId)
+    if (error) { prevenir('Le résultat n\u2019a pas été supprimé.\n\n' + error.message); return }
     load()
   }
 
   const unit = selectedType ? TYPE_UNITS[selectedType] : ''
+  const surAccent = isLight(accent) ? '#1a1a1a' : '#ffffff'
+  const nb = v => String(v).replace('.', ',')
 
   return (
     <div>
@@ -170,7 +185,7 @@ export default function GroupeTestsView({ groupeId, accent }) {
                 style={{
                   ...S.chip,
                   background: active ? accent : has ? 'white' : '#f9fafb',
-                  color: active ? '#1a1a1a' : has ? '#374151' : '#d1d5db',
+                  color: active ? surAccent : has ? '#374151' : '#d1d5db',
                   borderColor: active ? accent : '#e5e7eb',
                   cursor: has ? 'pointer' : 'default',
                 }}>
@@ -179,11 +194,13 @@ export default function GroupeTestsView({ groupeId, accent }) {
             )
           })}
         </div>
-        <button onClick={() => openAdd(null)} style={{ ...S.btnAdd, background: accent, borderColor: accent }}>+ Ajouter un résultat</button>
+        <button onClick={() => openAdd(null)} style={{ ...S.btnAdd, background: accent, borderColor: accent, color: surAccent }}>+ Ajouter un résultat</button>
       </div>
 
       {loading ? (
         <p style={S.empty}>Chargement…</p>
+      ) : erreur ? (
+        <p style={{ ...S.empty, color: '#b91c1c' }}>{erreur} <button onClick={load} style={S.btnMini}>Réessayer</button></p>
       ) : !selectedType ? (
         <div style={S.panel}>
           <p style={S.empty}>Aucun test physique enregistré pour ce groupe pour l'instant.</p>
@@ -218,32 +235,33 @@ export default function GroupeTestsView({ groupeId, accent }) {
                       const isOpen = expandedId === r.joueur.id
                       return (
                         <Fragment key={r.joueur.id}>
-                          <tr role="button" tabIndex={0} onClick={() => setExpandedId(isOpen ? null : r.joueur.id)} style={{ cursor: r.tests.length > 1 ? 'pointer' : 'default' }}
+                          <tr role="button" tabIndex={0} onClick={() => setExpandedId(isOpen ? null : r.joueur.id)} style={{ cursor: 'pointer' }}
                             onMouseEnter={e => e.currentTarget.style.background = '#fafafa'} onMouseLeave={e => e.currentTarget.style.background = ''}>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', fontWeight: 700, color: '#1a1a1a' }}>
                               {r.joueur.prenom} {r.joueur.nom}
                             </td>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: accent === '#e4f816' ? '#727a0b' : accent }}>
-                              {r.latest.valeur}{unit ? ` ${unit}` : ''}
+                              {nb(r.latest.valeur)}{unit ? ` ${unit}` : ''}
                             </td>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: r.amelioration === null ? '#d1d5db' : r.amelioration > 0 ? '#16a34a' : r.amelioration < 0 ? '#dc2626' : '#9ca3af' }}>
-                              {r.amelioration === null ? '—' : `${r.amelioration > 0 ? '+' : ''}${r.amelioration.toFixed(2)}${unit ? ` ${unit}` : ''}`}
+                              {r.amelioration === null ? '—' : `${r.rawDelta > 0 ? '+' : r.rawDelta < 0 ? '−' : ''}${nb(Math.abs(r.rawDelta).toFixed(2))}${unit ? ` ${unit}` : ''}${r.amelioration > 0 ? ' · mieux' : r.amelioration < 0 ? ' · moins bien' : ''}`}
                             </td>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', color: '#6b7280' }}>
                               {formatDateFull(r.latest.date)}
                             </td>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                              {r.tests.length > 1 && <span style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: 700, marginRight: '0.6rem' }}>{r.tests.length} résultats {isOpen ? '▲' : '▼'}</span>}
+                              <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, marginRight: '0.6rem' }}>{r.tests.length > 1 ? `${r.tests.length} résultats` : 'Détail'} {isOpen ? '▲' : '▼'}</span>
                               <button onClick={e => { e.stopPropagation(); openAdd(r.joueur.id) }} style={S.btnMini}>+ Résultat</button>
                             </td>
                           </tr>
                           {isOpen && r.tests.map(t => (
                             <tr key={t.id} style={{ background: '#fafafa' }}>
                               <td style={{ padding: '0.4rem 1rem 0.4rem 2.25rem', borderBottom: '1px solid #f3f4f6', fontSize: '0.78rem', color: '#6b7280' }}>Historique</td>
-                              <td style={{ padding: '0.4rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontSize: '0.82rem', fontWeight: 700, color: '#374151' }}>{t.valeur}{unit ? ` ${unit}` : ''}</td>
+                              <td style={{ padding: '0.4rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontSize: '0.82rem', fontWeight: 700, color: '#374151' }}>{nb(t.valeur)}{unit ? ` ${unit}` : ''}</td>
                               <td style={{ padding: '0.4rem 1rem', borderBottom: '1px solid #f3f4f6' }}></td>
                               <td style={{ padding: '0.4rem 1rem', borderBottom: '1px solid #f3f4f6', fontSize: '0.78rem', color: '#6b7280' }}>{formatDateFull(t.date)}</td>
                               <td style={{ padding: '0.4rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'right' }}>
+                                <button onClick={e => { e.stopPropagation(); openEdit(r.joueur.id, t) }} style={{ ...S.btnDeleteMini, color: '#374151' }}>Modifier</button>
                                 <button onClick={e => { e.stopPropagation(); supprimerTest(t.id) }} style={S.btnDeleteMini}>Supprimer</button>
                               </td>
                             </tr>
@@ -316,12 +334,12 @@ export default function GroupeTestsView({ groupeId, accent }) {
 
       {/* ── Modale ajout résultat ── */}
       {showAdd && (
-        <div style={S.overlay} onClick={() => setShowAdd(false)}>
+        <div style={S.overlay} onClick={fermerAdd}>
           <div style={S.modal} onClick={e => e.stopPropagation()}>
-            <p style={S.modalTitle}>Ajouter un résultat</p>
+            <p style={S.modalTitle}>{addForm.id ? 'Modifier le résultat' : 'Ajouter un résultat'}</p>
 
             <label style={S.label}>Joueur</label>
-            <select value={addForm.joueur_id} onChange={e => setAddForm(f => ({ ...f, joueur_id: e.target.value }))} style={{ ...S.input, width: '100%', marginBottom: '0.75rem' }}>
+            <select value={addForm.joueur_id} disabled={!!addForm.id} onChange={e => setAddForm(f => ({ ...f, joueur_id: e.target.value }))} style={{ ...S.input, width: '100%', marginBottom: '0.75rem' }}>
               <option value="">— Choisir —</option>
               {joueurs.map(j => <option key={j.id} value={j.id}>{j.prenom} {j.nom}</option>)}
             </select>
@@ -333,8 +351,8 @@ export default function GroupeTestsView({ groupeId, accent }) {
 
             <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem' }}>
               <div style={{ flex: 1 }}>
-                <label style={S.label}>Résultat{unit ? ` (${TYPE_UNITS[addForm.type]})` : ''}</label>
-                <input value={addForm.valeur} onChange={e => setAddForm(f => ({ ...f, valeur: e.target.value }))} placeholder="ex : 18,5" style={{ ...S.input, width: '100%' }} />
+                <label style={S.label}>Résultat{TYPE_UNITS[addForm.type] ? ` (${TYPE_UNITS[addForm.type]})` : ''}</label>
+                <input value={addForm.valeur} onChange={e => setAddForm(f => ({ ...f, valeur: e.target.value }))} inputMode="decimal" placeholder="ex : 18,5" style={{ ...S.input, width: '100%' }} />
               </div>
               <div style={{ flex: 1 }}>
                 <label style={S.label}>Date</label>
@@ -345,9 +363,10 @@ export default function GroupeTestsView({ groupeId, accent }) {
             <label style={S.label}>Note (optionnel)</label>
             <input value={addForm.notes} onChange={e => setAddForm(f => ({ ...f, notes: e.target.value }))} placeholder="ex : test réalisé en intérieur" style={{ ...S.input, width: '100%', marginBottom: '1rem' }} />
 
+            {erreurForm && <p role="alert" style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', fontWeight: 600, color: '#dc2626' }}>{erreurForm}</p>}
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button onClick={() => setShowAdd(false)} style={S.btnSecondary}>Annuler</button>
-              <button onClick={submitAdd} disabled={saving} style={{ ...S.btnPrimary, background: accent, opacity: saving ? 0.7 : 1 }}>
+              <button onClick={submitAdd} disabled={saving} style={{ ...S.btnPrimary, background: accent, color: surAccent, opacity: saving ? 0.7 : 1 }}>
                 {saving ? 'Enregistrement…' : 'Enregistrer'}
               </button>
             </div>

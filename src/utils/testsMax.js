@@ -21,3 +21,12 @@ export async function testPourExercice(nomExercice) {
   if (error) throw error
   return data
 }
+
+// Tests chronométrés (sprint, navette, course) : un temps plus bas est meilleur.
+// Une tenue (gainage, planche, chaise) se mesure aussi en secondes, mais plus
+// c'est long, mieux c'est. Le réglage du coach sur le test passe avant.
+export function plusBasMieux(t) {
+  if (t?.plus_bas_mieux != null) return t.plus_bas_mieux
+  return /^(s|sec|secondes?|min|mn|minutes?|ms|["'″′])$/i.test((t?.unite || '').trim())
+    && !/gainage|planche|chaise|suspension|maintien|tenue|isom|équilibre|equilibre|apn/i.test(t?.nom || '')
+}

@@ -20,3 +20,11 @@ export const joursEntre = (a, b = new Date()) => Math.round((jourLocal(b) - jour
 
 // Semaine (1, 2, 3…) d'un cycle ou d'un plan commencé à `debut`
 export const semaineDepuis = (debut, date = new Date()) => debut ? Math.max(1, Math.floor(joursEntre(debut, date) / 7) + 1) : 1
+
+// Même jour n mois plus tard, sans déborder (31 janvier + 1 mois = 28 ou 29 février)
+export function moisApres(iso, n) {
+  const d = jourLocal(iso), jour = d.getDate()
+  d.setDate(1); d.setMonth(d.getMonth() + n)
+  d.setDate(Math.min(jour, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()))
+  return isoLocal(d)
+}

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { getActiveBlessure } from './BlessureButton'
+import { blessesParGroupe } from '../utils/effectif'
+import { seulementRemplis } from '../utils/wellness'
 import { isoLocal } from '../utils/dates'
+import { prevenir } from './Dialogue'
 
 // Page d'un club : une carte par équipe (sous-groupes, prochain entraînement,
 // joueurs, wellness du jour, blessés). Le club ne porte ni calendrier, ni
@@ -12,6 +14,7 @@ export default function ClubEquipes({ club, equipes, onCree }) {
   const [infos, setInfos] = useState({}) // { equipeId: { joueurs, wellness, blesses, prochain, sousGroupes: [{ nom, n }] } }
   const [ajout, setAjout] = useState(false)
   const [nom, setNom] = useState('')
+  const [envoi, setEnvoi] = useState(false)
 
   useEffect(() => { charger() }, [equipes]) // eslint-disable-line
 
@@ -28,23 +31,20 @@ export default function ClubEquipes({ club, equipes, onCree }) {
     const sgIds = (sgs || []).map(s => s.id)
     const [{ data: sgMembres }, { data: joueurs }, { data: wellness }] = await Promise.all([
       sgIds.length ? supabase.from('groupe_membres').select('groupe_id, client_id').in('groupe_id', sgIds) : { data: [] },
-      supabase.from('groupe_joueurs').select('groupe_id, client_id, prenom, nom, joueur_blessures(statut, date_debut)')
+      supabase.from('groupe_joueurs').select('id, groupe_id, client_id, prenom, nom, joueur_blessures(statut, a_confirmer, date_debut)')
         .in('groupe_id', [...ids, ...sgIds]),
-      supabase.from('wellness').select('client_id').eq('date', today)
+      seulementRemplis(supabase.from('wellness').select('client_id')).eq('date', today)
         .in('client_id', [...new Set((membres || []).map(m => m.client_id))]),
     ])
     const remplis = new Set((wellness || []).map(w => w.client_id))
-    const equipeDe = id => sgs?.find(s => s.id === id)?.parent_id || id
+    const blesses = blessesParGroupe([...equipes, ...(sgs || [])], [...(membres || []), ...(sgMembres || [])], joueurs || [])
     const res = {}
     for (const e of equipes) {
       const cl = (membres || []).filter(m => m.groupe_id === e.id).map(m => m.client_id)
-      const blesses = new Set((joueurs || [])
-        .filter(j => equipeDe(j.groupe_id) === e.id && (!j.client_id || cl.includes(j.client_id)) && getActiveBlessure(j.joueur_blessures))
-        .map(j => j.client_id || `${j.prenom} ${j.nom}`))
       res[e.id] = {
         joueurs: cl.length,
         wellness: cl.filter(c => remplis.has(c)).length,
-        blesses: blesses.size,
+        blesses: blesses[e.id].length,
         prochain: (evts || []).find(ev => ev.groupe_id === e.id) || null,
         sousGroupes: (sgs || []).filter(s => s.parent_id === e.id)
           .map(s => ({ id: s.id, nom: s.nom, n: (sgMembres || []).filter(m => m.groupe_id === s.id).length })),
@@ -54,18 +54,20 @@ export default function ClubEquipes({ club, equipes, onCree }) {
   }
 
   async function creer() {
-    if (!nom.trim()) return
+    if (!nom.trim() || envoi) return
+    setEnvoi(true)
     const { error } = await supabase.from('groupes').insert([{
       nom: nom.trim(), type: 'equipe', parent_id: club.id,
       couleur: club.couleur || null, couleur_secondaire: club.couleur_secondaire || null, logo_url: club.logo_url || null,
     }])
-    if (error) { alert(error.message); return }
+    setEnvoi(false)
+    if (error) { prevenir('L’équipe n’a pas été créée. Réessaie.'); return }
     setNom(''); setAjout(false)
     onCree()
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '1.25rem' }}>
       {equipes.map(e => {
         const i = infos[e.id]
         return (
@@ -98,7 +100,7 @@ export default function ClubEquipes({ club, equipes, onCree }) {
           <input autoFocus value={nom} onChange={e => setNom(e.target.value)} onKeyDown={e => e.key === 'Enter' && creer()}
             placeholder="Nom de l'équipe..." style={S.input} />
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button onClick={creer} style={S.btnPrimary}>Créer</button>
+            <button onClick={creer} disabled={envoi || !nom.trim()} style={{ ...S.btnPrimary, opacity: envoi || !nom.trim() ? 0.5 : 1 }}>Créer</button>
             <button onClick={() => { setAjout(false); setNom('') }} style={S.btnSecondary}>Annuler</button>
           </div>
         </div>

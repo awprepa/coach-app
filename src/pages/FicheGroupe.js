@@ -5,16 +5,20 @@ import { extractColorsFromImage } from '../utils/colorExtract'
 import CropLogoModal from '../components/CropLogoModal'
 import CalendrierSaison, { EffectifView, GroupesNiveauView } from './CalendrierSaison'
 import GroupeIntensite from '../components/GroupeIntensite'
-import { formatRetour, getActiveBlessure } from '../components/BlessureButton'
+import { formatRetour } from '../components/BlessureButton'
 import GroupeTestsView from '../components/GroupeTestsView'
 import GroupeBlessuresView from '../components/GroupeBlessuresView'
 import GroupeClassementView from '../components/GroupeClassementView'
 import ClubEquipes from '../components/ClubEquipes'
 import Icon from '../components/Icon'
+import { confirmer, demander, informer, prevenir, quitterSaisie } from '../components/Dialogue'
 import { isoLocal, joursEntre } from '../utils/dates'
+import { sansAccent } from '../utils/texte'
 import { rangerParPoste } from '../utils/rangerParPoste'
-import { MESSAGE_RETRAIT, retirerDuGroupe } from '../utils/effectif'
+import { MESSAGE_RETRAIT, retirerDuGroupe, blessureConfirmee, chargerJoueurs } from '../utils/effectif'
 import { lireSeancesProgramme, mettreAJourCopieGroupe, remplirNouveauProgramme } from '../utils/cyclesModeles'
+import { enLots } from '../utils/toutesLesLignes'
+import { bilanRempli, motifWellness, moyenneWellness, sur4 } from '../utils/wellness'
 
 const PALETTE_SG = ['#6366f1','#ec4899','#f59e0b','#10b981','#3b82f6','#ef4444','#8b5cf6','#06b6d4','#e4f816','#f97316']
 
@@ -77,6 +81,8 @@ export default function FicheGroupe() {
   const [eventsCountMap, setEventsCountMap] = useState({}) // { client_id: nb événements cette semaine }
   const [programmes, setProgrammes]       = useState([])
   const [loading, setLoading]             = useState(true)
+  const [panne, setPanne]                 = useState(false)
+  const [clubs, setClubs]                 = useState([]) // clubs auxquels rattacher l'équipe
 
   // Modales
   const [editOpen, setEditOpen]           = useState(false)
@@ -124,11 +130,14 @@ export default function FicheGroupe() {
   const [effectifOpen, setEffectifOpen]   = useState(false)
   const [membreSearch, setMembreSearch]   = useState('')
   const [posteMap, setPosteMap]           = useState({}) // { client_id: nom du poste principal }
-  const [rosterClientIds, setRosterClientIds] = useState(new Set()) // client_id présents dans l'effectif (groupe_joueurs)
   const [openJoueurClientId, setOpenJoueurClientId] = useState(null) // déclenche l'ouverture du profil groupe depuis Membres
   const [membreFiltre, setMembreFiltre]   = useState('tous') // 'tous' | 'surveiller'
   const [rangement, setRangement]         = useState([]) // joueurs rangés automatiquement en Avants / 3/4
+  const [signales, setSignales]           = useState([]) // joueurs qui ont signalé une blessure à confirmer
   const [blesses, setBlesses]             = useState([]) // joueurs blessés du groupe [{ nomComplet, description, duree_estimee, date_retour_prevue }]
+
+  const estClub = groupe?.type === 'club'
+  const estSG = !!(parent && parent.type !== 'club')
 
   // ── Chargement ────────────────────────────────────────────────────────────
   // Passer d'un onglet (équipe / sous-groupe) à l'autre recharge sans écran de chargement
@@ -138,26 +147,21 @@ export default function FicheGroupe() {
   }, [id]) // eslint-disable-line
   useEffect(() => { if (idsCal.length) loadMonthEvents() }, [idsCal, calMonth]) // eslint-disable-line
 
+  const idCourant = useRef(id)
+  idCourant.current = id
   async function load(silent = false, dejaRange = false) {
     if (!silent) setLoading(true)
+    const perime = () => idCourant.current !== id // on a changé d'onglet pendant le chargement
     const [{ data: g }, { data: sg }, { data: gm }, { data: progs }] = await Promise.all([
       supabase.from('groupes').select('*').eq('id', id).single(),
       supabase.from('groupes').select('*').eq('parent_id', id).order('created_at'),
       supabase.from('groupe_membres').select('client_id, clients(id, prenom, nom, offre, date_fin)').eq('groupe_id', id),
       supabase.from('programmes').select('*, seances(count)').eq('groupe_id', id).is('template_id', null).order('created_at', { ascending: false }),
     ])
-    // Traiter les anciennes couleurs par défaut comme "aucune couleur"
-    const couleurEffective = (g?.couleur && g.couleur !== '#333333') ? g.couleur : null
-    const couleur2Effective = (g?.couleur_secondaire && g.couleur_secondaire !== '#e4f816') ? g.couleur_secondaire : null
-    const cleanedG = g ? { ...g, couleur: couleurEffective, couleur_secondaire: couleur2Effective } : g
-    // Nettoyer en DB si nécessaire
-    if (g && (g.couleur !== couleurEffective || g.couleur_secondaire !== couleur2Effective)) {
-      await supabase.from('groupes').update({ couleur: couleurEffective, couleur_secondaire: couleur2Effective }).eq('id', g.id)
-    }
-    setGroupe(cleanedG)
-    setEditForm({ nom: cleanedG?.nom || '', couleur: cleanedG?.couleur || '', couleur_secondaire: cleanedG?.couleur_secondaire || '', monclubhouse_url: cleanedG?.monclubhouse_url || '', monclubhouse_competition: cleanedG?.monclubhouse_competition || '', monclubhouse_competition_espoirs: cleanedG?.monclubhouse_competition_espoirs || '' })
-    setEditLogoFile(null)
-    setEditLogoPreview(null)
+    if (perime()) return
+    setPanne(!g)
+    if (!g) { setLoading(false); return }
+    setGroupe(g)
     setSousGroupes(sg || [])
     let membresList = (gm || []).map(r => r.clients).filter(Boolean)
     // Un club regroupe les joueurs de toutes ses équipes : ses membres sont
@@ -181,6 +185,7 @@ export default function FicheGroupe() {
     if (g?.parent_id) {
       ({ data: p } = await supabase.from('groupes').select('id, nom, type, logo_url, monclubhouse_url, monclubhouse_competition, monclubhouse_competition_espoirs').eq('id', g.parent_id).single())
     }
+    if (perime()) return
     setParent(p)
     const estSG = !!(p && p.type !== 'club')
     const lies = estSG ? [id, p.id] : [id]
@@ -199,10 +204,11 @@ export default function FicheGroupe() {
       nEquipe = idsEquipe.size
     }
     // Avants / 3/4 rangés automatiquement selon le poste rempli dans l'app
-    if (!dejaRange && equipe?.type === 'equipe' && freres.length) {
+    if (!dejaRange && equipe && equipe.type !== 'club' && freres.length) {
       const faits = await rangerParPoste(equipe.id, freres)
       if (faits.length) {
         const { data: cl } = await supabase.from('clients').select('id, prenom, nom').in('id', faits.map(f => f.client_id))
+        if (perime()) return
         setRangement(faits.map(f => {
           const c = (cl || []).find(x => x.id === f.client_id)
           return { ...f, nom: c ? `${c.prenom} ${c.nom}` : 'Joueur' }
@@ -218,6 +224,7 @@ export default function FicheGroupe() {
       const nomSG = freres.find(x => x.id === r.groupe_id)?.nom
       if (nomSG) (parClient[r.client_id] ||= []).push(nomSG)
     }
+    if (perime()) return
     setSgParClient(parClient)
     setOnglets(g?.type === 'club' || !freres.length ? null : {
       equipe: { id: equipe.id, nom: equipe.nom, n: nEquipe },
@@ -225,47 +232,39 @@ export default function FicheGroupe() {
       sans: [...idsEquipe].filter(c => !parClient[c]).length,
     })
 
-    const idsJoueurs = estSG ? lies : [id, ...(sg || []).map(x => x.id)]
-    const { data: joueursTous } = await supabase
-      .from('groupe_joueurs').select('groupe_id, client_id, prenom, nom, joueur_postes(poste, is_primary), joueur_blessures(statut, description, duree_estimee, date_retour_prevue)')
-      .in('groupe_id', idsJoueurs).not('client_id', 'is', null)
-    // Une fiche par joueur : celle du groupe affiché d'abord, sinon celle de l'équipe ou d'un sous-groupe
-    const idsMembres = new Set(membresList.map(m => m.id))
-    const joueursData = []
-    const vusJ = new Set()
-    for (const j of [...(joueursTous || [])].sort((a, b) => (b.groupe_id === id) - (a.groupe_id === id))) {
-      if (!idsMembres.has(j.client_id) || vusJ.has(j.client_id)) continue
-      vusJ.add(j.client_id); joueursData.push(j)
+    // Une ligne par joueur, fiches de l'équipe et de ses sous-groupes réunies
+    if (g?.type !== 'club') {
+      try {
+        const { joueurs } = await chargerJoueurs(id, 'joueur_blessures(statut, a_confirmer, date_debut, description, duree_estimee, date_retour_prevue)')
+        if (perime()) return
+        const pMap = {}
+        for (const j of joueurs) {
+          const postes = j.joueur_postes || []
+          const primary = postes.find(p => p.is_primary) || postes[0]
+          if (j.client_id && primary) pMap[j.client_id] = POSTE_NOMS[primary.poste] || `Poste ${primary.poste}`
+        }
+        setPosteMap(pMap)
+        setSignales(joueurs.filter(j => (j.joueur_blessures || []).some(b => b.statut !== 'ok' && b.a_confirmer)).map(j => j.client_id))
+        setBlesses(joueurs.map(j => ({ j, bl: blessureConfirmee(j) })).filter(({ bl }) => bl).map(({ j, bl }) => ({
+          clientId: j.client_id,
+          nomComplet: `${j.prenom || ''} ${j.nom || ''}`.trim() || 'Joueur',
+          description: bl.description,
+          duree_estimee: bl.duree_estimee,
+          date_retour_prevue: bl.date_retour_prevue,
+        })))
+      } catch (e) { console.error('[FicheGroupe] effectif', e) }
     }
-    const pMap = {}
-    for (const j of joueursData) {
-      if (!j.client_id) continue
-      const postes = j.joueur_postes || []
-      const primary = postes.find(p => p.is_primary) || postes[0]
-      if (primary) pMap[j.client_id] = POSTE_NOMS[primary.poste] || `Poste ${primary.poste}`
-    }
-    setPosteMap(pMap)
-    setRosterClientIds(new Set((joueursTous || []).filter(j => j.groupe_id === id).map(j => j.client_id)))
-    setBlesses(joueursData
-      .map(j => ({ j, bl: getActiveBlessure(j.joueur_blessures) }))
-      .filter(({ bl }) => bl)
-      .map(({ j, bl }) => ({
-        clientId: j.client_id,
-        nomComplet: `${j.prenom || ''} ${j.nom || ''}`.trim() || 'Joueur',
-        description: bl.description,
-        duree_estimee: bl.duree_estimee,
-        date_retour_prevue: bl.date_retour_prevue,
-      })))
 
     // Dernier wellness de chaque membre
     const memberIds = membresList.map(m => m.id)
     if (memberIds.length > 0) {
-      const { data: wRows } = await supabase
-        .from('wellness').select('*')
-        .in('client_id', memberIds)
-        .order('date', { ascending: false })
+      // Au-delà de 60 jours, un wellness n'apprend plus rien sur l'état du joueur
+      const depuis = new Date(); depuis.setDate(depuis.getDate() - 60)
+      const wRows = (await enLots('wellness', '*', 'client_id', memberIds, q => q.gte('date', isoLocal(depuis))).catch(() => []))
+        .filter(bilanRempli).sort((a, b) => b.date.localeCompare(a.date))
+      if (perime()) return
       const wMap = {}
-      for (const w of (wRows || [])) { if (!wMap[w.client_id]) wMap[w.client_id] = w }
+      for (const w of wRows) { if (!wMap[w.client_id]) wMap[w.client_id] = w }
       setWellnessMap(wMap)
 
       // Nombre d'événements ajoutés au calendrier cette semaine, par membre
@@ -290,16 +289,17 @@ export default function FicheGroupe() {
     setClassementSrc(src)
     if (src) {
       const { data: cls } = await supabase.from('classements_ffr').select('*').eq('groupe_id', src.id).order('position')
+      if (perime()) return
       setClassementFFR(cls || [])
       // Sync auto en arrière-plan (au plus une fois toutes les 3h par groupe) pour que le
       // classement se mette à jour sans que le coach ait besoin d'aller cliquer "Sync" ailleurs.
       const throttleKey = `ffrSync_${src.id}`
       const lastSync = Number(localStorage.getItem(throttleKey) || 0)
       if (Date.now() - lastSync > 3 * 60 * 60 * 1000) {
-        localStorage.setItem(throttleKey, String(Date.now()))
         supabase.functions.invoke('sync-ffr', { body: { groupe_id: src.id } })
+          .then(({ error }) => { if (error) throw error; localStorage.setItem(throttleKey, String(Date.now())) })
           .then(() => supabase.from('classements_ffr').select('*').eq('groupe_id', src.id).order('position'))
-          .then(res => { if (res?.data) setClassementFFR(res.data) })
+          .then(res => { if (res?.data && !perime()) setClassementFFR(res.data) })
           .catch(() => {})
       }
     } else {
@@ -311,6 +311,7 @@ export default function FicheGroupe() {
     const { data: nextEvts } = await supabase.from('groupe_evenements')
       .select('*').in('groupe_id', lies).eq('type', 'entrainement')
       .gte('date', todayISO).order('date').order('heure').limit(1)
+    if (perime()) return
     const nextEvt = nextEvts?.[0] || null
     if (nextEvt) {
       const { data: blocsData } = await supabase.from('groupe_seance_blocs')
@@ -338,6 +339,7 @@ export default function FicheGroupe() {
       supabase.from('groupe_evenements').select('date, heure, titre, adversaire, domicile').in('groupe_id', lies).eq('type', 'match')
         .gte('date', todayISO).order('date').limit(1),
     ])
+    if (perime()) return
     const f = mFFR?.[0], e = mEv?.[0]
     const matchs = [
       f && { date: f.date_match, heure: f.heure, adversaire: f.est_domicile ? f.equipe_ext : f.equipe_dom, domicile: f.est_domicile },
@@ -345,7 +347,7 @@ export default function FicheGroupe() {
     ].filter(Boolean).sort((a, b) => a.date.localeCompare(b.date))
     setProchainMatch(matchs[0] || null)
 
-    if (!silent) setLoading(false)
+    setLoading(false)
   }
 
   // ── Mini calendrier — évènements du mois affiché ────────────────────────────
@@ -407,14 +409,24 @@ export default function FicheGroupe() {
     setEditPickingFor(null)
   }
 
+  const formDuGroupe = () => ({ nom: groupe.nom || '', couleur: groupe.couleur || '', couleur_secondaire: groupe.couleur_secondaire || '', parent_id: groupe.parent_id || '', monclubhouse_url: groupe.monclubhouse_url || '', monclubhouse_competition: groupe.monclubhouse_competition || '', monclubhouse_competition_espoirs: groupe.monclubhouse_competition_espoirs || '' })
+  async function ouvrirEdition() {
+    setEditForm(formDuGroupe())
+    setEditLogoFile(null); setEditLogoPreview(null); setEditPickingFor(null)
+    setEditOpen(true)
+    const { data } = await supabase.from('groupes').select('id, nom').eq('type', 'club').order('nom')
+    setClubs(data || [])
+  }
+
   async function sauvegarderGroupe() {
+    if (!editForm.nom.trim()) { prevenir('Donne un nom au groupe.'); return }
     setSaving(true)
     let logoUrl = groupe?.logo_url || null
     if (editLogoFile) {
       const ext  = editLogoFile.name.split('.').pop()
       const path = `groupe-${id}-${Date.now()}.${ext}`
       const { error: upErr } = await supabase.storage.from('groupe-logos').upload(path, editLogoFile, { upsert: true })
-      if (upErr) { alert('Erreur upload : ' + upErr.message); setSaving(false); return }
+      if (upErr) { prevenir('Le logo n\u2019a pas été envoyé. Réessaie.'); setSaving(false); return }
       logoUrl = supabase.storage.from('groupe-logos').getPublicUrl(path).data.publicUrl
     }
     const { error } = await supabase.from('groupes').update({
@@ -422,19 +434,21 @@ export default function FicheGroupe() {
       couleur: editForm.couleur || null,
       couleur_secondaire: editForm.couleur_secondaire || null,
       logo_url: logoUrl,
+      ...(estClub || estSG ? {} : { parent_id: editForm.parent_id || null, type: 'equipe' }),
       monclubhouse_url: editForm.monclubhouse_url?.trim() || null,
       monclubhouse_competition: editForm.monclubhouse_competition?.trim() || null,
       monclubhouse_competition_espoirs: editForm.monclubhouse_competition_espoirs?.trim() || null,
     }).eq('id', id)
-    if (error) { alert(error.message); setSaving(false); return }
-    await load()
+    if (error) { prevenir('Le groupe n\u2019a pas été modifié. Réessaie.'); setSaving(false); return }
+    await load(true)
     setEditOpen(false)
     setSaving(false)
   }
 
   // ── Sous-groupes ───────────────────────────────────────────────────────────
   async function creerSousGroupe() {
-    if (!newSGNom.trim()) return
+    if (!newSGNom.trim() || saving) return
+    setSaving(true)
     // Hérite des couleurs/logo du groupe principal par défaut (identité visuelle
     // commune dans le calendrier, la projection, le classement...) — la pastille
     // sélectionnée ci-dessus permet de le distinguer visuellement si besoin.
@@ -447,16 +461,23 @@ export default function FicheGroupe() {
         parent_id: id,
         type: groupe?.type === 'club' ? 'equipe' : 'sous_groupe',
       }]).select().single()
-    if (error) { alert(error.message); return }
+    setSaving(false)
+    if (error) { prevenir('Le sous-groupe n\u2019a pas été créé. Réessaie.'); return }
     setNewSGNom('')
     setShowAddSG(false)
     navigate(`/groupe/${data.id}`)
   }
 
   async function supprimerGroupe() {
-    if (!window.confirm(`Supprimer le groupe "${groupe?.nom}" ? Les membres redeviendront des clients individuels.`)) return
-    await supabase.from('groupes').delete().eq('id', id)
-    navigate(parent ? `/groupe/${parent.id}` : '/clients')
+    const dessous = sousGroupes.length ? `\n· ses ${sousGroupes.length} ${estClub ? 'équipes, avec leurs sous-groupes' : 'sous-groupes'} : ${sousGroupes.map(x => x.nom).join(', ')}` : ''
+    const saisie = await demander(
+      `Supprimer « ${groupe.nom} » ?\n\nSeront effacés pour toujours :${dessous}\n· le calendrier, les séances de terrain et les notes RPE\n· l'effectif, les blessures et les tests\n· les programmes du groupe et le classement FFR\n\nLes joueurs gardent leur compte.\n\nPour confirmer, écris le nom du groupe.`,
+      '', { action: 'Supprimer', danger: true, exemple: groupe.nom })
+    if (saisie === null) return
+    if (saisie.trim().toLowerCase() !== groupe.nom.trim().toLowerCase()) { prevenir('Le nom ne correspond pas : rien n\u2019a été supprimé.'); return }
+    const { error } = await supabase.from('groupes').delete().eq('id', id)
+    if (error) { prevenir('Le groupe n\u2019a pas été supprimé.\n\n' + error.message); return }
+    navigate(parent ? `/groupe/${parent.id}` : '/groupes')
   }
 
   // ── Membres ────────────────────────────────────────────────────────────────
@@ -465,11 +486,19 @@ export default function FicheGroupe() {
   // qui n'y sont pas.
   async function ouvrirAddMembre() {
     if (parent && parent.type !== 'club') return ouvrirTransfererMembre()
-    // Charger tous les clients qui ne sont dans AUCUN groupe
-    const { data: tousMembres } = await supabase.from('groupe_membres').select('client_id')
-    const membresIds = new Set((tousMembres || []).map(m => m.client_id))
-    const { data: allClients } = await supabase.from('clients').select('id, prenom, nom, offre').order('nom')
-    const dispo = (allClients || []).filter(c => !membresIds.has(c.id))
+    // Tous les clients actifs absents de cette équipe. Ceux d'un autre groupe sont
+    // proposés aussi, avec le nom de leur groupe.
+    const [{ data: lignes }, { data: allClients, error }] = await Promise.all([
+      supabase.from('groupe_membres').select('client_id, groupes(nom, type)'),
+      supabase.from('clients').select('id, prenom, nom, offre, actif').order('nom'),
+    ])
+    if (error) { prevenir('Les clients n\u2019ont pas pu être chargés. Réessaie.'); return }
+    const dedans = new Set(membres.map(m => m.id))
+    const groupesDe = {}
+    for (const l of lignes || []) if (l.groupes && l.groupes.type !== 'sous_groupe') (groupesDe[l.client_id] ||= []).push(l.groupes.nom)
+    const dispo = (allClients || []).filter(c => c.actif !== false && !dedans.has(c.id))
+      .map(c => ({ ...c, autres: groupesDe[c.id] }))
+      .sort((a, b) => !!a.autres - !!b.autres)
     setCandidats(dispo)
     setSearchMembre('')
     setSelectedCandidats(new Set())
@@ -510,15 +539,25 @@ export default function FicheGroupe() {
 
   async function ajouterMembresSelectionnes() {
     if (parent && parent.type !== 'club') return transfererMembresSelectionnes()
-    if (!selectedCandidats.size) return
+    if (!selectedCandidats.size || addingMembres) return
     setAddingMembres(true)
     const newIds = [...selectedCandidats]
     const rows = newIds.map(clientId => ({ groupe_id: id, client_id: clientId }))
     const { error } = await supabase.from('groupe_membres').insert(rows)
-    if (error) { setAddingMembres(false); alert(error.message); return }
+    if (error) { setAddingMembres(false); prevenir('Les joueurs n\u2019ont pas été ajoutés. Réessaie.'); return }
 
-    // Passer l'offre à 'club' pour chaque nouveau membre
-    await supabase.from('clients').update({ offre: 'club' }).in('id', newIds)
+    // Offre « Club » pour ceux qui n'en ont pas ; une offre déjà choisie n'est
+    // jamais changée sans demander.
+    const choisis = candidats.filter(c => newIds.includes(c.id))
+    let versClub = choisis.filter(c => !c.offre)
+    const autreOffre = choisis.filter(c => c.offre && c.offre !== 'club')
+    if (autreOffre.length && await confirmer(
+      `${autreOffre.length > 1 ? 'Ces joueurs ont' : 'Ce joueur a'} déjà une autre offre\n\n${autreOffre.map(c => `${c.prenom} ${c.nom} : ${OFFRES[c.offre]?.label || c.offre}`).join('\n')}\n\nLa garder, ou passer en offre « Club » ?`,
+      { action: 'Garder', annuler: 'Passer en Club' }) === false) versClub = [...versClub, ...autreOffre]
+    if (versClub.length) {
+      const { error: e2 } = await supabase.from('clients').update({ offre: 'club' }).in('id', versClub.map(c => c.id))
+      if (e2) prevenir('Les joueurs sont ajoutés, mais leur offre n\u2019a pas été changée.')
+    }
 
     setAddingMembres(false)
     setShowAddMembre(false)
@@ -526,6 +565,22 @@ export default function FicheGroupe() {
 
     // Rafraîchir les données sans passer par le spinner (silent)
     await load(true)
+    proposerProgrammes(newIds)
+  }
+
+  // Proposer les programmes du groupe aux joueurs qui viennent d'arriver
+  async function proposerProgrammes(clientIds) {
+    const { data: progs } = await supabase
+      .from('programmes')
+      .select('id, nom, semaines, date_debut')
+      .eq('groupe_id', id)
+      .is('template_id', null)
+      .order('created_at', { ascending: false })
+    if (!progs?.length) return
+    setNewMembresIds(clientIds)
+    setProgsDispos(progs)
+    setSelectedProgsForNew(new Set(progs.map(p => p.id)))
+    setShowPushToNew(true)
   }
 
   // Ajoute des joueurs déjà présents dans le groupe principal à ce sous-groupe.
@@ -534,32 +589,19 @@ export default function FicheGroupe() {
   // un autre découpage), et continue d'apparaître dans le calendrier/l'effectif
   // du groupe principal.
   async function transfererMembresSelectionnes() {
-    if (!selectedCandidats.size) return
+    if (!selectedCandidats.size || addingMembres) return
     setAddingMembres(true)
     const clientIds = [...selectedCandidats]
 
     const rows = clientIds.map(clientId => ({ groupe_id: id, client_id: clientId }))
     const { error } = await supabase.from('groupe_membres').insert(rows)
-    if (error) { setAddingMembres(false); alert(error.message); return }
+    if (error) { setAddingMembres(false); prevenir('Les joueurs n\u2019ont pas été ajoutés. Réessaie.'); return }
 
     setAddingMembres(false)
     setShowAddMembre(false)
     setSelectedCandidats(new Set())
     await load(true)
-
-    // Proposer de pousser les programmes existants aux nouveaux membres
-    const { data: progs } = await supabase
-      .from('programmes')
-      .select('id, nom, semaines, date_debut')
-      .eq('groupe_id', id)
-      .is('template_id', null)
-      .order('created_at', { ascending: false })
-    if (progs?.length > 0) {
-      setNewMembresIds(clientIds)
-      setProgsDispos(progs)
-      setSelectedProgsForNew(new Set(progs.map(p => p.id)))
-      setShowPushToNew(true)
-    }
+    proposerProgrammes(clientIds)
   }
 
   // Copie complète d'un programme du groupe pour un joueur
@@ -583,11 +625,9 @@ export default function FicheGroupe() {
     const sansDate = progsToPush.filter(p => !p.date_debut)
     if (sansDate.length > 0) {
       const noms = sansDate.map(p => `« ${p.nom} »`).join(', ')
-      const ok = window.confirm(
-        `${noms} n'a pas de date de début : la copie du nouveau membre ne sera alignée sur aucune période ` +
-        `(il ne commencera ni ne finira en même temps que le groupe).\n\n` +
-        `Conseil : annule, ouvre le programme et fixe sa date de début, puis recommence.\n\n` +
-        `Continuer quand même ?`
+      const ok = await confirmer(
+        `${noms} : pas de date de début\n\nLa copie des nouveaux membres ne commencera pas en même temps que le groupe.\n\nLe mieux : ouvre le programme, fixe sa date de début, puis recommence.`,
+        { action: 'Envoyer quand même' }
       )
       if (!ok) { setPushingToNew(false); return }
     }
@@ -599,7 +639,7 @@ export default function FicheGroupe() {
       .select('client_id, template_id')
       .in('template_id', templateIds)
       .in('client_id', newMembresIds)
-    if (errCopies) { alert(errCopies.message); setPushingToNew(false); return }
+    if (errCopies) { prevenir('Rien n\u2019a été envoyé. Réessaie.'); setPushingToNew(false); return }
     const alreadyHas = new Set((existingCopies || []).map(r => `${r.client_id}:${r.template_id}`))
 
     let echecs = 0
@@ -618,7 +658,7 @@ export default function FicheGroupe() {
         catch (e) { echecs++; console.error('[FicheGroupe]', e.message) }
       }
     }
-    if (echecs) alert(`${echecs} programme${echecs > 1 ? 's' : ''} non envoyé${echecs > 1 ? 's' : ''}. Vérifie ta connexion puis utilise « Pousser » sur le programme : les joueurs déjà servis sont ignorés.`)
+    if (echecs) prevenir(`${echecs} programme${echecs > 1 ? 's' : ''} non envoyé${echecs > 1 ? 's' : ''}. Vérifie ta connexion puis utilise « Pousser » sur le programme : les joueurs déjà servis sont ignorés.`)
 
     setPushingToNew(false)
     setShowPushToNew(false)
@@ -628,22 +668,22 @@ export default function FicheGroupe() {
   }
 
   async function retirerMembre(clientId) {
-    if (!window.confirm(MESSAGE_RETRAIT)) return
+    if (!await confirmer(MESSAGE_RETRAIT, { action: 'Retirer', danger: true })) return
     try { await retirerDuGroupe(id, clientId) }
-    catch (e) { alert(`Le joueur n'a pas été retiré : ${e.message}`); return }
+    catch (e) { prevenir(`Le joueur n'a pas été retiré : ${e.message}`); return }
     setMembres(prev => prev.filter(m => m.id !== clientId))
   }
 
   // ── Programmes — Pousser à tous ────────────────────────────────────────────
   async function pousserATous(prog) {
-    if (membres.length === 0) { alert('Ce groupe n\'a aucun membre.'); return }
-    if (!window.confirm(`Envoyer "${prog.nom}" aux ${membres.length} membre(s) du groupe ?\nChaque membre recevra sa propre copie.`)) return
+    if (membres.length === 0) { prevenir('Ce groupe n\'a aucun membre.'); return }
+    if (!await confirmer(`Envoyer « ${prog.nom} » aux ${membres.length} joueurs du groupe ?\n\nChacun reçoit sa propre copie. Ceux qui l'ont déjà ne la reçoivent pas en double.`, { action: 'Envoyer' })) return
 
     setPushLoading(prog.id)
 
     let seances
     try { seances = await lireSeancesProgramme(prog.id) }
-    catch (e) { setPushLoading(null); alert(`Rien n'a été envoyé : ${e.message}`); return }
+    catch (e) { setPushLoading(null); prevenir(`Rien n'a été envoyé : ${e.message}`); return }
 
     // Anti-doublon : membres qui ont déjà une copie de ce programme
     const { data: existingCopies, error: errCopies } = await supabase
@@ -651,7 +691,7 @@ export default function FicheGroupe() {
       .select('client_id')
       .eq('template_id', prog.id)
       .in('client_id', membres.map(m => m.id))
-    if (errCopies) { setPushLoading(null); alert(`Rien n'a été envoyé : ${errCopies.message}`); return }
+    if (errCopies) { setPushLoading(null); prevenir(`Rien n'a été envoyé : ${errCopies.message}`); return }
     const alreadyHasIds = new Set((existingCopies || []).map(r => r.client_id))
 
     let count = 0
@@ -663,38 +703,53 @@ export default function FicheGroupe() {
     }
 
     setPushLoading(null)
-    alert(`Programme envoyé à ${count} membre(s) !` +
+    prevenir((count ? `Programme envoyé à ${count} joueur${count > 1 ? 's' : ''}` : echecs.length ? 'Programme non envoyé' : 'Tout le monde a déjà ce programme') +
       (echecs.length ? `\n\nNon envoyé à : ${echecs.join(', ')}.\nRecommence : les joueurs déjà servis seront ignorés.` : ''))
   }
 
+  // Copies en double d'un même joueur : on garde la plus remplie, et on ne
+  // supprime que des copies où rien n'a été saisi.
   async function supprimerDoublons(prog) {
     setDedupLoading(prog.id)
-    const { data: copies } = await supabase
-      .from('programmes')
-      .select('id, client_id, created_at')
-      .eq('template_id', prog.id)
-      .order('created_at', { ascending: true })
+    try {
+      const { data: copies, error } = await supabase.from('programmes')
+        .select('id, client_id, created_at, clients(prenom, nom)').eq('template_id', prog.id).order('created_at')
+      if (error) throw error
+      const parJoueur = {}
+      for (const c of copies || []) (parJoueur[c.client_id] ||= []).push(c)
+      const doubles = Object.values(parJoueur).filter(l => l.length > 1)
+      if (!doubles.length) { prevenir('Aucun doublon trouvé.'); return }
 
-    // Garder la première copie par client, supprimer les suivantes
-    const seen = {}
-    const toDelete = []
-    for (const c of copies || []) {
-      if (seen[c.client_id]) {
-        toDelete.push(c.id)
-      } else {
-        seen[c.client_id] = true
+      const seances = await enLots('seances', 'id, programme_id', 'programme_id', doubles.flat().map(c => c.id))
+      const progDe = Object.fromEntries(seances.map(x => [x.id, x.programme_id]))
+      const exos = await enLots('exercices', 'id, seance_id', 'seance_id', seances.map(x => x.id))
+      const seanceDe = Object.fromEntries(exos.map(x => [x.id, x.seance_id]))
+      const [series, rpe] = await Promise.all([
+        enLots('serie_tracking', 'id, exercice_id', 'exercice_id', exos.map(x => x.id)),
+        enLots('rpe_seances', 'id, seance_id', 'seance_id', seances.map(x => x.id), q => q.not('rpe_reel', 'is', null)),
+      ])
+      const rempli = {}
+      series.forEach(t => { const c = progDe[seanceDe[t.exercice_id]]; rempli[c] = (rempli[c] || 0) + 1 })
+      rpe.forEach(r => { const c = progDe[r.seance_id]; rempli[c] = (rempli[c] || 0) + 1 })
+
+      const nom = l => `${l[0].clients?.prenom || ''} ${l[0].clients?.nom || ''}`.trim() || 'Joueur'
+      const enTrop = [], gardes = []
+      for (const l of doubles) {
+        const autres = [...l].sort((a, b) => (rempli[b.id] || 0) - (rempli[a.id] || 0)).slice(1)
+        enTrop.push(...autres.filter(c => !rempli[c.id]))
+        if (autres.some(c => rempli[c.id])) gardes.push(nom(l))
       }
-    }
-
-    if (toDelete.length === 0) {
-      setDedupLoading(null)
-      alert('Aucun doublon trouvé.')
-      return
-    }
-
-    await supabase.from('programmes').delete().in('id', toDelete)
-    setDedupLoading(null)
-    alert(`${toDelete.length} doublon${toDelete.length > 1 ? 's' : ''} supprimé${toDelete.length > 1 ? 's' : ''}.`)
+      const note = gardes.length ? `\n\nÀ trier toi-même, car plusieurs copies contiennent des charges : ${gardes.join(', ')}.` : ''
+      if (!enTrop.length) { prevenir('Aucune copie vide à supprimer' + note); return }
+      const n = enTrop.length
+      if (!await confirmer(`Supprimer ${n} copie${n > 1 ? 's' : ''} en double ?\n\n${doubles.map(nom).join(', ')}.\n\nSeules des copies sans aucune charge ni note seront supprimées.${note}`, { action: 'Supprimer', danger: true })) return
+      const { error: e2 } = await supabase.from('programmes').delete().in('id', enTrop.map(c => c.id))
+      if (e2) throw e2
+      informer(`${n} doublon${n > 1 ? 's' : ''} supprimé${n > 1 ? 's' : ''}`)
+    } catch (e) {
+      console.error('[FicheGroupe] doublons', e)
+      prevenir('Les doublons n\u2019ont pas été supprimés. Réessaie.')
+    } finally { setDedupLoading(null) }
   }
 
   // ── Durée du programme de groupe ───────────────────────────────────────────
@@ -702,27 +757,25 @@ export default function FicheGroupe() {
   // le cycle continue de commencer et finir en même temps pour tout le monde.
   async function etendreDuree(prog) {
     const actuelle = parseInt(prog.semaines) || 0
-    const saisie = window.prompt(
-      `Durée de « ${prog.nom} » en semaines.\n\n` +
-      `Actuellement : ${actuelle} semaine${actuelle > 1 ? 's' : ''}.\n` +
-      `La nouvelle durée s'appliquera aussi à toutes les copies des membres.`,
-      String(actuelle)
+    const saisie = await demander(
+      `Durée de « ${prog.nom} », en semaines\n\nElle s'applique aussi aux copies de tous les joueurs.`,
+      String(actuelle), { type: 'number', action: 'Changer' }
     )
     if (saisie === null) return
     const nouvelle = parseInt(saisie, 10)
     if (!Number.isInteger(nouvelle) || nouvelle < 1 || nouvelle > 52) {
-      alert('Indique un nombre de semaines entre 1 et 52.')
+      prevenir('Indique un nombre de semaines entre 1 et 52.')
       return
     }
     if (nouvelle === actuelle) return
+    if (nouvelle < actuelle && !await confirmer(`Raccourcir de ${actuelle} à ${nouvelle} semaine${nouvelle > 1 ? 's' : ''} ?\n\nLes joueurs ne verront plus les semaines ${nouvelle + 1} à ${actuelle}. Rien n'est effacé : elles reviennent si tu rallonges le cycle.`, { action: 'Raccourcir' })) return
 
     // Extension → que faire des RPE cibles des semaines ajoutées ?
     let recopierRpe = false
     if (nouvelle > actuelle && actuelle > 0) {
-      recopierRpe = window.confirm(
-        `Semaines ${actuelle + 1} à ${nouvelle} ajoutées.\n\n` +
-        `OK  → recopier les RPE cibles de la semaine ${actuelle} sur les nouvelles semaines.\n` +
-        `Annuler → les laisser vides (tu les rempliras toi-même).`
+      recopierRpe = await confirmer(
+        `RPE cibles des nouvelles semaines\n\nRecopier ceux de la semaine ${actuelle} sur les semaines ${actuelle + 1} à ${nouvelle}, pour le groupe et pour chaque joueur ?`,
+        { action: 'Recopier', annuler: 'Laisser vides' }
       )
     }
 
@@ -740,51 +793,42 @@ export default function FicheGroupe() {
         .select('id')
       if (ce) throw ce
 
-      // 3. RPE cibles des nouvelles semaines (sur le modèle)
+      // 3. RPE cibles des nouvelles semaines, sur le modèle et sur les copies
       let nbRpe = 0
       if (recopierRpe) {
-        const { data: seancesTpl } = await supabase.from('seances')
-          .select('id').eq('programme_id', prog.id)
-        const ids = (seancesTpl || []).map(s => s.id)
-        if (ids.length) {
-          const { data: derniere } = await supabase.from('rpe_seances')
-            .select('seance_id, rpe_cible')
-            .in('seance_id', ids)
-            .eq('semaine', actuelle)
-            .not('rpe_cible', 'is', null)
-          // Repartir d'une base propre sur la plage ajoutée (évite les doublons)
-          await supabase.from('rpe_seances')
-            .delete().in('seance_id', ids).gt('semaine', actuelle).lte('semaine', nouvelle)
-          const rows = []
-          for (const r of derniere || []) {
-            for (let w = actuelle + 1; w <= nouvelle; w++) {
-              rows.push({ seance_id: r.seance_id, semaine: w, rpe_cible: r.rpe_cible })
-            }
-          }
-          if (rows.length) {
-            const { error: re } = await supabase.from('rpe_seances').insert(rows)
-            if (re) throw re
-            nbRpe = rows.length
+        const tous = [prog.id, ...(copies || []).map(c => c.id)]
+        const ids = (await enLots('seances', 'id', 'programme_id', tous)).map(x => x.id)
+        const lignes = await enLots('rpe_seances', 'id, seance_id, semaine, rpe_cible', 'seance_id', ids, q => q.gte('semaine', actuelle).lte('semaine', nouvelle))
+        const deja = new Set(lignes.map(r => `${r.seance_id}|${r.semaine}`))
+        const rows = []
+        for (const r of lignes.filter(x => x.semaine === actuelle && x.rpe_cible != null)) {
+          for (let w = actuelle + 1; w <= nouvelle; w++) {
+            if (!deja.has(`${r.seance_id}|${w}`)) rows.push({ seance_id: r.seance_id, semaine: w, rpe_cible: r.rpe_cible })
           }
         }
+        for (let i = 0; i < rows.length; i += 500) {
+          const { error: re } = await supabase.from('rpe_seances').insert(rows.slice(i, i + 500))
+          if (re) throw re
+        }
+        nbRpe = rows.length
       }
 
       const n = copies?.length || 0
-      alert(
-        `Durée passée à ${nouvelle} semaine${nouvelle > 1 ? 's' : ''}.\n` +
-        `${n} copie${n > 1 ? 's' : ''} de membre mise${n > 1 ? 's' : ''} à jour.` +
+      prevenir(
+        `Durée passée à ${nouvelle} semaine${nouvelle > 1 ? 's' : ''}\n\n` +
+        `${n} copie${n > 1 ? 's' : ''} de joueur mise${n > 1 ? 's' : ''} à jour.` +
         (nbRpe ? `\n${nbRpe} RPE cible${nbRpe > 1 ? 's' : ''} recopié${nbRpe > 1 ? 's' : ''}.` : '')
       )
       await load(true)
     } catch (e) {
-      alert('Échec : ' + (e?.message || e))
+      prevenir('La durée n\u2019a pas été changée partout. Réessaie.\n\n' + (e?.message || e))
     } finally {
       setPushLoading(null)
     }
   }
 
   async function propaguerATous(prog) {
-    if (!window.confirm(`Mettre à jour TOUTES les copies existantes de "${prog.nom}" ?\nLe contenu de chaque copie individuelle sera remplacé par celui du groupe, y compris le cardio, les progressions et les RPE cibles que tu aurais ajustés joueur par joueur. Les charges déjà saisies par les joueurs et leurs séances passées sont conservées.`)) return
+    if (!await confirmer(`Mettre à jour toutes les copies de « ${prog.nom} » ?\n\nLe contenu de chaque copie individuelle sera remplacé par celui du groupe, y compris le cardio, les progressions et les RPE cibles que tu aurais ajustés joueur par joueur. Les charges déjà saisies par les joueurs et leurs séances passées sont conservées.`, { action: 'Mettre à jour' })) return
     setPushLoading(prog.id)
     try {
       // Tout lire avant de toucher à quoi que ce soit : un programme mal lu
@@ -812,10 +856,10 @@ export default function FicheGroupe() {
           console.error('[FicheGroupe]', e.message)
         }
       }
-      alert(`${count} copie(s) mise(s) à jour !` +
+      prevenir(`${count} copie${count > 1 ? 's' : ''} mise${count > 1 ? 's' : ''} à jour` +
         (echecs.length ? `\n\nMise à jour incomplète pour : ${echecs.join(', ')}.\nRelance « Propager » pour terminer.` : ''))
     } catch (e) {
-      alert(`Rien n'a été modifié dans les séances des joueurs : ${e.message}`)
+      prevenir(`Rien n'a été modifié dans les séances des joueurs : ${e.message}`)
     } finally {
       setPushLoading(null)
     }
@@ -832,7 +876,7 @@ export default function FicheGroupe() {
   }
 
   const candidatsFiltres = candidats.filter(c =>
-    `${c.prenom} ${c.nom}`.toLowerCase().includes(searchMembre.toLowerCase())
+    sansAccent(`${c.prenom} ${c.nom} ${c.prenom}`).includes(sansAccent(searchMembre.trim()))
   )
 
   if (loading) return (
@@ -840,16 +884,24 @@ export default function FicheGroupe() {
       <p style={{ color: '#6b7280' }}>Chargement...</p>
     </div>
   )
-  if (!groupe) return null
+  if (panne || !groupe) return (
+    <div style={{ ...S.pageWide, textAlign: 'center', paddingTop: '4rem' }}>
+      <p style={{ color: '#374151', fontWeight: 700 }}>Ce groupe n'a pas pu être ouvert.</p>
+      <p style={{ color: '#6b7280', fontSize: '0.88rem' }}>Il a peut-être été supprimé, ou la connexion a coupé.</p>
+      <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+        <button onClick={() => load()} style={S.btnPrimary}>Réessayer</button>
+        <button onClick={() => navigate('/groupes')} style={S.btnSecondary}>Retour aux groupes</button>
+      </div>
+    </div>
+  )
 
   const accent = groupe.couleur || '#333333'
-  const estClub = groupe.type === 'club'
-  const estSG = !!(parent && parent.type !== 'club')
   // Onglet « Sans sous-groupe » : la page de l'équipe limitée aux joueurs non répartis
   const vueSans = searchParams.get('vue') === 'sans' && !estSG && !!onglets?.sgs.length
   const membresVue = vueSans ? membres.filter(m => !sgParClient[m.id]) : membres
   const idsVue = new Set(membresVue.map(m => m.id))
-  const blessesVue = blesses.filter(b => idsVue.has(b.clientId))
+  const blessesVue = blesses.filter(b => !b.clientId || idsVue.has(b.clientId))
+  const nbSignales = signales.filter(c => !c || idsVue.has(c)).length
   const blessesParClient = Object.fromEntries(blesses.map(b => [b.clientId, b]))
   const nousClassement = classementSrc && classementFFR
     .filter(c => (c.competition || null) === (classementSrc.monclubhouse_competition || null))
@@ -857,27 +909,24 @@ export default function FicheGroupe() {
 
   // ── Membres — recherche + filtre + tri (nom de famille affiché en premier) ──
   function membreAvg(m) {
-    const w = wellnessMap[m.id]
-    return w ? (w.sommeil + w.fatigue + w.douleurs + w.stress) / 4 : null
+    return moyenneWellness(wellnessMap[m.id])
   }
-  // Alerte si une note individuelle est basse (≤ 2/4), même si la moyenne
-  // globale reste correcte — un signal fort peut se cacher dans la moyenne.
   const WELLNESS_DIMS = [['sommeil', 'Som.'], ['fatigue', 'Fat.'], ['douleurs', 'Doul.'], ['stress', 'Stress']]
+  // Même règle que le tableau de bord, sur le wellness du jour seulement :
+  // une vieille note ne dit rien de l'état d'aujourd'hui.
   function membreAlerte(m) {
     const w = wellnessMap[m.id]
-    return w ? WELLNESS_DIMS.some(([k]) => w[k] <= 2) : false
+    return w?.date === isoLocal() ? !!motifWellness(w) : false
   }
   const membresAffiches = membresVue
-    .filter(m => `${m.prenom} ${m.nom}`.toLowerCase().includes(membreSearch.toLowerCase()))
+    .filter(m => sansAccent(`${m.prenom} ${m.nom} ${m.prenom}`).includes(sansAccent(membreSearch.trim())))
     .filter(m => {
       if (membreFiltre !== 'surveiller') return true
-      const avg = membreAvg(m)
-      const sub = subInfo(m.date_fin)
-      return (avg !== null && avg <= 2) || (sub && sub.label !== 'Expiré' && parseInt(sub.label) <= 7)
+      return membreAlerte(m)
     })
     .sort((a, b) => {
       let cmp = 0
-      if (membreSort.key === 'nom') cmp = a.nom.localeCompare(b.nom)
+      if (membreSort.key === 'nom') cmp = (a.nom || '').localeCompare(b.nom || '')
       else if (membreSort.key === 'wellness') cmp = (membreAvg(a) ?? -1) - (membreAvg(b) ?? -1)
       else if (membreSort.key === 'poste') cmp = (posteMap[a.id] || '').localeCompare(posteMap[b.id] || '')
       return cmp * membreSort.dir
@@ -981,7 +1030,8 @@ export default function FicheGroupe() {
           {menuOuvert && <>
             <div onClick={() => setMenuOuvert(false)} style={{ position: 'fixed', inset: 0, zIndex: 20 }} />
             <div style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 21, background: 'white', borderRadius: 12, border: '1px solid #e5e7eb', boxShadow: '0 8px 24px rgba(0,0,0,0.08)', padding: 6, minWidth: 180 }}>
-              <button onClick={() => { setMenuOuvert(false); setEditOpen(true) }} style={S.menuItem}><IcoEdit /> Modifier</button>
+              <button onClick={() => { setMenuOuvert(false); ouvrirEdition() }} style={S.menuItem}><IcoEdit /> Modifier</button>
+              {!estClub && !estSG && <button onClick={() => { setMenuOuvert(false); setTab('groupe'); setShowAddSG(true) }} style={S.menuItem}><span style={{ width: 14, textAlign: 'center' }}>+</span> Créer un sous-groupe</button>}
               <button onClick={() => { setMenuOuvert(false); supprimerGroupe() }} style={{ ...S.menuItem, color: '#dc2626' }}><IcoTrash /> Supprimer</button>
             </div>
           </>}
@@ -1025,9 +1075,9 @@ export default function FicheGroupe() {
       {showAddSG && !estSG && tab === 'groupe' && (
         <div style={{ ...S.panel, display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', padding: '0.9rem 1.1rem', marginBottom: '1.5rem' }}>
           <input
-            autoFocus value={newSGNom} onChange={e => setNewSGNom(e.target.value)}
+            autoFocus value={newSGNom} onChange={e => setNewSGNom(e.target.value)} aria-label="Nom du sous-groupe"
             onKeyDown={e => e.key === 'Enter' && creerSousGroupe()}
-            placeholder="Nom du sous-groupe..." style={{ ...S.input, flex: 1, minWidth: 200 }}
+            placeholder="Avants, 3/4, Espoirs…" style={{ ...S.input, flex: 1, minWidth: 200 }}
           />
           <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button onClick={() => setNewSGCouleur('')}
@@ -1037,13 +1087,13 @@ export default function FicheGroupe() {
                 style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: newSGCouleur === c ? '2.5px solid #1a1a1a' : '2px solid transparent', cursor: 'pointer', padding: 0 }} />
             ))}
           </div>
-          <button onClick={creerSousGroupe} style={S.btnPrimary}>Créer</button>
+          <button onClick={creerSousGroupe} disabled={saving || !newSGNom.trim()} style={{ ...S.btnPrimary, opacity: saving || !newSGNom.trim() ? 0.5 : 1 }}>Créer</button>
           <button onClick={() => setShowAddSG(false)} style={{ background: 'none', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.5rem 0.875rem', cursor: 'pointer', color: '#6b7280', fontWeight: '600' }}>Annuler</button>
         </div>
       )}
 
       {tab === 'calendrier' ? (
-        <CalendrierSaison groupeId={id} embedded openEventId={openEventId} />
+        <CalendrierSaison groupeId={id} embedded openEventId={openEventId} openJour={searchParams.get('jour')} />
       ) : tab === 'tests' ? (
         <GroupeTestsView groupeId={id} accent={accent} />
       ) : tab === 'blessures' ? (
@@ -1062,7 +1112,7 @@ export default function FicheGroupe() {
           <span style={S.kpiVal}>{wellnessDuJour.length}<small style={S.kpiSur}>/ {membresVue.length}</small></span>
           <span style={S.kpiSub}>
             {wellnessMoyenne != null
-              ? <><span style={{ width: 8, height: 8, borderRadius: '50%', background: wellnessColor(wellnessMoyenne) }} />Moyenne {wellnessMoyenne.toFixed(1)} / 4</>
+              ? <><span style={{ width: 8, height: 8, borderRadius: '50%', background: wellnessColor(wellnessMoyenne) }} />Moyenne {sur4(wellnessMoyenne)}</>
               : 'Personne pour le moment'}
             {wellnessAlertes.length > 0 && <strong style={{ color: '#dc2626' }}>· {wellnessAlertes.length} à surveiller</strong>}
           </span>
@@ -1070,7 +1120,7 @@ export default function FicheGroupe() {
         <button onClick={() => setTab('blessures')} style={{ ...S.kpi, borderLeft: '1px solid #f3f4f6' }} title="Ouvrir le suivi blessures">
           <span style={S.kpiLabel}>Blessés</span>
           <span style={S.kpiVal}>{blessesVue.length}</span>
-          <span style={S.kpiSub}>{blessesVue.length ? blessesVue.map(b => b.nomComplet.split(' ').map((w, i) => i ? w[0] + '.' : w).join(' ')).join(', ') : 'Aucun'}</span>
+          <span style={S.kpiSub}>{blessesVue.length ? blessesVue.map(b => b.nomComplet.split(' ').map((w, i) => i ? w[0] + '.' : w).join(' ')).join(', ') : 'Aucun'}{nbSignales > 0 && <strong style={{ color: '#b45309' }}> · {nbSignales} à confirmer</strong>}</span>
         </button>
         <button onClick={() => setTab('calendrier')} style={{ ...S.kpi, borderLeft: '1px solid #f3f4f6' }} title="Ouvrir le calendrier">
           <span style={S.kpiLabel}>Prochain match</span>
@@ -1134,22 +1184,10 @@ export default function FicheGroupe() {
                   const poste = posteMap[m.id]
                   const avg = membreAvg(m)
                   const alerte = membreAlerte(m)
-                  const col = avg !== null ? (alerte ? '#ef4444' : wellnessColor(avg)) : '#9ca3af'
                   const w = wellnessMap[m.id]
+                  const col = avg !== null ? (w.date !== todayISOW ? '#9ca3af' : alerte ? '#ef4444' : wellnessColor(avg)) : '#9ca3af'
                   return (
-                    <tr key={m.id} onClick={async () => {
-                      if (!rosterClientIds.has(m.id)) {
-                        // Pas encore dans l'effectif (groupe_joueurs) → on le crée à la volée
-                        // pour pouvoir ouvrir directement sa fiche (statut, blessure…) sans
-                        // passer par un ajout manuel au poste.
-                        await supabase.from('groupe_joueurs').insert({
-                          groupe_id: id, client_id: m.id,
-                          prenom: m.prenom || '', nom: m.nom || '',
-                        })
-                        setRosterClientIds(prev => new Set(prev).add(m.id))
-                      }
-                      setEffectifOpen(true); setOpenJoueurClientId(m.id)
-                    }} style={{ cursor: 'pointer' }}
+                    <tr key={m.id} onClick={() => { setEffectifOpen(true); setOpenJoueurClientId(m.id) }} style={{ cursor: 'pointer' }}
                       onMouseEnter={e => e.currentTarget.style.background = '#fafafa'} onMouseLeave={e => e.currentTarget.style.background = ''}>
                       <td style={{ padding: '0.32rem 0.55rem', borderBottom: '1px solid #f3f4f6' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -1172,8 +1210,9 @@ export default function FicheGroupe() {
                         {avg !== null ? (
                           <div title={`Som. ${w.sommeil} · Fat. ${w.fatigue} · Doul. ${w.douleurs} · Stress ${w.stress}`}>
                             <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 800, color: col }}>
-                              <span style={{ width: 6, height: 6, borderRadius: '50%', background: col }} />{avg.toFixed(1)}
-                              {alerte && <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#ef4444', background: '#fee2e2', borderRadius: 999, padding: '0.05rem 0.4rem' }}>alerte</span>}
+                              <span style={{ width: 6, height: 6, borderRadius: '50%', background: col }} />{avg.toFixed(1).replace('.', ',')}
+                              {alerte && <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#ef4444', background: '#fee2e2', borderRadius: 999, padding: '0.05rem 0.4rem' }}>à surveiller</span>}
+                              {w.date !== todayISOW && <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#6b7280' }}>le {new Date(w.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>}
                             </span>
                             <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
                               {WELLNESS_DIMS.map(([k, l]) => (
@@ -1227,7 +1266,7 @@ export default function FicheGroupe() {
             <>
               <p style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 600, padding: '0 1.1rem 0.6rem', margin: 0 }}>
                 {new Date(prochain.evenement.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
-                {prochain.evenement.heure ? ` · ${prochain.evenement.heure}` : ''}
+                {prochain.evenement.heure ? ` · ${prochain.evenement.heure.slice(0, 5).replace(':', ' h ')}` : ''}
                 {prochain.evenement.duree_min ? ` · ${prochain.evenement.duree_min} min` : ''}
               </p>
               {/* Chaque bloc remplit une part de la hauteur disponible proportionnelle
@@ -1238,15 +1277,8 @@ export default function FicheGroupe() {
                 {prochain.blocs.map((b, i) => (
                   <div key={i} style={{ borderRadius: 6, padding: '5px 8px', position: 'relative', background: BLOC_TIMELINE_COLORS[i % BLOC_TIMELINE_COLORS.length],
                     flex: `${Math.max(b.dureeMin, 1)} 1 0%`, minHeight: 20, display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: b.hasSequences ? 20 : 0 }}>{b.nom}</span>
-                    <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#fff', opacity: 0.85 }}>{b.dureeMin} min</span>
-                    {b.hasSequences && (
-                      <span title={`Aperçu des séquences jeu / récup — jeu effectif ${b.jeuMin} min`}
-                        onClick={e => e.stopPropagation()}
-                        style={{ position: 'absolute', top: 5, right: 5, width: 17, height: 17, borderRadius: '50%', background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <IcoEye />
-                      </span>
-                    )}
+                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.nom}</span>
+                    <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#fff', opacity: 0.85 }}>{b.dureeMin} min{b.hasSequences ? ` · ${b.jeuMin} min de jeu` : ''}</span>
                   </div>
                 ))}
               </div>
@@ -1278,7 +1310,7 @@ export default function FicheGroupe() {
                   const types = [...new Set(evs)].slice(0, 3)
                   const evCol = types[0] ? (CAL_EVENT_COLOR[types[0]] || '#9ca3af') : null
                   return (
-                    <div key={i} style={{ position: 'relative', aspectRatio: '1/1', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    <div key={i} onClick={evs.length ? e => { e.stopPropagation(); setSearchParams({ tab: 'calendrier', jour: iso }) } : undefined} style={{ position: 'relative', aspectRatio: '1/1', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center',
                       fontSize: '0.72rem', fontWeight: evCol || isToday ? 800 : 700, color: evCol || '#333', borderRadius: 7,
                       background: evCol ? evCol + '1c' : '#f9fafb',
                       boxShadow: isToday ? `inset 0 0 0 2px ${accent}` : 'none' }}
@@ -1317,7 +1349,7 @@ export default function FicheGroupe() {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.15rem' }}>
                       <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1a1a1a' }}>{prog.nom}</span>
-                      <span style={{ background: accent + '18', color: accent, border: `1px solid ${accent}33`, borderRadius: 999, padding: '0.05rem 0.4rem', fontSize: '0.6rem', fontWeight: 800 }}>TEMPLATE</span>
+                      <span style={{ background: accent + '18', color: accent, border: `1px solid ${accent}33`, borderRadius: 999, padding: '0.05rem 0.4rem', fontSize: '0.6rem', fontWeight: 800 }}>Modèle</span>
                     </div>
                     <p style={{ margin: 0, fontSize: '0.74rem', color: '#6b7280' }}>
                       {prog.semaines} sem · {nbSeances} séance{nbSeances > 1 ? 's' : ''}
@@ -1430,7 +1462,7 @@ export default function FicheGroupe() {
       {wellnessDetail && (
         <Modal title={`Wellness du ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`} onClose={() => setWellnessDetail(false)} maxWidth={620}>
           <p style={{ margin: '0 0 0.9rem', fontSize: '0.82rem', color: '#6b7280' }}>
-            {wellnessDuJour.length} / {membresVue.length} remplis{wellnessMoyenne != null ? ` · moyenne ${wellnessMoyenne.toFixed(1)} / 4` : ''}. Notes de 1 (mauvais) à 4 (très bien) ; une note de 2 ou moins est signalée « bas ».
+            {wellnessDuJour.length} / {membresVue.length} remplis{wellnessMoyenne != null ? ` · moyenne ${sur4(wellnessMoyenne)}` : ''}. Notes de 1 (mauvais) à 4 (très bien). « À surveiller » : moyenne de 2 ou moins, ou une note à 1.
           </p>
           {wellnessDuJour.length > 0 && (
             <div style={{ overflowX: 'auto', marginBottom: '1rem' }}>
@@ -1452,7 +1484,7 @@ export default function FicheGroupe() {
                         </td>
                       ))}
                       <td style={{ padding: '0.45rem 0.5rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: '#1a1a1a', whiteSpace: 'nowrap' }}>
-                        <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: wellnessColor(avg), marginRight: 5 }} />{avg.toFixed(1)}
+                        <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: wellnessColor(avg), marginRight: 5 }} />{avg.toFixed(1).replace('.', ',')}
                       </td>
                     </tr>
                   ))}
@@ -1480,10 +1512,19 @@ export default function FicheGroupe() {
       )}
 
       {editOpen && (
-        <Modal title="Modifier le groupe" onClose={() => setEditOpen(false)}>
+        <Modal title="Modifier le groupe" onClose={() => quitterSaisie(!!editLogoFile || JSON.stringify(editForm) !== JSON.stringify(formDuGroupe()), () => setEditOpen(false))}>
           <label style={S.label}>Nom du groupe</label>
           <input value={editForm.nom} onChange={e => setEditForm({ ...editForm, nom: e.target.value })}
             style={{ ...S.input, marginBottom: '1.25rem', width: '100%', boxSizing: 'border-box' }} />
+
+          {!estClub && !estSG && clubs.length > 0 && <>
+            <label style={S.label} htmlFor="fg-club">Club</label>
+            <select id="fg-club" value={editForm.parent_id} onChange={e => setEditForm({ ...editForm, parent_id: e.target.value })}
+              style={{ ...S.input, marginBottom: '1.25rem', width: '100%', boxSizing: 'border-box', background: 'white' }}>
+              <option value="">Aucun : équipe seule</option>
+              {clubs.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}
+            </select>
+          </>}
 
           <label style={S.label}>Logo du club</label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', marginBottom: (editLogoPreview || groupe?.logo_url) ? '0.65rem' : '1.25rem', background: '#f3f4f6', borderRadius: 9, padding: '0.45rem 0.85rem', border: '1.5px solid #e5e7eb' }}>
@@ -1505,7 +1546,7 @@ export default function FicheGroupe() {
             <div style={{ background: editPickingFor ? '#fffbeb' : '#f9fafb', borderRadius: 11, padding: '0.65rem', border: `1.5px solid ${editPickingFor ? '#f59e0b' : '#e5e7eb'}`, marginBottom: '1.25rem', transition: 'all 0.15s' }}>
               {editPickingFor && (
                 <p style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', fontWeight: '700', color: '#d97706', textAlign: 'center' }}>
-                  Cliquez sur le logo pour choisir la couleur {editPickingFor === 'primary' ? 'principale' : 'secondaire'}
+                  Clique sur le logo pour choisir la couleur {editPickingFor === 'primary' ? 'principale' : 'secondaire'}
                 </p>
               )}
               <div style={{ display: 'flex', justifyContent: 'center' }}>
@@ -1665,7 +1706,7 @@ export default function FicheGroupe() {
                 ? 'Aucun client trouvé.'
                 : estSG
                   ? `Tous les joueurs de ${parent?.nom || 'le groupe principal'} sont déjà dans ce sous-groupe.`
-                  : 'Tous les clients sont déjà dans un groupe.'}
+                  : 'Tous les clients sont déjà dans cette équipe.'}
             </p>
           ) : (
             <div style={{ maxHeight: 300, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.3rem', marginBottom: '1rem' }}>
@@ -1678,9 +1719,9 @@ export default function FicheGroupe() {
                     style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 1rem', background: checked ? accent + '15' : '#f9fafb', borderRadius: 10, cursor: 'pointer', border: `1.5px solid ${checked ? accent : 'transparent'}`, transition: 'all .1s' }}
                   >
                     <div style={{ width: 18, height: 18, borderRadius: 5, border: `2px solid ${checked ? accent : '#d1d5db'}`, background: checked ? accent : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      {checked && <span style={{ color: '#fff', fontSize: '0.7rem', fontWeight: 900, lineHeight: 1 }}>✓</span>}
+                      {checked && <span style={{ color: isLightColor(accent) ? '#1a1a1a' : '#fff', fontSize: '0.7rem', fontWeight: 900, lineHeight: 1 }}>✓</span>}
                     </div>
-                    <span style={{ fontWeight: 700, color: '#333', flex: 1 }}>{c.prenom} {c.nom}</span>
+                    <span style={{ fontWeight: 700, color: '#333', flex: 1 }}>{c.prenom} {c.nom}{c.autres && <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 500, color: '#6b7280' }}>Déjà dans {c.autres.join(', ')}</span>}</span>
                     {offre && <span style={{ background: offre.bg, color: offre.color, padding: '0.1rem 0.5rem', borderRadius: 999, fontSize: '0.72rem', fontWeight: 600 }}>{offre.label}</span>}
                   </div>
                 )
@@ -1689,7 +1730,7 @@ export default function FicheGroupe() {
           )}
           {selectedCandidats.size > 0 && (
             <button onClick={ajouterMembresSelectionnes} disabled={addingMembres}
-              style={{ width: '100%', background: accent, color: '#fff', border: 'none', borderRadius: 10, padding: '0.75rem', fontSize: '0.9rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+              style={{ width: '100%', background: accent, color: isLightColor(accent) ? '#1a1a1a' : '#fff', border: 'none', borderRadius: 10, padding: '0.75rem', fontSize: '0.9rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
               {addingMembres ? 'Ajout en cours…' : `Ajouter ${selectedCandidats.size} joueur${selectedCandidats.size > 1 ? 's' : ''}`}
             </button>
           )}
@@ -1729,7 +1770,7 @@ export default function FicheGroupe() {
                 Pas maintenant
               </button>
               <button onClick={pousserANouveaux} disabled={pushingToNew || !selectedProgsForNew.size}
-                style={{ flex: 1, background: selectedProgsForNew.size ? accent : '#ccc', border: 'none', borderRadius: 10, padding: '0.7rem', fontSize: '0.85rem', fontWeight: 800, cursor: selectedProgsForNew.size ? 'pointer' : 'not-allowed', fontFamily: 'inherit', color: '#fff' }}>
+                style={{ flex: 1, background: selectedProgsForNew.size ? accent : '#ccc', border: 'none', borderRadius: 10, padding: '0.7rem', fontSize: '0.85rem', fontWeight: 800, cursor: selectedProgsForNew.size ? 'pointer' : 'not-allowed', fontFamily: 'inherit', color: selectedProgsForNew.size && isLightColor(accent) ? '#1a1a1a' : '#fff' }}>
                 {pushingToNew ? 'Envoi…' : `Envoyer (${selectedProgsForNew.size})`}
               </button>
             </div>
@@ -1764,9 +1805,6 @@ function IcoChart() {
 }
 function IcoCross() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 8v8M8 12h8" /><rect x="3" y="3" width="18" height="18" rx="4" /></svg>
-}
-function IcoEye() {
-  return <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" /><circle cx="12" cy="12" r="3" /></svg>
 }
 function IcoChevronL() {
   return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>

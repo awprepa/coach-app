@@ -93,7 +93,7 @@ export default function CropLogoModal({ src, onConfirm, onCancel }) {
         <div style={{ width: 36, height: 4, background: '#e5e7eb', borderRadius: 999, margin: '0 auto 1rem' }} />
 
         <p style={{ fontWeight: '800', fontSize: '0.95rem', color: '#1a1a1a', margin: '0 0 0.4rem' }}>
-          ✂️ Recadrer le logo
+          Recadrer le logo
         </p>
         <p style={{ fontSize: '0.78rem', color: '#6b7280', margin: '0 0 1rem' }}>
           Déplace et redimensionne la sélection, puis appuie sur Valider.

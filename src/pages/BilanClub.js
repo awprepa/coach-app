@@ -60,12 +60,13 @@ export default function BilanClub() {
   useEffect(() => {
     supabase.from('groupes').select('id, nom, type, parent_id').in('type', ['equipe', 'sous_groupe']).order('nom')
       .then(({ data }) => {
-        setGroupes((data || []).filter(g => g.type === 'equipe'))
+        setGroupes((data || []).filter(g => (g.type || 'equipe') === 'equipe'))
       })
   }, [])
 
   async function generer() {
-    if (!groupeId || !periode.debut || !periode.fin) return
+    if (!groupeId) return
+    if (!periode.debut || !periode.fin) { setErreur('Indique la date de début et la date de fin.'); return }
     if (periode.debut > periode.fin) { setErreur('La date de début doit précéder la date de fin.'); return }
     setErreur(''); setChargement(true); setBilan(null)
     try { setBilan(await chargerBilan({ groupeId, debut: periode.debut, fin: periode.fin })) }

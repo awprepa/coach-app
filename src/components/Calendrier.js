@@ -6,6 +6,7 @@ import { isoLocal, joursEntre } from '../utils/dates'
 import Icon from './Icon'
 import T from '../theme/tokens'
 import { fmtAllure, fmtDistance, fmtDuree, lireFichierCourse } from '../utils/fichierCourse'
+import { confirmer, prevenir } from './Dialogue'
 
 const EVENT_TYPES = [
   { value: 'seance',       label: 'Séance',        bg: 'var(--chip-bg)', text: 'var(--chip-text)' },
@@ -78,8 +79,13 @@ function generateICS(events) {
     const d = ev.date.replace(/-/g, '')
     const next = new Date(ev.date + 'T00:00:00'); next.setDate(next.getDate() + 1)
     const nd = isoLocal(next).replace(/-/g, '')
-    lines.push('BEGIN:VEVENT', `DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${nd}`,
-      `SUMMARY:${ev.titre}`, `UID:awprepa-${ev.id}@awprepa.com`, 'END:VEVENT')
+    // Avec une heure (séances d'équipe, matchs) : 1 h 30 à partir de l'heure prévue
+    const h = /^(\d{2}):(\d{2})/.exec(ev.heure || '')
+    const heure = t => `${isoLocal(t).replace(/-/g, '')}T${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}00`
+    const debut = h && new Date(`${ev.date}T${h[1]}:${h[2]}:00`)
+    lines.push('BEGIN:VEVENT',
+      ...(debut ? [`DTSTART:${heure(debut)}`, `DTEND:${heure(new Date(debut.getTime() + 90 * 60000))}`] : [`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${nd}`]),
+      `SUMMARY:${String(ev.titre || '').replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n')}`, `UID:awprepa-${ev.id}@awprepa.com`, 'END:VEVENT')
   })
   lines.push('END:VCALENDAR')
   return lines.join('\r\n')
@@ -104,7 +110,7 @@ function EventChip({ ev, tiny = false }) {
   )
 }
 
-function MonthView({ year, month, todayStr, selectedStr, eventsMap, onDayClick, programmeDebut, programmeSemaines }) {
+function MonthView({ year, month, todayStr, selectedStr, eventsMap, onDayClick, cycleDe }) {
   const days = getMonthDays(year, month)
   const cells = []
   cells.push(<div key="corner" />)
@@ -113,7 +119,7 @@ function MonthView({ year, month, todayStr, selectedStr, eventsMap, onDayClick, 
   ))
   for (let row = 0; row < 6; row++) {
     const weekDays = days.slice(row * 7, row * 7 + 7)
-    const cycleW = getCycleWeek(weekDays[0], programmeDebut, programmeSemaines)
+    const cycleW = cycleDe(weekDays[0])?.n
     cells.push(
       <div key={`sw-${row}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: cycleW ? 'var(--chip-bg)' : 'transparent', borderRadius: 6 }}>
         {cycleW
@@ -144,15 +150,15 @@ function MonthView({ year, month, todayStr, selectedStr, eventsMap, onDayClick, 
   return <div style={{ display: 'grid', gridTemplateColumns: '22px repeat(7,1fr)', gap: 2 }}>{cells}</div>
 }
 
-function WeekView({ date, todayStr, selectedStr, eventsMap, onDayClick, programmeDebut, programmeSemaines }) {
+function WeekView({ date, todayStr, selectedStr, eventsMap, onDayClick, cycleDe }) {
   const days = getWeekDays(date)
-  const cycleW = getCycleWeek(days[0], programmeDebut, programmeSemaines)
+  const cycle = cycleDe(days[0]), cycleW = cycle?.n, programmeSemaines = cycle?.semaines
   return (
     <div>
       {cycleW ? (
         <div style={{ background: 'var(--header-bg)', borderRadius: T.radius.control, padding: '0.875rem 1.25rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <div>
-            <p style={{ color: T.color.onDarkMuted, fontSize: T.size.xs, fontWeight: 600, margin: 0 }}>Cycle en cours</p>
+            <p style={{ color: T.color.onDarkMuted, fontSize: T.size.xs, fontWeight: 600, margin: 0 }}>{cycle.nom || 'Cycle en cours'}</p>
             <p style={{ color: 'var(--header-text)', fontFamily: T.font.display, fontSize: T.size.xl, fontWeight: 700, margin: '0.2rem 0 0' }}>Semaine {cycleW} <span style={{ color: T.color.onDarkMuted, fontWeight: 500 }}>/ {programmeSemaines}</span></p>
           </div>
           <div style={{ flex: 1 }}>
@@ -282,7 +288,23 @@ function AideExportStrava() {
   )
 }
 
-export default function Calendrier({ clientId, readOnly = false, eventSource = 'coach', programmeDebut, programmeSemaines = 8, seances = [], onViewSeance }) {
+// Cycles : `cycles` = [{ nom, date_debut, semaines, seances }], ou un seul cycle
+// donné par programmeDebut / programmeSemaines / seances (accueil du client).
+export default function Calendrier({ clientId, readOnly = false, eventSource = 'coach', cycles, programmeDebut, programmeSemaines = 8, seances: seancesCycle = [], onViewSeance }) {
+  const listeCycles = (cycles || [{ date_debut: programmeDebut, semaines: programmeSemaines, seances: seancesCycle }])
+    .filter(c => c.date_debut).sort((a, b) => a.date_debut.localeCompare(b.date_debut))
+  // Cycle qui couvre un jour (le plus récent si deux se chevauchent), avec le numéro de semaine
+  const cycleDe = day => {
+    for (let i = listeCycles.length - 1; i >= 0; i--) {
+      const n = getCycleWeek(day, listeCycles[i].date_debut, listeCycles[i].semaines)
+      if (n) return { ...listeCycles[i], n, rang: i }
+    }
+    return null
+  }
+  const [rangCycle, setRangCycle]     = useState(null) // cycle affiché dans la vue Cycle
+  const [edition, setEdition]         = useState(null) // évènement en cours de modification
+  const [erreurForm, setErreurForm]   = useState('')
+  const [erreur, setErreur]           = useState(false)
   const [vue, setVue]                 = useState('mois')
   const [currentDate, setCurrentDate] = useState(new Date())
   const [evenements, setEvenements]   = useState([])
@@ -326,11 +348,13 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
   }, [clientId])
 
   async function fetchEvenements() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('evenements')
       .select('*, seances(nom)')
       .eq('client_id', clientId)
       .order('date', { ascending: true })
+    setErreur(!!error)
+    if (error) return
     setEvenements((data || []).map(ev => ({
       ...ev,
       titre: ev.seances?.nom || ev.titre,
@@ -398,7 +422,9 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
     const titre = (form.type === 'seance' && seances.length > 0)
       ? (seances.find(s => s.id === form.seanceId)?.nom || form.titre)
       : form.type === 'course' ? (form.titre?.trim() || 'Course') : form.titre
-    if (!titre?.trim() || !selectedDay) return
+    if (!selectedDay || saving) return
+    if (!titre?.trim()) { setErreurForm(form.type === 'seance' ? 'Choisis une séance.' : 'Écris un titre.'); return }
+    setErreurForm('')
     const strava = form.type === 'course' ? lienStrava(form.strava) : null
     const activite = form.type === 'course' && (form.activite || strava) ? { ...(form.activite || {}), strava_url: strava } : null
     setSaving(true)
@@ -407,7 +433,7 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
       const { data: deja } = await supabase.from('evenements').select('id')
         .eq('client_id', clientId).eq('seance_id', form.seanceId).eq('date', formatDate(selectedDay)).limit(1)
       if (deja?.length) {
-        alert('Cette séance est déjà dans le calendrier ce jour-là.')
+        setErreurForm('Cette séance est déjà dans le calendrier ce jour-là.')
         setSaving(false)
         return
       }
@@ -423,7 +449,7 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
       ...(activite ? { activite } : {}),
     }
     const { data, error } = await supabase.from('evenements').insert([payload]).select().single()
-    if (error) alert(error.message)
+    if (error) setErreurForm('L\u2019ajout a échoué. Réessaie.')
     else {
       setEvenements(prev => [...prev, data])
       setForm({ type: 'seance', titre: '', seanceId: '', description: '' })
@@ -474,71 +500,81 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
     } catch (err) { setLectureCourse({ evId: ev.id, erreur: err.message }) }
   }
 
-  async function supprimerEvenement(evId) {
-    const { error } = await supabase.from('evenements').delete().eq('id', evId)
-    if (error) alert(error.message)
-    else setEvenements(prev => prev.filter(e => e.id !== evId))
+  async function supprimerEvenement(ev) {
+    if (!await confirmer(`Supprimer « ${ev.titre} » du calendrier ?`, { action: 'Supprimer', danger: true })) return
+    const { error } = await supabase.from('evenements').delete().eq('id', ev.id)
+    if (error) prevenir('La suppression a échoué. Réessaie.')
+    else setEvenements(prev => prev.filter(e => e.id !== ev.id))
+  }
+
+  async function enregistrerEdition() {
+    const titre = edition.titre.trim()
+    if (!titre || !edition.date) { setEdition(e => ({ ...e, erreur: 'Il faut un titre et une date.' })); return }
+    const champs = { titre, date: edition.date, description: edition.description.trim() || null }
+    const { error } = await supabase.from('evenements').update(champs).eq('id', edition.id)
+    if (error) { setEdition(e => ({ ...e, erreur: 'La modification a échoué. Réessaie.' })); return }
+    setEvenements(prev => prev.map(e => e.id === edition.id ? { ...e, ...champs } : e))
+    setSelectedDay(new Date(edition.date + 'T00:00:00'))
+    setEdition(null)
   }
 
   function exportICS() {
-    if (evenements.length === 0) { alert('Aucun événement à exporter.'); return }
-    const blob = new Blob([generateICS(evenements)], { type: 'text/calendar;charset=utf-8' })
+    const tous = Object.values(eventsMap).flat()
+    if (tous.length === 0) { prevenir('Aucun événement à exporter.'); return }
+    const blob = new Blob([generateICS(tous)], { type: 'text/calendar;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = 'awprepa-calendrier.ics'; a.click()
     URL.revokeObjectURL(url)
   }
 
   const eventsMap = {}
-  ;[...evenements, ...groupEvts, ...ffrMatchs].forEach(ev => { if (!eventsMap[ev.date]) eventsMap[ev.date] = []; eventsMap[ev.date].push(ev) })
+  // Un match FFR a aussi son évènement d'équipe (pour les notes RPE) : une seule ligne
+  const joursFFR = new Set(ffrMatchs.map(m => `${m.groupe_id}|${m.date}`))
+  ;[...evenements, ...groupEvts.filter(e => e.type !== 'match' || !joursFFR.has(`${e.groupe_id}|${e.date}`)), ...ffrMatchs].forEach(ev => { if (!eventsMap[ev.date]) eventsMap[ev.date] = []; eventsMap[ev.date].push(ev) })
 
   const todayStr    = formatDate(new Date())
   const selectedStr = selectedDay ? formatDate(selectedDay) : null
   const selectedEvs = selectedDay ? (eventsMap[selectedStr] || []) : []
+
+  // Vue Cycle : le cycle en cours d'abord, puis les flèches passent de l'un à l'autre
+  const rangVu = Math.min(rangCycle ?? cycleDe(new Date())?.rang ?? listeCycles.length - 1, listeCycles.length - 1)
+  const cycleVu = listeCycles[rangVu]
+  const periodeDebut = cycleVu ? new Date(cycleVu.date_debut + 'T00:00:00') : currentDate
+  const semainesVues = cycleVu?.semaines || programmeSemaines
 
   let headerLabel = ''
   if (vue === 'mois') {
     headerLabel = `${MOIS[currentDate.getMonth()]} ${currentDate.getFullYear()}`
   } else if (vue === 'semaine') {
     const w = getWeekDays(currentDate)
-    headerLabel = `${w[0].getDate()} au ${w[6].getDate()} ${MOIS[w[6].getMonth()]} ${w[6].getFullYear()}`
+    const an = w[0].getFullYear() !== w[6].getFullYear()
+    headerLabel = `${w[0].getDate()}${w[0].getMonth() !== w[6].getMonth() ? ` ${MOIS[w[0].getMonth()].toLowerCase()}${an ? ` ${w[0].getFullYear()}` : ''}` : ''} au ${w[6].getDate()} ${MOIS[w[6].getMonth()].toLowerCase()} ${w[6].getFullYear()}`
   } else {
-    const debut = programmeDebut ? new Date(programmeDebut + 'T00:00:00') : currentDate
-    headerLabel = `${debut.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} · ${programmeSemaines} sem.`
+    headerLabel = `${cycleVu?.nom ? `${cycleVu.nom} · ` : ''}${periodeDebut.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} · ${semainesVues} sem.`
   }
 
-  function prev() {
-    setCurrentDate(d => {
-      const n = new Date(d)
-      if (vue === 'mois') n.setMonth(n.getMonth() - 1)
-      else if (vue === 'semaine') n.setDate(n.getDate() - 7)
-      else n.setDate(n.getDate() - programmeSemaines * 7)
-      return n
-    })
-  }
-  function next() {
-    setCurrentDate(d => {
-      const n = new Date(d)
-      if (vue === 'mois') n.setMonth(n.getMonth() + 1)
-      else if (vue === 'semaine') n.setDate(n.getDate() + 7)
-      else n.setDate(n.getDate() + programmeSemaines * 7)
-      return n
-    })
+  // sens : -1 = période précédente, 1 = suivante. Le mois part du 1er : le 31
+  // d'un mois n'existe pas dans le suivant.
+  function deplacer(sens) {
+    if (vue === 'periode' && cycleVu) { setRangCycle(Math.max(0, Math.min(listeCycles.length - 1, rangVu + sens))); return }
+    setCurrentDate(d => vue === 'mois'
+      ? new Date(d.getFullYear(), d.getMonth() + sens, 1)
+      : new Date(d.getFullYear(), d.getMonth(), d.getDate() + sens * (vue === 'semaine' ? 7 : programmeSemaines * 7)))
   }
 
-  const periodeDebut = programmeDebut ? new Date(programmeDebut + 'T00:00:00') : currentDate
-
-  // Séances disponibles seulement si le jour sélectionné est dans la période du cycle actif
-  const dayInCycle = selectedDay
-    ? (getCycleWeek(selectedDay, programmeDebut, programmeSemaines) !== null && seances.length > 0)
-    : seances.length > 0
+  // Séances proposées : celles du cycle qui couvre le jour choisi
+  const cycleDuJour = selectedDay ? cycleDe(selectedDay) : null
+  const seances = cycleDuJour?.seances || []
+  const dayInCycle = seances.length > 0
   const visibleTypes = EVENT_TYPES.filter(t => t.value !== 'seance' || dayInCycle)
 
   function handleDayClick(day) {
     setSelectedDay(day)
-    if (form.type === 'seance') {
-      const inC = getCycleWeek(day, programmeDebut, programmeSemaines) !== null && seances.length > 0
-      if (!inC) setForm(f => ({ ...f, type: 'autre', seanceId: '' }))
-    }
+    setEdition(null)
+    setErreurForm('')
+    const proposees = cycleDe(day)?.seances || []
+    setForm(f => f.type === 'seance' && !proposees.length ? { ...f, type: 'autre', seanceId: '' }
+      : proposees.some(s => s.id === f.seanceId) ? f : { ...f, seanceId: '' })
   }
 
   // Formulaire d'ajout — rendu selon le type
@@ -638,9 +674,9 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
 
       {/* Barre de contrôle — ligne 2 : navigation date + export */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-        <button onClick={prev} style={S.navBtn} aria-label="Période précédente"><Icon name="chevron-right" size={18} style={{ transform: 'rotate(180deg)' }} /></button>
+        <button onClick={() => deplacer(-1)} disabled={vue === 'periode' && !!cycleVu && rangVu <= 0} style={{ ...S.navBtn, opacity: vue === 'periode' && cycleVu && rangVu <= 0 ? 0.35 : 1 }} aria-label="Période précédente"><Icon name="chevron-right" size={18} style={{ transform: 'rotate(180deg)' }} /></button>
         <span style={{ fontFamily: T.font.display, fontSize: T.size.lg, fontWeight: 700, color: T.color.ink, flex: 1, textAlign: 'center' }}>{headerLabel}</span>
-        <button onClick={next} style={S.navBtn} aria-label="Période suivante"><Icon name="chevron-right" size={18} /></button>
+        <button onClick={() => deplacer(1)} disabled={vue === 'periode' && !!cycleVu && rangVu >= listeCycles.length - 1} style={{ ...S.navBtn, opacity: vue === 'periode' && cycleVu && rangVu >= listeCycles.length - 1 ? 0.35 : 1 }} aria-label="Période suivante"><Icon name="chevron-right" size={18} /></button>
         <button onClick={() => { setCurrentDate(new Date()); setVue('semaine') }} style={{ ...S.navBtn, padding: '0 10px' }} aria-label="Revenir à aujourd'hui">Auj.</button>
         <button onClick={exportICS} style={{ ...S.navBtn, padding: '0 10px', gap: 4 }} aria-label="Télécharger le fichier .ics"><Icon name="download" size={16} />.ics</button>
       </div>
@@ -652,10 +688,12 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
         ))}
       </div>
 
+      {erreur && <p style={{ color: T.color.danger, fontSize: T.size.sm, fontWeight: 600, margin: '0 0 0.75rem' }}>Le calendrier n'a pas pu être chargé. <button onClick={fetchEvenements} style={{ ...S.navBtn, padding: '0 10px' }}>Réessayer</button></p>}
+
       {/* Vues */}
-      {vue === 'mois'    && <MonthView  year={currentDate.getFullYear()} month={currentDate.getMonth()} todayStr={todayStr} selectedStr={selectedStr} eventsMap={eventsMap} onDayClick={handleDayClick} programmeDebut={programmeDebut} programmeSemaines={programmeSemaines} />}
-      {vue === 'semaine' && <WeekView   date={currentDate} todayStr={todayStr} selectedStr={selectedStr} eventsMap={eventsMap} onDayClick={handleDayClick} programmeDebut={programmeDebut} programmeSemaines={programmeSemaines} />}
-      {vue === 'periode' && <PeriodView startDate={periodeDebut} numWeeks={programmeSemaines} todayStr={todayStr} selectedStr={selectedStr} eventsMap={eventsMap} onDayClick={handleDayClick} />}
+      {vue === 'mois'    && <MonthView  year={currentDate.getFullYear()} month={currentDate.getMonth()} todayStr={todayStr} selectedStr={selectedStr} eventsMap={eventsMap} onDayClick={handleDayClick} cycleDe={cycleDe} />}
+      {vue === 'semaine' && <WeekView   date={currentDate} todayStr={todayStr} selectedStr={selectedStr} eventsMap={eventsMap} onDayClick={handleDayClick} cycleDe={cycleDe} />}
+      {vue === 'periode' && <PeriodView startDate={periodeDebut} numWeeks={semainesVues} todayStr={todayStr} selectedStr={selectedStr} eventsMap={eventsMap} onDayClick={handleDayClick} />}
 
       {/* Panel jour sélectionné */}
       {selectedDay && (
@@ -663,9 +701,9 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
             <p style={{ fontFamily: T.font.display, fontWeight: 700, fontSize: T.size.lg, color: T.color.ink, margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               {selectedDay.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-              {getCycleWeek(selectedDay, programmeDebut, programmeSemaines) && (
+              {cycleDuJour && (
                 <span style={{ fontFamily: T.font.body, fontSize: T.size.xs, background: 'var(--chip-bg)', color: 'var(--chip-text)', padding: '2px 8px', borderRadius: 6, fontWeight: 700 }}>
-                  S{getCycleWeek(selectedDay, programmeDebut, programmeSemaines)}
+                  S{cycleDuJour.n}
                 </span>
               )}
             </p>
@@ -768,6 +806,20 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
                 }
 
                 // ── Événement personnel ────────────────────────────────────────
+                if (edition?.id === ev.id) return (
+                  <div key={ev.id} style={{ background: T.color.card, border: `1.5px solid ${T.color.line}`, padding: '0.75rem', borderRadius: T.radius.control, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <input type="date" aria-label="Date" value={edition.date} onChange={e => setEdition({ ...edition, date: e.target.value })} style={S.formInput} />
+                      <input type="text" aria-label="Titre" value={edition.titre} disabled={!!ev.seance_id} onChange={e => setEdition({ ...edition, titre: e.target.value })} style={{ ...S.formInput, flex: '1 1 160px', minWidth: 0 }} />
+                    </div>
+                    <textarea aria-label="Description" placeholder="Description (optionnel)" rows={2} value={edition.description} onChange={e => setEdition({ ...edition, description: e.target.value })} style={{ ...S.formInput, resize: 'vertical' }} />
+                    {edition.erreur && <p role="alert" style={{ margin: 0, color: T.color.danger, fontSize: T.size.sm, fontWeight: 600 }}>{edition.erreur}</p>}
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button onClick={() => setEdition(null)} style={{ ...S.navBtn, minHeight: T.touch, padding: '0 14px' }}>Annuler</button>
+                      <button onClick={enregistrerEdition} style={S.addBtn}>Enregistrer</button>
+                    </div>
+                  </div>
+                )
                 return (
                   <div key={ev.id} style={{ background: ts.bg, color: ts.text, padding: '0.6rem 0.75rem', borderRadius: T.radius.control }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
@@ -778,14 +830,18 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
                       <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
                         {ev.type === 'seance' && ev.seance_id && onViewSeance && (
                           <button
-                            onClick={() => onViewSeance(ev.seance_id, ev.semaine_override ?? getCycleWeek(selectedDay, programmeDebut, programmeSemaines))}
+                            onClick={() => onViewSeance(ev.seance_id, ev.semaine_override ?? cycleDuJour?.n)}
                             style={{ minHeight: 36, background: 'rgb(255 255 255 / .18)', border: 'none', borderRadius: 8, padding: '0 10px', fontFamily: T.font.body, fontSize: T.size.sm, fontWeight: 700, cursor: 'pointer', color: ts.text, whiteSpace: 'nowrap' }}
                           >
                             Voir
                           </button>
                         )}
                         {!readOnly && (
-                          <button onClick={() => supprimerEvenement(ev.id)} aria-label="Supprimer l'événement" style={{ width: 36, height: 36, display: 'grid', placeItems: 'center', background: 'none', border: 'none', color: ts.text, cursor: 'pointer', opacity: 0.75 }}><Icon name="x" size={16} /></button>
+                          <button onClick={() => setEdition({ id: ev.id, titre: ev.titre || '', date: ev.date, description: ev.description || '' })}
+                            style={{ minHeight: 36, background: 'none', border: 'none', padding: '0 6px', fontFamily: T.font.body, fontSize: T.size.sm, fontWeight: 700, cursor: 'pointer', color: ts.text, textDecoration: 'underline', textUnderlineOffset: 3 }}>Modifier</button>
+                        )}
+                        {!readOnly && (
+                          <button onClick={() => supprimerEvenement(ev)} aria-label="Supprimer l'événement" style={{ width: 36, height: 36, display: 'grid', placeItems: 'center', background: 'none', border: 'none', color: ts.text, cursor: 'pointer', opacity: 0.75 }}><Icon name="x" size={16} /></button>
                         )}
                       </div>
                     </div>
@@ -821,6 +877,8 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
               <button onClick={ajouterEvenement} disabled={saving} style={{ ...S.addBtn, alignSelf: 'flex-start' }}>{saving ? '…' : <><Icon name="plus" size={16} />Ajouter</>}</button>
             </div>
           )}
+          {!readOnly && erreurForm && <p role="alert" style={{ margin: '0.6rem 0 0', color: T.color.danger, fontSize: T.size.sm, fontWeight: 600 }}>{erreurForm}</p>}
+          {!readOnly && cycles && !dayInCycle && <p style={{ margin: '0.6rem 0 0', color: T.color.muted, fontSize: T.size.sm }}>Aucun cycle ne couvre ce jour : pour y placer une séance, donne une date de début au cycle.</p>}
         </div>
       )}
       {/* ── Modal synchronisation agenda — via portal ───────────────── */}

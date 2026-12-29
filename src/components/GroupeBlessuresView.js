@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabase'
-import { estParti, membresDuGroupe } from '../utils/effectif'
+import { chargerJoueurs } from '../utils/effectif'
 import { formatRetour } from './BlessureButton'
 import BlessureForm, { TYPES_LESION, GRAVITES } from './BlessureForm'
 import Icon from './Icon'
 import { isoLocal, joursEntre } from '../utils/dates'
+import { confirmer, demander, prevenir, quitterSaisie } from './Dialogue'
 
 const GRAVITE_COLOR = { grade_1: '#d97706', grade_2: '#dc2626', grade_3: '#991b1b' }
 const NIVEAUX = [
@@ -70,10 +71,16 @@ function finEpisode(ep) {
   if (ep.statut === 'ok') return (ep.updated_at || '').slice(0, 10) || ep.date_debut
   return null
 }
-function dureeEpisode(ep) {
-  const fin = finEpisode(ep) || isoLocal()
-  return Math.max(0, Math.round((new Date(fin + 'T00:00:00') - new Date(ep.date_debut + 'T00:00:00')) / 86400000))
+function dureeEpisode(ep, depuis = '') {
+  const debut = ep.date_debut > depuis ? ep.date_debut : depuis
+  return Math.max(0, joursEntre(debut, finEpisode(ep) || isoLocal()))
 }
+// Saison sportive : du 1er juillet au 30 juin
+function debutSaison() {
+  const now = new Date()
+  return `${now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1}-07-01`
+}
+const dansSaison = ep => (finEpisode(ep) || isoLocal()) >= debutSaison()
 function formatDateFull(d) {
   if (!d) return ''
   return new Date(d + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -105,6 +112,8 @@ function joursAvantRetour(ep) {
 export default function GroupeBlessuresView({ groupeId, accent }) {
   const [joueurs, setJoueurs] = useState([])
   const [loading, setLoading] = useState(true)
+  const [erreur, setErreur] = useState('')
+  const equipeRef = useRef(groupeId) // groupe où une fiche manquante est créée
   const [modal, setModal] = useState(null) // { joueurId?, episode? } — présent = formulaire ouvert
   const [repriseConfirm, setRepriseConfirm] = useState(null) // id de l'épisode dont on confirme la reprise
   const [ignorerConfirm, setIgnorerConfirm] = useState(null) // id du signalement qu'on s'apprête à supprimer
@@ -122,15 +131,12 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
 
   async function load() {
     setLoading(true)
-    const [{ data }, membres] = await Promise.all([
-      supabase
-        .from('groupe_joueurs')
-        .select('id, client_id, prenom, nom, joueur_postes(poste, is_primary), joueur_blessures(*)')
-        .eq('groupe_id', groupeId)
-        .order('nom'),
-      membresDuGroupe(groupeId),
-    ])
-    setJoueurs((data || []).filter(j => !estParti(j, membres)))
+    try {
+      const lu = await chargerJoueurs(groupeId, 'joueur_blessures(*)')
+      equipeRef.current = lu.equipe
+      setJoueurs(lu.joueurs)
+      setErreur('')
+    } catch (e) { console.error(e); setErreur('Impossible de charger les joueurs. Vérifie ta connexion puis réessaie.') }
     setLoading(false)
   }
 
@@ -157,9 +163,10 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
     return list.sort((a, b) => (b.ep.date_debut || '').localeCompare(a.ep.date_debut || ''))
   }, [joueurs])
 
+  // Blessures confirmées qui touchent la saison en cours (1er juillet → 30 juin)
   const allEpisodes = useMemo(() => {
     const list = []
-    joueurs.forEach(j => (j.joueur_blessures || []).forEach(ep => list.push({ joueur: j, ep })))
+    joueurs.forEach(j => (j.joueur_blessures || []).forEach(ep => { if (!ep.a_confirmer && dansSaison(ep)) list.push({ joueur: j, ep }) }))
     return list.sort((a, b) => (b.ep.date_debut || '').localeCompare(a.ep.date_debut || ''))
   }, [joueurs])
 
@@ -175,7 +182,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
   }, [allEpisodes])
 
   const saisonStats = useMemo(() => {
-    const joursCumules = allEpisodes.reduce((s, { ep }) => s + dureeEpisode(ep), 0)
+    const joursCumules = allEpisodes.reduce((s, { ep }) => s + dureeEpisode(ep, debutSaison()), 0)
     const dureeMoyenne = allEpisodes.length ? Math.round(joursCumules / allEpisodes.length) : 0
     const retourProche = currentCases.filter(({ ep }) => {
       if (!ep.date_retour_prevue) return false
@@ -189,6 +196,12 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
       const key = joueur.id + '|' + zoneKey
       ;(parJoueurZone[key] ||= { joueur, zone: zoneKey, episodes: [] }).episodes.push(ep)
     })
+    // Une récidive peut faire suite à une blessure d'une saison passée
+    joueurs.forEach(j => (j.joueur_blessures || []).forEach(ep => {
+      if (ep.a_confirmer || dansSaison(ep)) return
+      const zoneKey = ep.zone_precise || (ep.zone === 'haut' ? 'Haut du corps' : ep.zone === 'bas' ? 'Bas du corps' : 'Général')
+      parJoueurZone[j.id + '|' + zoneKey]?.episodes.push(ep)
+    }))
     const groupesRecidive = Object.values(parJoueurZone).filter(g => g.episodes.length > 1)
       .map(g => ({ ...g, episodes: g.episodes.sort((a, b) => (a.date_debut || '').localeCompare(b.date_debut || '')) }))
     return {
@@ -237,8 +250,9 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
   function openEdit(joueur, ep) { setModal({ joueurId: joueur.id, episode: ep }) }
 
   async function ignorerSignalement(ep) {
-    await supabase.from('joueur_blessures').delete().eq('id', ep.id)
+    const { error } = await supabase.from('joueur_blessures').delete().eq('id', ep.id)
     setIgnorerConfirm(null)
+    if (error) { prevenir('Le signalement n\u2019a pas été supprimé.\n\n' + error.message); return }
     load()
   }
 
@@ -265,29 +279,62 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
     const patch = tl.custom
       ? { etape_index: tl.idx + 1, tests_valides, updated_at: new Date().toISOString() }
       : { niveau: NIVEAUX[tl.idx + 1].v, tests_valides, updated_at: new Date().toISOString() }
-    await supabase.from('joueur_blessures').update(patch).eq('id', ep.id)
+    const { error } = await supabase.from('joueur_blessures').update(patch).eq('id', ep.id)
+    if (error) { prevenir('L\u2019étape n\u2019a pas été enregistrée.\n\n' + error.message); return }
     setTestsPanel(null)
     load()
   }
 
   async function marquerApte(ep, tests_valides) {
     setRepriseConfirm(null)
-    await supabase.from('joueur_blessures')
+    const { error } = await supabase.from('joueur_blessures')
       .update({ statut: 'ok', date_fin_reelle: isoLocal(), tests_valides: tests_valides ?? ep.tests_valides, updated_at: new Date().toISOString() })
       .eq('id', ep.id)
+    if (error) { prevenir('La reprise n\u2019a pas été enregistrée.\n\n' + error.message); return }
     setTestsPanel(null)
     load()
   }
 
+  // ── Protocoles de reprise ──
+  async function enregistrerProtocole(etapes) {
+    const { error } = await supabase.from('blessure_protocoles')
+      .update({ nom: protoModal.nom.trim() || 'Protocole', paliers: { etapes }, updated_at: new Date().toISOString() }).eq('id', protoModal.id)
+    if (error) { prevenir('Le protocole n\u2019a pas été enregistré.\n\n' + error.message); return }
+    await loadProtocoles()
+    setProtoModal({ mode: 'list' })
+  }
+  async function nouveauProtocole() {
+    const nom = (await demander('Nom du protocole', '', { exemple: 'Ex : Entorse du genou', action: 'Créer' }))?.trim()
+    if (!nom) return
+    const etapes = [{ id: `e${Date.now()}`, titre: '', description: '', tests: [] }]
+    const { data, error } = await supabase.from('blessure_protocoles').insert({ nom, slug: `perso_${Date.now()}`, paliers: { etapes } }).select().single()
+    if (error) { prevenir('Le protocole n\u2019a pas été créé.\n\n' + error.message); return }
+    await loadProtocoles()
+    setProtoModal({ mode: 'edit', id: data.id, nom, paliers: { etapes }, depart: JSON.stringify({ nom, etapes }) })
+  }
+  async function supprimerProtocole(p) {
+    const n = joueurs.flatMap(j => j.joueur_blessures || []).filter(ep => ep.protocole_id === p.id && ep.statut !== 'ok').length
+    if (!await confirmer(`Supprimer le protocole « ${p.nom} » ?\n\n${n ? `${n} blessure${n > 1 ? 's' : ''} en cours l'utilise${n > 1 ? 'nt' : ''} et repassera${n > 1 ? 'ont' : ''} aux étapes simples.` : 'Aucune blessure en cours ne l\u2019utilise.'}`, { action: 'Supprimer', danger: true })) return
+    const { error: e1 } = await supabase.from('joueur_blessures').update({ protocole_id: null }).eq('protocole_id', p.id)
+    const { error } = e1 ? { error: e1 } : await supabase.from('blessure_protocoles').delete().eq('id', p.id)
+    if (error) prevenir('Le protocole n\u2019a pas été supprimé.\n\n' + error.message)
+    loadProtocoles(); load()
+  }
+  const fermerProtocole = suite => quitterSaisie(
+    protoModal?.mode === 'edit' && protoModal.depart !== JSON.stringify({ nom: protoModal.nom, etapes: protoModal.paliers?.etapes || [] }),
+    () => setProtoModal(suite))
+
   return (
     <div>
       <div style={S.head}>
-        <p style={S.headSub}>{loading ? 'Chargement…' : currentCases.length === 0 ? 'Aucun blessé actuellement' : `${currentCases.length} joueur${currentCases.length > 1 ? 's' : ''} blessé${currentCases.length > 1 ? 's' : ''} actuellement`}</p>
+        <p style={S.headSub}>{loading ? 'Chargement…' : erreur ? '' : currentCases.length === 0 ? 'Aucun blessé actuellement' : `${currentCases.length} joueur${currentCases.length > 1 ? 's' : ''} blessé${currentCases.length > 1 ? 's' : ''} actuellement`}</p>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button onClick={() => setProtoModal({ mode: 'list' })} style={S.btnSecondaryPill}>Protocoles de reprise</button>
           <button onClick={openDeclare} style={S.btnPrimary}><Icon name="plus" size={16} />Déclarer une blessure</button>
         </div>
       </div>
+
+      {erreur && <p style={{ color: '#b91c1c', fontSize: '0.85rem', margin: '0 0 1rem' }}>{erreur} <button onClick={load} style={S.btnGhost}>Réessayer</button></p>}
 
       {/* ── Signalements des joueurs, à confirmer ── */}
       {signalements.length > 0 && (
@@ -489,7 +536,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
                 ))}
               </div>
             )}
-            <div style={S.statLine}><span style={S.statLbl}>Joueurs jamais blessés</span><span style={S.statVal}>{saisonStats.joueursJamaisBlesses} / {joueurs.length}</span></div>
+            <div style={S.statLine}><span style={S.statLbl}>Joueurs non blessés cette saison</span><span style={S.statVal}>{saisonStats.joueursJamaisBlesses} / {joueurs.length}</span></div>
           </div>
         </div>
       </div>
@@ -536,6 +583,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
           joueurId={modal.joueurId}
           episode={modal.episode}
           protocoles={protocoles}
+          equipeId={equipeRef.current}
           onClose={() => setModal(null)}
           onSaved={() => { setModal(null); load() }}
         />
@@ -639,11 +687,15 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
                     <p style={{ margin: 0, fontWeight: 800, fontSize: '0.84rem' }}>{p.nom}</p>
                     {p.description && <p style={{ margin: '0.15rem 0 0', fontSize: '0.72rem', color: '#6b7280' }}>{p.description}</p>}
                   </div>
-                  <button onClick={() => setProtoModal({ mode: 'edit', id: p.id, nom: p.nom, paliers: JSON.parse(JSON.stringify(p.paliers || {})) })} style={S.btnGhost}>Modifier</button>
+                  <button onClick={() => setProtoModal({ mode: 'edit', id: p.id, nom: p.nom, paliers: JSON.parse(JSON.stringify(p.paliers || {})), depart: JSON.stringify({ nom: p.nom, etapes: p.paliers?.etapes || [] }) })} style={S.btnGhost}>Modifier</button>
+                  <button onClick={() => supprimerProtocole(p)} aria-label={`Supprimer ${p.nom}`} style={{ ...S.btnGhost, color: '#dc2626' }}>Supprimer</button>
                 </div>
               ))}
             </div>
-            <button onClick={() => setProtoModal(null)} style={S.btnSecondary}>Fermer</button>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button onClick={() => setProtoModal(null)} style={S.btnSecondary}>Fermer</button>
+              <button onClick={nouveauProtocole} style={{ ...S.btnPrimary, flex: 1, justifyContent: 'center' }}>+ Nouveau protocole</button>
+            </div>
           </div>
         </div>
       )}
@@ -660,9 +712,9 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
         const removeEtape = ei => setEtapes(es => es.filter((_, i) => i !== ei))
         const addEtape = () => setEtapes(es => [...es, { id: `e${Date.now()}`, titre: '', description: '', tests: [] }])
         return (
-        <div style={S.overlay} onClick={() => setProtoModal(null)}>
+        <div style={S.overlay} onClick={() => fermerProtocole(null)}>
           <div style={{ ...S.modal, maxWidth: 660 }} onClick={e => e.stopPropagation()}>
-            <p style={S.modalTitle}>{protoModal.nom}</p>
+            <input value={protoModal.nom} onChange={e => setProtoModal(pm => ({ ...pm, nom: e.target.value }))} aria-label="Nom du protocole" style={{ ...S.input, width: '100%', marginBottom: '0.6rem', fontWeight: 800 }} />
             <p style={{ fontSize: '0.76rem', color: '#6b7280', margin: '0 0 1rem' }}>
               Ordonne les étapes de reprise. Chaque étape a un titre, un contenu et les tests à valider avant de passer à la suivante.
             </p>
@@ -699,13 +751,9 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
             })}
             <button onClick={addEtape} style={{ ...S.btnGhost, marginTop: '0.6rem' }}>+ Ajouter une étape</button>
             <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-              <button onClick={() => setProtoModal({ mode: 'list' })} style={S.btnSecondary}>Annuler</button>
+              <button onClick={() => fermerProtocole({ mode: 'list' })} style={S.btnSecondary}>Annuler</button>
               <button
-                onClick={async () => {
-                  await supabase.from('blessure_protocoles').update({ paliers: { etapes }, updated_at: new Date().toISOString() }).eq('id', protoModal.id)
-                  await loadProtocoles()
-                  setProtoModal({ mode: 'list' })
-                }}
+                onClick={() => enregistrerProtocole(etapes)}
                 style={{ ...S.btnPrimary, flex: 1, justifyContent: 'center' }}
               >
                 Enregistrer
@@ -726,8 +774,8 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
 // colonne, zoom horizontal via ZOOM_LEVELS.
 function GanttHistorique({ roster, seasonRange, sortMode, setSortMode, filterMode, zoomPx, accent, onEdit }) {
   const { START, END, totalDays, today } = seasonRange
-  const rosterFiltre = filterMode === 'actuel' ? roster.filter(r => r.episodes.some(ep => ep.statut !== 'ok'))
-    : filterMode === 'saison' ? roster.filter(r => r.episodes.length > 0)
+  const rosterFiltre = filterMode === 'actuel' ? roster.filter(r => r.episodes.some(ep => ep.statut !== 'ok' && !ep.a_confirmer))
+    : filterMode === 'saison' ? roster.filter(r => r.episodes.some(ep => !ep.a_confirmer && dansSaison(ep)))
     : roster
   const fmtShort = d => d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })
   const pct = d => Math.max(0, Math.min(100, ((d - START) / 86400000 / totalDays) * 100))

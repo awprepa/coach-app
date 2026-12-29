@@ -7,8 +7,12 @@ import FilNotifications, { LogoGroupe } from '../components/FilNotifications'
 import AgendaSemaine, { LogoMini } from '../components/AgendaSemaine'
 import SuiviClients, { ResumeEquipes } from '../components/SuiviClients'
 import Icon from '../components/Icon'
+import { confirmer, informer, prevenir } from '../components/Dialogue'
+import { sendNotif } from '../notifs'
 import { isoLocal, joursEntre } from '../utils/dates'
 import { idsAvecProgrammePerso } from '../utils/programmePerso'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
+import { bilanRempli, motifWellness, moyenneWellness, seulementRemplis } from '../utils/wellness'
 
 // Tableau de bord coach, sur une seule page :
 // - en haut, le résumé de la semaine (un clic sur un jour l'affiche à droite) ;
@@ -42,6 +46,7 @@ export default function Dashboard() {
   const [membresGroupes, setMembresGroupes] = useState([]) // lignes groupe_membres (client_id, groupe_id)
   const [jour, setJour]               = useState(isoLocal()) // jour choisi dans le résumé de la semaine
   const [evtsSemaine, setEvtsSemaine] = useState([])
+  const [relance, setRelance]         = useState(false)
 
   // Phase 3 : rafraîchit le tableau de bord si le SW détecte des données à jour
   useAutoRefresh(() => fetchAll())
@@ -58,9 +63,14 @@ export default function Dashboard() {
     const channel = supabase.channel('wellness-realtime')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wellness' },
         payload => {
-          setClients(prev => prev.map(c =>
-            c.id === payload.new.client_id ? { ...c, coach_notifie: false } : c
-          ))
+          const w = payload.new
+          if (!bilanRempli(w)) return
+          setClients(prev => prev.map(c => c.id !== w.client_id ? c : {
+            ...c,
+            derniere_activite: w.date > (c.derniere_activite || '') ? w.date : c.derniere_activite,
+            wellness_today: w.date === isoLocal() ? w : c.wellness_today,
+            wellness_week: [...(c.wellness_week || []).filter(x => x.date !== w.date), w],
+          }))
         })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
@@ -83,7 +93,7 @@ export default function Dashboard() {
       supabase.from('clients').select('*').order('prenom'),
       supabase.from('wellness').select('*').gte('date', start).lte('date', end),
       // Dernier wellness rempli tous historiques confondus (pas juste cette semaine)
-      supabase.from('wellness').select('client_id, date').order('date', { ascending: false }),
+      toutesLesLignes(() => seulementRemplis(supabase.from('wellness').select('id, client_id, date')).order('date', { ascending: false }).order('id')),
       supabase.from('evenements').select('*, clients(prenom, nom)')
         .gte('date', start).lte('date', end).order('date', { ascending: true }),
       supabase.from('programmes').select('id, client_id, groupe_id, nom, semaines, date_debut'),
@@ -95,7 +105,7 @@ export default function Dashboard() {
     for (const w of (wLastData || [])) { if (!lastWellnessMap[w.client_id]) lastWellnessMap[w.client_id] = w.date }
 
     const withWellness = (clientsData || []).map(c => {
-      const wWeek = (wData || []).filter(w => w.client_id === c.id)
+      const wWeek = (wData || []).filter(w => w.client_id === c.id && bilanRempli(w))
       const wToday = wWeek.find(w => w.date === today) || null
       return { ...c, wellness_today: wToday, wellness_week: wWeek, derniere_activite: lastWellnessMap[c.id] || null }
     })
@@ -109,7 +119,8 @@ export default function Dashboard() {
   }
 
   async function marquerVu(clientId) {
-    await supabase.from('clients').update({ coach_notifie: true }).eq('id', clientId)
+    const { error } = await supabase.from('clients').update({ coach_notifie: true }).eq('id', clientId)
+    if (error) { prevenir('Pas enregistré. Réessaie.'); return }
     setClients(prev => prev.map(c => c.id === clientId ? { ...c, coach_notifie: true } : c))
   }
 
@@ -119,14 +130,9 @@ export default function Dashboard() {
   const clientsActifs = clients.filter(c => c.actif !== false)
 
   // Alertes
-  const wellnessAlertes = clientsActifs.filter(c => {
-    const w = c.wellness_today
-    if (!w) return false
-    return (w.sommeil + w.fatigue + w.douleurs + w.stress) / 4 <= 2
-  }).map(c => {
-    const w = c.wellness_today
-    return { ...c, avg: (w.sommeil + w.fatigue + w.douleurs + w.stress) / 4 }
-  })
+  const wellnessAlertes = clientsActifs
+    .map(c => ({ ...c, motif: motifWellness(c.wellness_today) }))
+    .filter(c => c.motif)
 
   const todayDate = new Date(); todayDate.setHours(0,0,0,0)
   const expirations = clientsActifs.filter(c => {
@@ -158,13 +164,34 @@ export default function Dashboard() {
   // Clients sans wellness depuis 3+ jours (actifs uniquement)
   const trois = new Date(todayDate); trois.setDate(trois.getDate() - 3)
   const troisStr = isoLocal(trois)
-  const sansWellness = clientsActifs.filter(c => {
-    const lastEntry = c.wellness_week?.sort((a, b) => b.date.localeCompare(a.date))[0]
-    return !lastEntry || lastEntry.date < troisStr
-  })
+  const sansWellness = clientsActifs.filter(c => !c.derniere_activite || c.derniere_activite <= troisStr)
+
+  // Le cycle d'une équipe se termine pour tous ses joueurs : une seule ligne
+  const finsCycle = Object.values(progFinBientot.reduce((acc, p) => {
+    const cle = p.groupe_id ? `${p.groupe_id}|${p.nom}|${p.daysLeft}` : p.id
+    ;(acc[cle] ||= { ...p, joueurs: 0 }).joueurs++
+    return acc
+  }, {}))
+
+  // Rappel envoyé aux clients qui ne remplissent plus leur bilan du matin
+  async function relancerWellness() {
+    const joignables = sansWellness.filter(c => c.user_id)
+    const sansCompte = sansWellness.length - joignables.length
+    if (!joignables.length) { prevenir('Aucun de ces clients n\u2019a encore de compte.'); return }
+    if (!await confirmer(`Envoyer un rappel à ${joignables.length} personne${joignables.length > 1 ? 's' : ''} ?\n\n« Ton bilan du matin : pense à remplir ton wellness, ça prend 20 secondes. »\n\n${joignables.map(c => `${c.prenom} ${c.nom || ''}`.trim()).join(', ')}${sansCompte ? `\n\n${sansCompte} sans compte : pas de rappel possible.` : ''}`, { action: 'Envoyer' })) return
+    setRelance(true)
+    let ok = 0
+    for (const c of joignables) {
+      const r = await sendNotif(c.user_id, { titre: 'Ton bilan du matin', corps: 'Pense à remplir ton wellness, ça prend 20 secondes.', type: 'info', lien: '/client/accueil' })
+      if (r.ok) ok++
+    }
+    setRelance(false)
+    if (ok < joignables.length) prevenir(`${ok} rappel${ok > 1 ? 's' : ''} envoyé${ok > 1 ? 's' : ''} sur ${joignables.length}`)
+    else informer(`${ok} rappel${ok > 1 ? 's' : ''} envoyé${ok > 1 ? 's' : ''}`)
+  }
 
   const nouveaux = clientsActifs.filter(c => c.coach_notifie === false)
-  const totalAlertes = wellnessAlertes.length + expirations.length + nouveaux.length + progFinBientot.length
+  const totalAlertes = wellnessAlertes.length + expirations.length + nouveaux.length + finsCycle.length
 
   // Équipe de chaque joueur de groupe : l'équipe plutôt que le sous-groupe
   // (Avants, 3/4…) ou le club, pour l'afficher à côté de son nom
@@ -194,12 +221,12 @@ export default function Dashboard() {
   clientsActifs.forEach(c => {
     const g = equipeDe[c.id]
     if (!g) return
-    const e = parEquipe[g.id] ||= { id: g.id, nom: g.nom, couleur: g.couleur, logo: avecLogo(g)?.logo_url, effectif: 0, vals: [] }
+    const e = parEquipe[g.id] ||= { id: g.id, nom: g.nom, couleur: g.couleur, logo: avecLogo(g)?.logo_url, effectif: 0, vals: [], bas: 0 }
     e.effectif++
-    if (c.wellness_today) { const w = c.wellness_today; e.vals.push((w.sommeil + w.fatigue + w.douleurs + w.stress) / 4) }
+    if (c.wellness_today) { const w = c.wellness_today; e.vals.push(moyenneWellness(w)); if (motifWellness(w)) e.bas++ }
   })
   const equipes = Object.values(parEquipe)
-    .map(e => ({ ...e, wellness: e.vals.length, moyenne: e.vals.length ? e.vals.reduce((a, b) => a + b, 0) / e.vals.length : null, bas: e.vals.filter(v => v <= 2).length }))
+    .map(e => ({ ...e, wellness: e.vals.length, moyenne: e.vals.length ? e.vals.reduce((a, b) => a + b, 0) / e.vals.length : null }))
     .sort((a, b) => a.nom.localeCompare(b.nom))
 
   // Jour choisi dans le résumé de la semaine
@@ -276,8 +303,8 @@ export default function Dashboard() {
             {wellnessAlertes.map(c => (
               <div key={'w' + c.id} style={{ ...S.miniRow, cursor: 'default' }}>
                 <div style={{ ...S.miniAva, background: '#fef2f2', color: '#b91c1c' }}>{c.prenom?.[0]}{c.nom?.[0]}</div>
-                <div style={{ flex: 1, minWidth: 0 }}><p style={S.miniName}>{logoMembre(c.id)}{c.prenom} {c.nom}</p><p style={S.miniSub}>Wellness bas · {c.avg.toFixed(1).replace('.', ',')}/4</p></div>
-                <button style={S.miniBtnDark} onClick={() => navigate('/messages')}>Message</button>
+                <div style={{ flex: 1, minWidth: 0 }}><p style={S.miniName}>{logoMembre(c.id)}{c.prenom} {c.nom}</p><p style={S.miniSub}>{c.motif}</p></div>
+                {c.user_id && <button style={S.miniBtnDark} onClick={() => navigate(`/messages?c=${c.user_id}`)}>Message</button>}
                 <button style={S.miniBtn} onClick={() => navigate(`/client/${c.id}`)}>Voir</button>
               </div>
             ))}
@@ -296,10 +323,10 @@ export default function Dashboard() {
                 <button style={S.miniBtn} onClick={() => marquerVu(c.id)}>Vu</button>
               </div>
             ))}
-            {progFinBientot.map(p => (
-              <div role="button" tabIndex={0} key={'p' + p.id} onClick={() => navigate(`/client/${p.clientId}`)} style={S.miniRow}>
+            {finsCycle.map(p => (
+              <div role="button" tabIndex={0} key={'p' + p.id} onClick={() => navigate(p.joueurs > 1 ? `/groupe/${p.groupe_id}` : `/client/${p.clientId}`)} style={S.miniRow}>
                 <div style={{ ...S.miniAva, background: '#e0f2fe', color: '#0284c7' }}><Icon name="clipboard" size={14} /></div>
-                <div style={{ flex: 1, minWidth: 0 }}><p style={S.miniName}>{logoMembre(p.clientId)}{p.clientNom}</p><p style={S.miniSub}>Cycle « {p.nom} » · fin dans {p.daysLeft} j</p></div>
+                <div style={{ flex: 1, minWidth: 0 }}><p style={S.miniName}>{logoMembre(p.clientId)}{p.joueurs > 1 ? `${parIdGroupe[p.groupe_id]?.nom || 'Équipe'} · ${p.joueurs} joueurs` : p.clientNom}</p><p style={S.miniSub}>Cycle « {p.nom} » · {p.daysLeft === 0 ? "terminé aujourd'hui" : `fin dans ${p.daysLeft} j`}</p></div>
                 <span style={S.chevron}>›</span>
               </div>
             ))}
@@ -310,6 +337,7 @@ export default function Dashboard() {
                   <p style={S.miniName}>{sansWellness.length} sans wellness depuis 3 j ou plus</p>
                   <p style={S.miniSub}>{sansWellness.slice(0, 3).map(c => c.prenom).join(', ')}{sansWellness.length > 3 ? ` +${sansWellness.length - 3}` : ''}</p>
                 </div>
+                <button style={S.miniBtn} onClick={relancerWellness} disabled={relance}>{relance ? 'Envoi…' : 'Relancer'}</button>
               </div>
             )}
           </div>

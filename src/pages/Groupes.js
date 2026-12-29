@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { getActiveBlessure } from '../components/BlessureButton'
+import { blessesParGroupe, familleDe } from '../utils/effectif'
 import NouveauGroupeModal from '../components/NouveauGroupeModal'
 
 // ── Accès direct aux groupes (coach) ─────────────────────────────────────────
@@ -27,28 +27,18 @@ export default function Groupes() {
   useEffect(() => {
     (async () => {
       const [{ data: gs }, { data: membres }, { data: joueurs }] = await Promise.all([
-        supabase.from('groupes').select('id, nom, couleur, logo_url, parent_id').order('nom'),
+        supabase.from('groupes').select('id, nom, type, couleur, logo_url, parent_id').order('nom'),
         supabase.from('groupe_membres').select('groupe_id, client_id'),
-        supabase.from('groupe_joueurs').select('groupe_id, client_id, prenom, nom, joueur_blessures(statut, description, duree_estimee, date_retour_prevue)'),
+        supabase.from('groupe_joueurs').select('id, groupe_id, client_id, prenom, nom, joueur_blessures(statut, a_confirmer, date_debut)'),
       ])
       const all = gs || []
       const c = {}
-      ;(membres || []).forEach(m => { c[m.groupe_id] = (c[m.groupe_id] || 0) + 1 })
-      const b = {}
-      const appartenances = new Set((membres || []).map(m => `${m.groupe_id}:${m.client_id}`))
-      ;(joueurs || []).forEach(j => {
-        // Un joueur retiré garde sa fiche, mais ne compte plus parmi les blessés
-        if (j.client_id && !appartenances.has(`${j.groupe_id}:${j.client_id}`)) return
-        const bl = getActiveBlessure(j.joueur_blessures)
-        if (bl) {
-          (b[j.groupe_id] ||= []).push({
-            nomComplet: `${j.prenom || ''} ${j.nom || ''}`.trim() || 'Joueur',
-            description: bl.description,
-            duree_estimee: bl.duree_estimee,
-            date_retour_prevue: bl.date_retour_prevue,
-          })
-        }
+      // Un club compte les joueurs de toutes ses équipes, chacun une seule fois
+      all.forEach(g => {
+        const ids = g.type === 'club' ? familleDe(g.id, all).ids : [g.id]
+        c[g.id] = new Set((membres || []).filter(m => ids.includes(m.groupe_id)).map(m => m.client_id)).size
       })
+      const b = blessesParGroupe(all, membres || [], joueurs || [])
       const sg = {}
       all.filter(g => g.parent_id).forEach(g => { (sg[g.parent_id] ||= []).push(g) })
       setGroupes(all.filter(g => !g.parent_id))
@@ -95,8 +85,8 @@ export default function Groupes() {
                     <div style={{ minWidth: 0 }}>
                       <p style={S.nom}>{g.nom}</p>
                       <p style={S.meta}>
-                        {counts[g.id] || 0} membre{(counts[g.id] || 0) > 1 ? 's' : ''}
-                        {enfants.length > 0 && ` · ${enfants.length} sous-groupe${enfants.length > 1 ? 's' : ''}`}
+                        {counts[g.id] || 0} joueur{(counts[g.id] || 0) > 1 ? 's' : ''}
+                        {enfants.length > 0 && ` · ${enfants.length} ${g.type === 'club' ? 'équipe' : 'sous-groupe'}${enfants.length > 1 ? 's' : ''}`}
                       </p>
                     </div>
                   </div>
@@ -124,9 +114,9 @@ export default function Groupes() {
 
                 {enfants.length > 0 && (
                   <div style={S.sousRow}>
-                    {enfants.map(sg => (
+                    {enfants.flatMap(e => [e, ...(sousGroupes[e.id] || [])]).map(sg => (
                       <button key={sg.id} onClick={() => navigate(`/groupe/${sg.id}`)} style={S.sousLink}>
-                        {sg.nom}
+                        {sg.parent_id !== g.id && <span style={S.sousCount}>› </span>}{sg.nom}
                         <span style={S.sousCount}> · {counts[sg.id] || 0}</span>
                         {blesses[sg.id]?.length > 0 && (
                           <span

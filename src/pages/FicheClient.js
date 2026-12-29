@@ -14,11 +14,16 @@ import ModifierClientModal from '../components/ModifierClientModal'
 import NotesSeancesClient from '../components/NotesSeancesClient'
 import TestsClientPanel from '../components/TestsClientPanel'
 import ClientListSidebar from '../components/ClientListSidebar'
-import { ensureJoueurId, getActiveBlessure, ZONES, NIVEAUX, formatRetour } from '../components/BlessureButton'
-import { isoLocal, joursEntre, semaineDepuis } from '../utils/dates'
+import BlessureClient from '../components/BlessureClient'
+import { supprimerClientDefinitivement } from '../components/MenuClient'
+import { confirmer, demander, informer, prevenir } from '../components/Dialogue'
+import { sendNotif } from '../notifs'
+import { isoLocal, jourLocal, joursEntre, semaineDepuis } from '../utils/dates'
 import { inviterClient } from '../utils/inviterClient'
 import { lireSeancesProgramme, remplirNouveauProgramme } from '../utils/cyclesModeles'
-import { toutesLesLignes } from '../utils/toutesLesLignes'
+import { enLots, toutesLesLignes } from '../utils/toutesLesLignes'
+import { debutSemaine } from '../utils/charge'
+import { bilanRempli, moyenneWellness } from '../utils/wellness'
 
 
 const OFFRES = {
@@ -48,6 +53,29 @@ function isCycleTermine(prog) {
   fin.setDate(fin.getDate() + prog.semaines * 7)
   return fin < new Date()
 }
+
+// Dernier jour d'un cycle, exclu (AAAA-MM-JJ)
+function finCycle(prog) {
+  const fin = new Date(prog.date_debut + 'T00:00:00')
+  fin.setDate(fin.getDate() + prog.semaines * 7)
+  return isoLocal(fin)
+}
+// Cycles en cours d'abord, puis à venir (le plus proche d'abord), sans date, terminés
+function rangerCycles(programmes) {
+  const auj = isoLocal()
+  const dates = programmes.filter(p => p.date_debut)
+  const parDebut = (a, b) => a.date_debut.localeCompare(b.date_debut)
+  return {
+    enCours: dates.filter(p => p.date_debut <= auj && !isCycleTermine(p)).sort((a, b) => parDebut(b, a)),
+    aVenir: dates.filter(p => p.date_debut > auj).sort(parDebut),
+    sansDate: programmes.filter(p => !p.date_debut),
+    termines: dates.filter(isCycleTermine).sort((a, b) => parDebut(b, a)),
+  }
+}
+const jourMois = iso => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
+const virgule = v => String(v ?? '').replace('.', ',')
+const NOMS_EVENEMENT = { match: 'Match', muscu: 'Musculation', entrainement: 'Entraînement', collectif: 'Collectif', vitesse: 'Vitesse', recup: 'Récupération', test: 'Tests', competition: 'Compétition' }
+const RANG_VIDE = { exercice_nom: '', bronze: '', argent: '', or: '', platine: '', diamant: '', champion: '' }
 
 const INDICATORS = [
   { key: 'sommeil',  label: 'Sommeil' },
@@ -100,7 +128,6 @@ export default function FicheClient() {
   const navigate = useNavigate()
   const [client, setClient] = useState(null)
   const [dansGroupe, setDansGroupe] = useState(false) // joueur de groupe → peut être mis en favori
-  const [blessure, setBlessure] = useState(null)
   const [programmes, setCycles] = useState([])
   const [loading, setLoading] = useState(true)
   const [editMode, setEditMode] = useState(false)
@@ -119,8 +146,9 @@ export default function FicheClient() {
   const [selectedExo, setSelectedExo] = useState(null)
   const [customRanks, setCustomRanks] = useState([])
   const [showRankForm, setShowRankForm] = useState(false)
-  const [rankForm, setRankForm] = useState({ exercice_nom: '', bronze: '', argent: '', or: '', platine: '', diamant: '', champion: '' })
+  const [rankForm, setRankForm] = useState(RANG_VIDE)
   const [savingRank, setSavingRank] = useState(false)
+  const [erreurRang, setErreurRang] = useState('')
   const [dupliquerLoading, setDupliquerLoading] = useState(null)
   const [nutritionPlan, setNutritionPlan]     = useState(null)  // null=pas chargé, false=aucun plan actif
   const [nutritionAdher, setNutritionAdher]   = useState([])   // 7 derniers jours
@@ -130,13 +158,18 @@ export default function FicheClient() {
   const [showAllSeancesClient, setShowAllSeancesClient] = useState(false)
   const [notesCoach, setNotesCoach] = useState('')
   const [notesOuvertes, setNotesOuvertes] = useState(false) // fermées par défaut : rien d'affiché si l'écran est filmé
-  const [notesSaved, setNotesSaved] = useState(true)
+  const [notesEtat, setNotesEtat] = useState('') // '' | 'modifie' | 'ok' | 'erreur'
+  const minuteurNotes = useRef(null)
+  const [listeVersion, setListeVersion] = useState(0) // recharge la liste de gauche après un changement dans la fiche
+  const [courbeWellness, setCourbeWellness] = useState('') // '' = tableau | 'moyenne' | 'poids'
   const [notesSavedAt, setNotesSavedAt] = useState(null)
   const [nextEvent, setNextEvent] = useState(null)
   const [weekEventsCount, setWeekEventsCount] = useState(0)
+  // Une réponse lente ne doit jamais s'afficher chez le client ouvert ensuite
+  const idCourant = useRef(id)
+  idCourant.current = id
+  const perime = () => idCourant.current !== id
 
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!id) { setLoading(false); return }
     setLoading(true)
@@ -149,10 +182,21 @@ export default function FicheClient() {
     setProgression([]); setSelectedExo(null)
     setNutritionPlan(null); setNutritionAdher([]); setNutritionProfile(null)
     setShowAllWellness(false); setShowAllSeancesClient(false)
-    setNextEvent(null); setWeekEventsCount(0); setBlessure(null)
+    setNextEvent(null); setWeekEventsCount(0)
+    setCycles([]); setSeances([]); setWellness([]); setSeancesClient([]); setContrats([]); setConditionsData(null)
+    setCustomRanks([]); setShowRankForm(false); setRankForm(RANG_VIDE)
+    setNotesEtat(''); setNotesSavedAt(null); setCourbeWellness('')
     setEditMode(false)
-    fetchClient(); fetchCycles(); fetchCategories(); fetchWellness(); fetchSeancesClient(); fetchContrat(); fetchProchaineSeance(); fetchBlessure()
+    fetchClient(); fetchCycles(); fetchCategories(); fetchWellness(); fetchSeancesClient(); fetchContrat(); fetchProchaineSeance()
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Données propres à un onglet : chargées dès qu'il est affiché (clic,
+  // rechargement de la page ou retour arrière)
+  useEffect(() => {
+    if (!id) return
+    if (activeTab === 'perf') { fetchProgression(); fetchCustomRanks() }
+    if (activeTab === 'nutrition') fetchNutrition()
+  }, [id, activeTab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function fetchContrat() {
     const [{ data: conditions }, { data: contratsData }] = await Promise.all([
@@ -162,13 +206,14 @@ export default function FicheClient() {
       supabase.from('contrats')
         .select('*').eq('client_id', id).order('date_envoi', { ascending: false }),
     ])
+    if (perime()) return
     setConditionsData(conditions || null)
     setContrats(contratsData || [])
   }
 
   async function telechargerContratPdf(pdfPath) {
     const { data, error } = await supabase.storage.from('contrats-pdf').createSignedUrl(pdfPath, 60)
-    if (error || !data?.signedUrl) { alert('Impossible de générer le lien du PDF.'); return }
+    if (error || !data?.signedUrl) { prevenir('Impossible d\u2019ouvrir ce PDF. Réessaie.'); return }
     window.open(data.signedUrl, '_blank')
   }
 
@@ -178,38 +223,67 @@ export default function FicheClient() {
   }
 
   async function fetchWellness() {
-    const { data } = await supabase.from('wellness')
-      .select('*').eq('client_id', id)
-      .order('date', { ascending: false }).limit(60)
-    setWellness(data || [])
+    const { data } = await toutesLesLignes(() => supabase.from('wellness')
+      .select('*').eq('client_id', id).order('date', { ascending: false }).order('id'))
+    if (!perime()) setWellness(data || [])
   }
 
+  // Enregistrées une seconde après la dernière frappe, et en quittant le champ
+  function ecrireNotes(val) {
+    setNotesCoach(val)
+    setNotesEtat('modifie')
+    clearTimeout(minuteurNotes.current)
+    minuteurNotes.current = setTimeout(() => sauvegarderNotesCoach(val), 1000)
+  }
   async function sauvegarderNotesCoach(val) {
-    await supabase.from('clients').update({ notes_coach: val || null }).eq('id', id)
-    setNotesSaved(true)
-    setNotesSavedAt(new Date())
+    clearTimeout(minuteurNotes.current)
+    minuteurNotes.current = null
+    const { error } = await supabase.from('clients').update({ notes_coach: val || null }).eq('id', id)
+    if (perime() || minuteurNotes.current) return // on a continué d'écrire entre-temps
+    setNotesEtat(error ? 'erreur' : 'ok')
+    if (!error) setNotesSavedAt(new Date())
+  }
+
+  // Contrat pas encore signé : l'annuler, ou renvoyer la notification
+  async function annulerContrat(c) {
+    if (!await confirmer(`Annuler le contrat « ${c.formule_label} » ?\n\nIl disparaît de l\u2019appli de ${client.prenom}, qui ne pourra plus le signer.`, { action: 'Annuler le contrat', annuler: 'Garder', danger: true })) return
+    const { data, error } = await supabase.from('contrats').delete().eq('id', c.id).eq('statut', 'envoye').select('id')
+    if (error) prevenir('Le contrat n\u2019a pas été annulé. Réessaie.')
+    else if (!data?.length) prevenir('Ce contrat vient d\u2019être signé : il ne peut plus être annulé.')
+    fetchContrat()
+  }
+  async function relancerContrat(c) {
+    const r = await sendNotif(client.user_id, { titre: 'Contrat à signer', corps: `${c.formule_label} : ton contrat attend ta signature.`, type: 'contrat', lien: '/client/accueil' })
+    if (r.ok) informer('Relance envoyée')
+    else prevenir(client.user_id ? 'La relance n\u2019est pas partie. Réessaie.' : `${client.prenom} n'a pas encore de compte : invite d'abord cette personne.`)
   }
 
   async function fetchProchaineSeance() {
     const today = isoLocal()
-    const weekEnd = new Date(); weekEnd.setDate(weekEnd.getDate() + (7 - weekEnd.getDay()))
+    const weekEnd = new Date(); weekEnd.setDate(weekEnd.getDate() + (7 - weekEnd.getDay()) % 7)
     const weekEndISO = isoLocal(weekEnd)
-    const [{ data: next }, { data: week }] = await Promise.all([
-      supabase.from('evenements').select('id, date, titre, type')
-        .eq('client_id', id).gte('date', today).order('date', { ascending: true }).limit(1).maybeSingle(),
-      supabase.from('evenements').select('id')
-        .eq('client_id', id).gte('date', today).lte('date', weekEndISO),
+    const { data: gm } = await supabase.from('groupe_membres').select('groupe_id').eq('client_id', id)
+    const [{ data: perso }, { data: equipe }] = await Promise.all([
+      supabase.from('evenements').select('id, date, titre, type, terminee, seances(nom)')
+        .eq('client_id', id).gte('date', today).order('date', { ascending: true }).limit(40),
+      gm?.length ? supabase.from('groupe_evenements').select('id, date, heure, titre, type, style')
+        .in('groupe_id', gm.map(m => m.groupe_id)).gte('date', today).order('date', { ascending: true }).limit(40) : { data: [] },
     ])
-    setNextEvent(next || null)
-    setWeekEventsCount(week?.length ?? 0)
+    if (perime()) return
+    // À faire seulement : ni les repos ou vacances, ni la séance du jour déjà terminée
+    const aVenir = [...(perso || []).map(e => ({ ...e, titre: e.seances?.nom || e.titre })), ...(equipe || [])]
+      .filter(e => !['repos', 'vacances'].includes(e.type) && !e.terminee)
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.heure || '99').localeCompare(b.heure || '99'))
+    setNextEvent(aVenir[0] || null)
+    setWeekEventsCount(aVenir.filter(e => e.date <= weekEndISO).length)
   }
 
   async function fetchSeancesClient() {
-    const { data } = await supabase.from('evenements')
+    const { data } = await toutesLesLignes(() => supabase.from('evenements')
       .select('*, seances_libres_exercices(id, nom, ordre, seances_libres_series(num_serie, poids, reps))')
       .eq('client_id', id).eq('source', 'client')
-      .order('date', { ascending: false }).limit(50)
-    setSeancesClient(data || [])
+      .order('date', { ascending: false }).order('id'))
+    if (!perime()) setSeancesClient(data || [])
   }
 
   async function fetchClient() {
@@ -217,6 +291,7 @@ export default function FicheClient() {
       supabase.from('clients').select('*, categories(id, nom, couleur)').eq('id', id).single(),
       supabase.from('groupe_membres').select('client_id', { count: 'exact', head: true }).eq('client_id', id),
     ])
+    if (perime()) return
     if (error) { console.error(error); setClient(null) }
     else { setClient(data); setNotesCoach(data.notes_coach || '') }
     setDansGroupe((count || 0) > 0)
@@ -228,25 +303,22 @@ export default function FicheClient() {
     const favori = !client.favori
     setClient(c => ({ ...c, favori }))
     const { error } = await supabase.from('clients').update({ favori }).eq('id', id)
-    if (error) { console.error(error); setClient(c => ({ ...c, favori: !favori })) }
-  }
-
-  async function fetchBlessure() {
-    const j = await ensureJoueurId(id)
-    setBlessure(getActiveBlessure(j?.joueur_blessures))
+    if (error) { setClient(c => ({ ...c, favori: !favori })); prevenir('Le favori n\u2019a pas été enregistré. Réessaie.') }
+    else setListeVersion(v => v + 1)
   }
 
   async function fetchCycles() {
     const { data, error } = await supabase.from('programmes').select('*').eq('client_id', id).order('created_at', { ascending: false })
+    if (perime()) return
     if (error) { console.error(error); return }
     setCycles(data)
     const active = data.filter(p => !isCycleTermine(p))
     if (active.length > 0) {
       const { data: seancesData } = await supabase
-        .from('seances').select('id, nom, ordre')
+        .from('seances').select('id, nom, ordre, programme_id')
         .in('programme_id', active.map(p => p.id))
         .order('ordre', { ascending: true })
-      setSeances(seancesData || [])
+      if (!perime()) setSeances(seancesData || [])
     }
   }
 
@@ -258,21 +330,23 @@ export default function FicheClient() {
   }
 
   async function supprimerClient() {
-    if (!window.confirm('Supprimer ce client et toutes ses données ?')) return
-    const { error } = await supabase.from('clients').delete().eq('id', id)
-    if (error) alert(error.message)
-    else navigate('/')
+    if (await supprimerClientDefinitivement(client)) navigate('/clients')
   }
 
   async function inviter() {
-    if (!client.email) { alert('Ce client n\'a pas d\'email renseigné.'); return }
+    if (!client.email) { prevenir('Ce client n\'a pas d\'email.\n\nAjoute-le avec « Modifier », puis renvoie l\'invitation.'); return }
     const error = await inviterClient(client)
-    if (error) alert(`L'invitation n'est pas partie : ${error.message}`)
-    else alert(`Email envoyé à ${client.email}`)
+    if (error) prevenir(`L'invitation n'est pas partie.\n\n${error.message}`)
+    else informer(`Email envoyé à ${client.email}`)
   }
 
   async function dupliquerProgramme(prog) {
-    if (!window.confirm(`Dupliquer le cycle "${prog.nom}" ?`)) return
+    // Proposé : le lundi qui suit la fin du dernier cycle daté, sinon lundi prochain
+    const fins = programmes.filter(p => p.date_debut).map(p => finCycle(p)).filter(f => f > isoLocal()).sort()
+    const lundi = new Date((fins.pop() || isoLocal(new Date(Date.now() + 86400000))) + 'T00:00:00')
+    lundi.setDate(lundi.getDate() + (8 - (lundi.getDay() || 7)) % 7)
+    const debut = await demander(`Dupliquer « ${prog.nom} »\n\nDate de début de la copie. Efface-la pour la choisir plus tard : le cycle ne sera pas encore visible dans le calendrier.`, isoLocal(lundi), { type: 'date', action: 'Dupliquer' })
+    if (debut === null) return
     setDupliquerLoading(prog.id)
     try {
       // 1. Lire tout le cycle d'origine avant de créer quoi que ce soit
@@ -284,7 +358,7 @@ export default function FicheClient() {
 
       // 2. Créer la copie, avec tout son contenu
       const { data: newProg, error: e1 } = await supabase.from('programmes')
-        .insert([{ client_id: id, nom: prog.nom + ' (copie)', semaines: prog.semaines, date_debut: null }])
+        .insert([{ client_id: id, nom: prog.nom + ' (copie)', semaines: prog.semaines, date_debut: debut || null }])
         .select().single()
       if (e1) throw e1
       const nouveaux = await remplirNouveauProgramme(newProg.id, seancesOrig)
@@ -299,31 +373,28 @@ export default function FicheClient() {
         }
       }
       await fetchCycles()
-      alert(`Cycle "${newProg.nom}" créé avec succès !`)
+      informer(`« ${newProg.nom} » créé`)
     } catch (e) {
-      alert('Erreur : ' + e.message)
+      prevenir('Le cycle n\u2019a pas été dupliqué.\n\n' + e.message)
     }
     setDupliquerLoading(null)
   }
 
   async function fetchProgression() {
-    // Récupère toutes les séries trackées pour ce client pour dessiner les courbes de progression
-    const { data: progs } = await supabase.from('programmes').select('id').eq('client_id', id)
-    if (!progs?.length) return
-    const { data: seancesAll } = await supabase.from('seances').select('id, nom').in('programme_id', progs.map(p => p.id))
-    if (!seancesAll?.length) return
-    const { data: exosAll } = await supabase.from('exercices').select('id, nom, code, seance_id, repetitions, bibliotheque_id').in('seance_id', seancesAll.map(s => s.id))
-    if (!exosAll?.length) return
-    // Groupe musculaire : catégorie de l'exercice dans la bibliothèque
-    // (la table des exercices n'a pas de colonne de muscles).
-    const biblioIds = [...new Set(exosAll.map(e => e.bibliotheque_id).filter(Boolean))]
-    const { data: biblio } = biblioIds.length
-      ? await supabase.from('bibliotheque_exercices').select('id, categorie').in('id', biblioIds)
-      : { data: [] }
-    const categorieDe = {}
-    ;(biblio || []).forEach(b => { categorieDe[b.id] = b.categorie || '' })
-    const { data: tracking } = await supabase.from('serie_tracking').select('exercice_id, semaine, poids, reps_reelles, valide').in('exercice_id', exosAll.map(e => e.id)).eq('valide', true)
-    if (!tracking?.length) return
+    // Charge maximale de chaque exercice, semaine après semaine (date réelle)
+    let progs, seancesAll, exosAll, tracking, biblio
+    try {
+      progs = await enLots('programmes', 'id, date_debut', 'client_id', [id])
+      seancesAll = await enLots('seances', 'id, programme_id', 'programme_id', progs.map(p => p.id))
+      exosAll = await enLots('exercices', 'id, nom, seance_id, repetitions, bibliotheque_id', 'seance_id', seancesAll.map(s => s.id))
+      tracking = await enLots('serie_tracking', 'id, exercice_id, semaine, poids, reps_reelles, created_at', 'exercice_id', exosAll.map(e => e.id), q => q.eq('valide', true).lt('serie', 1000))
+      // Groupe musculaire : catégorie de l'exercice dans la bibliothèque
+      biblio = await enLots('bibliotheque_exercices', 'id, categorie', 'id', [...new Set(exosAll.map(e => e.bibliotheque_id).filter(Boolean))])
+    } catch (e) { console.error('[FicheClient] progression', e); return }
+    if (perime()) return
+    const categorieDe = Object.fromEntries(biblio.map(b => [b.id, b.categorie || '']))
+    const exoDe = Object.fromEntries(exosAll.map(e => [e.id, e]))
+    const progDeSeance = Object.fromEntries(seancesAll.map(s => [s.id, progs.find(p => p.id === s.programme_id)]))
 
     // Nombre de reps prescrit (borne basse si plage type "8-10")
     const repsCible = (repsStr) => {
@@ -341,7 +412,7 @@ export default function FicheClient() {
     const byExo = {}
     const byExoGroupe = {}
     tracking.forEach(t => {
-      const exo = exosAll.find(e => e.id === t.exercice_id)
+      const exo = exoDe[t.exercice_id]
       if (!exo || !t.poids) return
       const poids = poidsNum(t.poids)
       if (!poids || isNaN(poids)) return
@@ -353,7 +424,10 @@ export default function FicheClient() {
         byExo[key] = {}
         byExoGroupe[key] = categorieDe[exo.bibliotheque_id] || ''
       }
-      const sem = `S${t.semaine}`
+      const jour = debutSemaine(progDeSeance[exo.seance_id], t.semaine) || (t.created_at ? isoLocal(new Date(t.created_at)) : null)
+      if (!jour) return
+      const lundi = jourLocal(jour); lundi.setDate(lundi.getDate() - (lundi.getDay() + 6) % 7)
+      const sem = isoLocal(lundi)
       if (byExo[key][sem] == null || poids > byExo[key][sem]) byExo[key][sem] = poids
     })
 
@@ -361,8 +435,7 @@ export default function FicheClient() {
     const result = Object.entries(byExo).map(([nom, semaines]) => ({
       nom,
       groupe: byExoGroupe[nom] || '',
-      data: Object.entries(semaines).sort((a, b) => parseInt(a[0].slice(1)) - parseInt(b[0].slice(1)))
-        .map(([sem, poids]) => ({ semaine: sem, poids }))
+      data: Object.entries(semaines).sort((a, b) => a[0].localeCompare(b[0])).map(([semaine, poids]) => ({ semaine, poids }))
     }))
       .filter(e => e.data.length >= 1)
       .sort((a, b) => {
@@ -377,34 +450,45 @@ export default function FicheClient() {
 
   async function fetchCustomRanks() {
     const { data } = await supabase.from('custom_rank_exercises').select('*').eq('client_id', id).order('exercice_nom')
-    setCustomRanks(data || [])
+    if (!perime()) setCustomRanks(data || [])
   }
 
-  async function creerRangPersonnalise() {
-    const { exercice_nom, bronze, argent, or: orVal, platine, diamant, champion } = rankForm
+  function ouvrirRang(r) {
+    const n = v => String(v ?? '').replace('.', ',')
+    setRankForm(r ? { id: r.id, exercice_nom: r.exercice_nom, bronze: n(r.seuil_bronze_kg), argent: n(r.seuil_argent_kg), or: n(r.seuil_or_kg), platine: n(r.seuil_platine_kg), diamant: n(r.seuil_diamant_kg), champion: n(r.seuil_champion_kg) } : RANG_VIDE)
+    setErreurRang('')
+    setShowRankForm(true)
+  }
+
+  async function enregistrerRang() {
+    const { bronze, argent, or: orVal, platine, diamant, champion } = rankForm
+    const nom = rankForm.exercice_nom.trim()
     const vals = [bronze, argent, orVal, platine, diamant, champion].map(v => parseFloat(String(v).replace(',', '.')))
-    if (!exercice_nom.trim() || vals.some(v => isNaN(v) || v <= 0)) {
-      alert('Renseigne un exercice et les 6 seuils (en kg).')
-      return
-    }
+    const probleme = !nom || vals.some(v => !(v > 0)) ? 'Indique un exercice et les 6 seuils, en kg.'
+      : vals.some((v, i) => i && v <= vals[i - 1]) ? 'Chaque seuil doit être plus haut que le précédent, de Bronze à Champion.'
+      : customRanks.some(r => r.id !== rankForm.id && r.exercice_nom.trim().toLowerCase() === nom.toLowerCase()) ? 'Cet exercice a déjà un rang : modifie-le dans la liste.' : ''
+    setErreurRang(probleme)
+    if (probleme || savingRank) return
     setSavingRank(true)
-    const { data, error } = await supabase.from('custom_rank_exercises').insert([{
-      client_id: id,
-      exercice_nom: exercice_nom.trim(),
+    const ligne = {
+      client_id: id, exercice_nom: nom,
       seuil_bronze_kg: vals[0], seuil_argent_kg: vals[1], seuil_or_kg: vals[2],
       seuil_platine_kg: vals[3], seuil_diamant_kg: vals[4], seuil_champion_kg: vals[5],
-    }]).select().single()
+    }
+    const table = supabase.from('custom_rank_exercises')
+    const { error } = rankForm.id ? await table.update(ligne).eq('id', rankForm.id) : await table.insert([ligne])
     setSavingRank(false)
-    if (error) { alert('Erreur : ' + error.message); return }
-    setCustomRanks(prev => [...prev, data].sort((a, b) => a.exercice_nom.localeCompare(b.exercice_nom, 'fr')))
+    if (error) { setErreurRang('Le rang n\u2019a pas été enregistré. Réessaie.'); return }
     setShowRankForm(false)
-    setRankForm({ exercice_nom: '', bronze: '', argent: '', or: '', platine: '', diamant: '', champion: '' })
+    setRankForm(RANG_VIDE)
+    fetchCustomRanks()
   }
 
-  async function supprimerRangPersonnalise(rankId) {
-    if (!window.confirm('Supprimer ce rang personnalisé ?')) return
-    await supabase.from('custom_rank_exercises').delete().eq('id', rankId)
-    setCustomRanks(prev => prev.filter(r => r.id !== rankId))
+  async function supprimerRangPersonnalise(r) {
+    if (!await confirmer(`Supprimer le rang « ${r.exercice_nom} » ?`, { action: 'Supprimer', danger: true })) return
+    const { error } = await supabase.from('custom_rank_exercises').delete().eq('id', r.id)
+    if (error) prevenir('Le rang n\u2019a pas été supprimé. Réessaie.')
+    fetchCustomRanks()
   }
 
   async function fetchNutrition() {
@@ -423,6 +507,7 @@ export default function FicheClient() {
       supabase.from('nutrition_profile').select('*').eq('client_id', id).maybeSingle(),
     ])
 
+    if (perime()) return
     setNutritionProfile(profileRes.data)
 
     if (planRes.error) console.error('fetchNutrition: erreur nutrition_plans', planRes.error)
@@ -435,6 +520,7 @@ export default function FicheClient() {
       .select('date, statut, meal_id, hors_plan_kcal')
       .eq('client_id', id)
       .gte('date', from7).lte('date', today)
+    if (perime()) return
 
     function getDayNum(dateISO) {
       if (!plan.date_debut) return 1
@@ -474,7 +560,7 @@ export default function FicheClient() {
   // reste en place (liste de gauche comprise) et la fiche se fond.
   if (!id || !client) return (
     <div style={styles.shell}>
-      <ClientListSidebar activeId={id} onSelect={cid => navigate(`/client/${cid}`)} onClientChange={clientModifie} />
+      <ClientListSidebar activeId={id} version={listeVersion} onSelect={cid => navigate(`/client/${cid}`)} onClientChange={clientModifie} />
       <div style={{ ...styles.loading, flex: 1 }}>
         <p style={{ color: '#6b7280' }}>
           {!id ? 'Choisis un client dans la liste.' : loading ? 'Chargement...' : 'Client introuvable.'}
@@ -490,16 +576,17 @@ export default function FicheClient() {
       {/* Adaptations responsive : sous 1100px on masque la liste de gauche,
           sous 860px la colonne infos passe au-dessus du contenu principal. */}
       <style>{`
-        .fc-listcol{ width:240px; flex-shrink:0; position:sticky; top:0; align-self:flex-start; height:100vh; z-index:45; transition:width 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+        .fc-listcol{ width:240px; flex-shrink:0; position:sticky; top:62px; align-self:flex-start; height:calc(100vh - 62px); z-index:45; transition:width 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
         .fc-listcol.collapsed{ width:0; }
-        .fc-listpanel{ position:absolute; top:0; left:0; width:240px; height:100vh; transition:transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.32s ease; }
+        .fc-listpanel{ position:absolute; top:0; left:0; width:240px; height:100%; transition:transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.32s ease; }
         .fc-listcol.collapsed .fc-listpanel{ transform:translateX(-100%); }
         .fc-listcol.collapsed.peek .fc-listpanel{ transform:none; box-shadow:8px 0 28px rgba(0,0,0,0.10); }
         @keyframes fcEntree{ from{ opacity:0; } to{ opacity:1; } }
         .fc-entree{ animation: fcEntree 0.25s ease-out backwards; }
         @media (prefers-reduced-motion: reduce){ .fc-entree{ animation:none; } .fc-listcol, .fc-listpanel{ transition:none; } }
         .fc-edgezone{ position:fixed; top:0; left:0; width:14px; height:100vh; z-index:50; }
-        @media (max-width: 1100px){ .fc-listcol{ display:none !important; } .fc-edgezone{ display:none !important; } }
+        .fc-onglets{ overflow-x:auto; scrollbar-width:none; max-width:100%; } .fc-onglets::-webkit-scrollbar{ display:none; }
+        @media (max-width: 1100px){ .fc-listcol, .fc-edgezone, .fc-listbtn{ display:none !important; } }
         @media (max-width: 860px){
           .fc-shell{ flex-direction:column !important; }
           .fc-sidecol{ width:100% !important; border-right:none !important; border-bottom:1px solid #eee; position:static !important; height:auto !important; }
@@ -516,11 +603,11 @@ export default function FicheClient() {
       {/* Liste dépliée : elle prend sa place. Repliée : elle glisse par-dessus la page au survol du bord, sans la tasser. */}
       <div className={`fc-listcol${listCollapsed ? ' collapsed' : ''}${listPeek ? ' peek' : ''}`}>
         <div className="fc-listpanel" onMouseLeave={() => setListPeek(false)}>
-          <ClientListSidebar activeId={id} onSelect={cid => { navigate(`/client/${cid}`); setListPeek(false) }} onClientChange={clientModifie} />
+          <ClientListSidebar activeId={id} version={listeVersion} onSelect={cid => { navigate(`/client/${cid}`); setListPeek(false) }} onClientChange={clientModifie} />
         </div>
       </div>
 
-      <button onClick={() => { setListCollapsed(v => !v); setListPeek(false) }} title={listCollapsed ? 'Afficher la liste' : 'Masquer la liste'} style={styles.listToggleBtn}>
+      <button className="fc-listbtn" onClick={() => { setListCollapsed(v => !v); setListPeek(false) }} title={listCollapsed ? 'Afficher la liste' : 'Masquer la liste'} style={styles.listToggleBtn}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: listCollapsed ? 'rotate(180deg)' : 'none' }}>
           <polyline points="15 18 9 12 15 6" />
         </svg>
@@ -529,7 +616,7 @@ export default function FicheClient() {
       <div key={client.id} className="fc-shell fc-entree" aria-busy={loading}
         style={{ display: 'flex', flex: 1, minWidth: 0, opacity: loading ? 0.35 : 1, pointerEvents: loading ? 'none' : 'auto', transition: 'opacity 0.15s ease' }}>
       <div className="fc-sidecol" style={styles.sideCol}>
-      <button onClick={() => navigate('/')} style={styles.backBtn}>← Retour</button>
+      <button onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/clients')} style={styles.backBtn}>← Retour</button>
 
       {(
         <>
@@ -566,25 +653,7 @@ export default function FicheClient() {
               </div>
             </div>
 
-            {blessure && (
-              <div style={{ ...styles.sideSection, background: '#fef2f2', borderRadius: 10, padding: '0.65rem 0.75rem', borderTop: 'none' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#dc2626', flexShrink: 0 }} />
-                  <p style={{ ...styles.sideLabel, color: '#dc2626', margin: 0 }}>Blessé{blessure.zone ? ` · ${ZONES.find(z => z.v === blessure.zone)?.label || blessure.zone}` : ''}</p>
-                </div>
-                {blessure.niveau && (
-                  <p style={{ fontSize: '0.78rem', color: '#374151', margin: '0 0 4px', fontWeight: 600 }}>
-                    {NIVEAUX.find(n => n.v === blessure.niveau)?.label || blessure.niveau}
-                  </p>
-                )}
-                {blessure.description && (
-                  <p style={{ fontSize: '0.8rem', color: '#374151', margin: '0 0 4px', lineHeight: 1.4 }}>{blessure.description}</p>
-                )}
-                {blessure.date_retour_prevue && (
-                  <p style={{ fontSize: '0.74rem', color: '#6b7280', margin: 0 }}>{formatRetour(blessure.date_retour_prevue)}</p>
-                )}
-              </div>
-            )}
+            <BlessureClient key={id} client={client} />
 
             {(client.email || client.telephone) && (
               <div style={styles.sideSection}>
@@ -628,37 +697,34 @@ export default function FicheClient() {
               <div style={styles.sideSection}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                   <p style={styles.sideLabel}>Contrat</p>
-                  <button onClick={() => setShowContratModal('envoyer')} style={{ background: 'none', border: 'none', color: '#6d28d9', fontWeight: 700, fontSize: '0.7rem', cursor: 'pointer', padding: 0 }}>+ Envoyer</button>
+                  <button onClick={() => setShowContratModal('envoyer')} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', textUnderlineOffset: 3, fontWeight: 700, fontSize: '0.7rem', cursor: 'pointer', padding: 0 }}>+ Envoyer</button>
                 </div>
                 {contrats.length === 0 ? (
                   <p style={{ fontSize: '0.76rem', color: '#6b7280', margin: 0 }}>Aucun contrat envoyé.</p>
-                ) : (() => {
-                  const c = contrats[0]
-                  return (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f9fafb', borderRadius: 9, padding: '0.5rem 0.65rem' }}>
+                ) : contrats.map(c => (
+                  <div key={c.id} style={{ background: '#f9fafb', borderRadius: 9, padding: '0.5rem 0.65rem', marginBottom: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <div style={{ minWidth: 0 }}>
-                        <p style={{ margin: 0, fontSize: '0.76rem', fontWeight: 700, color: '#333333', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {c.formule_label} · {c.prix_mensuel}€/mois
-                        </p>
-                        <p style={{ margin: '1px 0 0', fontSize: '0.68rem', color: c.statut === 'signe' ? '#16a34a' : '#f59e0b', fontWeight: 700 }}>
-                          {c.statut === 'signe'
-                            ? `Signé le ${new Date(c.date_signature).toLocaleDateString('fr-FR')}`
-                            : `Envoyé · en attente`}
-                          {contrats.length > 1 && ` · ${contrats.length} au total`}
+                        <p style={{ margin: 0, fontSize: '0.78rem', fontWeight: 700, color: '#333333' }}>{c.formule_label} · {virgule(c.prix_mensuel)} €/mois</p>
+                        <p style={{ margin: '1px 0 0', fontSize: '0.75rem', color: c.statut === 'signe' ? '#15803d' : '#92400e', fontWeight: 700 }}>
+                          {c.statut === 'signe' ? `Signé le ${new Date(c.date_signature).toLocaleDateString('fr-FR')}` : `Envoyé le ${new Date(c.date_envoi).toLocaleDateString('fr-FR')}, pas signé`}
                         </p>
                       </div>
-                      {c.pdf_url && (
-                        <button onClick={() => telechargerContratPdf(c.pdf_url)} style={{ background: 'none', border: '1.5px solid #e5e7eb', borderRadius: 7, padding: '0.3rem 0.5rem', fontSize: '0.68rem', fontWeight: 700, color: '#6b7280', cursor: 'pointer', flexShrink: 0 }}>
-                          PDF
-                        </button>
-                      )}
+                      {c.pdf_url && <button onClick={() => telechargerContratPdf(c.pdf_url)} style={{ ...styles.btnSecondary, padding: '0.35rem 0.6rem', fontSize: '0.75rem', flexShrink: 0 }}>PDF</button>}
                     </div>
-                  )
-                })()}
+                    {c.statut === 'envoye' && (
+                      <div style={{ display: 'flex', gap: 14, marginTop: 2 }}>
+                        <button onClick={() => relancerContrat(c)} style={styles.lien}>Relancer</button>
+                        <button onClick={() => annulerContrat(c)} style={{ ...styles.lien, color: '#b91c1c' }}>Annuler</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
 
             <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+              {client.user_id && <button onClick={() => navigate(`/messages?c=${client.user_id}`)} style={{ ...styles.btnSecondary, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Message</button>}
               <button onClick={() => setEditMode(true)} style={{ ...styles.btnSecondary, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Modifier</button>
               <button onClick={inviter} style={{ ...styles.btnSecondary, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Inviter</button>
               <button onClick={supprimerClient} style={{ ...styles.btnDanger, padding: '0.45rem 0.7rem', fontSize: '0.76rem' }}>Supprimer</button>
@@ -681,18 +747,16 @@ export default function FicheClient() {
             {notesOuvertes && <>
             <textarea
               value={notesCoach}
-              onChange={e => { setNotesCoach(e.target.value); setNotesSaved(false) }}
-              onBlur={e => sauvegarderNotesCoach(e.target.value)}
+              onChange={e => ecrireNotes(e.target.value)}
+              onBlur={e => { if (notesEtat === 'modifie' || notesEtat === 'erreur') sauvegarderNotesCoach(e.target.value) }}
               placeholder={`Notes sur ${client.prenom}…`}
               rows={3}
               style={{ width: '100%', boxSizing: 'border-box', padding: '0.75rem', border: '1.5px solid #fde68a', borderRadius: 10, fontSize: '0.88rem', lineHeight: 1.6, outline: 'none', resize: 'vertical', background: 'white', fontFamily: 'inherit', color: '#333' }}
             />
-            <p style={{ margin: '0.3rem 0 0', fontSize: '0.7rem', color: '#a16207' }}>
-              {notesSaved
-                ? notesSavedAt
-                  ? `✓ Sauvegardé à ${notesSavedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
-                  : '✓ Sauvegardé'
-                : '● Non sauvegardé — quitte le champ pour sauvegarder'}
+            <p role="status" style={{ margin: '0.3rem 0 0', fontSize: '0.75rem', color: notesEtat === 'erreur' ? '#b91c1c' : '#854d0e', fontWeight: notesEtat === 'erreur' ? 700 : 400 }}>
+              {notesEtat === 'erreur' ? <>Pas enregistré. Ton texte est toujours là. <button onClick={() => sauvegarderNotesCoach(notesCoach)} style={{ ...styles.lien, color: '#b91c1c' }}>Réessayer</button></>
+                : notesEtat === 'modifie' ? 'Enregistrement…'
+                : notesSavedAt ? `Enregistré à ${notesSavedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'Enregistrement automatique'}
             </p>
             </>}
           </div>
@@ -702,7 +766,7 @@ export default function FicheClient() {
 
       <div className="fc-maincol" style={styles.mainCol}>
       {/* Onglets navigation */}
-      <div style={{ display: 'flex', background: '#eceef0', borderRadius: 12, padding: 4, gap: 4, width: 'fit-content' }}>
+      <div className="fc-onglets" style={{ display: 'flex', background: '#eceef0', borderRadius: 12, padding: 4, gap: 4, width: 'fit-content' }}>
         {[
           { k: 'suivi', l: 'Suivi', icon: (
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -736,17 +800,12 @@ export default function FicheClient() {
             </svg>
           )},
         ].map(t => (
-          <button key={t.k} onClick={() => {
-            setActiveTab(t.k)
-            if (t.k === 'perf' && progression.length === 0) fetchProgression()
-            if (t.k === 'perf' && customRanks.length === 0) fetchCustomRanks()
-            if (t.k === 'nutrition') fetchNutrition()
-          }} style={{
+          <button key={t.k} onClick={() => setActiveTab(t.k)} style={{
             padding: '8px 18px', border: 'none', borderRadius: 9, fontSize: '0.83rem', fontWeight: '700', cursor: 'pointer',
             background: activeTab === t.k ? 'white' : 'transparent',
             color: activeTab === t.k ? '#1a1a1a' : '#6b7280',
             boxShadow: activeTab === t.k ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-            whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+            whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexShrink: 0,
           }}>{t.icon}{t.l}</button>
         ))}
       </div>
@@ -793,20 +852,24 @@ export default function FicheClient() {
                     <ResponsiveContainer width="100%" height={180}>
                       <LineChart data={data} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                        <XAxis dataKey="semaine" tick={{ fontSize: 10, fill: '#9ca3af' }} />
-                        <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} domain={['auto', 'auto']} unit=" kg" />
-                        <Tooltip formatter={(v) => [`${v} kg`, nom]} />
+                        <XAxis dataKey="semaine" tickFormatter={d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} tick={{ fontSize: 12, fill: '#6b7280' }} minTickGap={24} />
+                        <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} domain={['auto', 'auto']} tickFormatter={virgule} />
+                        <Tooltip formatter={(v) => [`${virgule(v)} kg`, nom]} labelFormatter={d => `Semaine du ${jourMois(d)}`} />
                         <Line type="monotone" dataKey="poids" stroke="#333333" strokeWidth={2.5}
                           dot={{ fill: '#e4f816', r: 4, strokeWidth: 0 }} activeDot={{ r: 6 }} />
                       </LineChart>
                     </ResponsiveContainer>
                     <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>Début : <strong style={{ color: '#333' }}>{data[0]?.poids} kg</strong></span>
-                      <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>→</span>
-                      <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>Actuel : <strong style={{ color: data[data.length-1]?.poids > data[0]?.poids ? '#16a34a' : '#dc2626' }}>{data[data.length-1]?.poids} kg</strong></span>
-                      {data[data.length-1]?.poids > data[0]?.poids && (
-                        <span style={{ fontSize: '0.72rem', color: '#16a34a', fontWeight: '700' }}>+{(data[data.length-1]?.poids - data[0]?.poids).toFixed(1)} kg ↑</span>
-                      )}
+                      {(() => {
+                        const debut = data[0].poids, actuel = data[data.length - 1].poids, ecart = Math.round((actuel - debut) * 10) / 10
+                        const gris = { fontSize: '0.78rem', color: '#6b7280' }
+                        return <>
+                          <span style={gris}>Début : <strong style={{ color: '#333' }}>{virgule(debut)} kg</strong></span>
+                          <span style={gris}>→</span>
+                          <span style={gris}>Dernière : <strong style={{ color: '#333' }}>{virgule(actuel)} kg</strong></span>
+                          {data.length > 1 && <span style={{ ...gris, fontWeight: 700, color: ecart > 0 ? '#15803d' : ecart < 0 ? '#b91c1c' : '#6b7280' }}>{ecart > 0 ? '+' : ecart < 0 ? '−' : ''}{ecart ? `${virgule(Math.abs(ecart))} kg` : 'stable'}</span>}
+                        </>
+                      })()}
                     </div>
                   </div>
                 )
@@ -818,7 +881,7 @@ export default function FicheClient() {
           <div style={{ marginTop: '1.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
               <p style={{ ...styles.sectionTitle, margin: 0 }}>Rangs personnalisés</p>
-              <button onClick={() => setShowRankForm(v => !v)} style={{ ...styles.btnPrimary, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }}>
+              <button onClick={() => showRankForm ? setShowRankForm(false) : ouvrirRang(null)} style={{ ...styles.btnPrimary, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }}>
                 {showRankForm ? 'Annuler' : '+ Créer un rang'}
               </button>
             </div>
@@ -838,13 +901,14 @@ export default function FicheClient() {
                   {[['bronze', 'Bronze'], ['argent', 'Argent'], ['or', 'Or'], ['platine', 'Platine'], ['diamant', 'Diamant'], ['champion', 'Champion']].map(([key, label]) => (
                     <div key={key}>
                       <label style={styles.label}>{label} (kg)</label>
-                      <input type="number" step="0.5" value={rankForm[key]}
+                      <input inputMode="decimal" value={rankForm[key]}
                         onChange={e => setRankForm(f => ({ ...f, [key]: e.target.value }))}
                         style={styles.input} />
                     </div>
                   ))}
                 </div>
-                <button onClick={creerRangPersonnalise} disabled={savingRank} style={{ ...styles.btnPrimary, alignSelf: 'flex-start' }}>
+                {erreurRang && <p role="alert" style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, color: '#dc2626' }}>{erreurRang}</p>}
+                <button onClick={enregistrerRang} disabled={savingRank} style={{ ...styles.btnPrimary, alignSelf: 'flex-start' }}>
                   {savingRank ? 'Enregistrement…' : 'Enregistrer'}
                 </button>
               </div>
@@ -859,10 +923,13 @@ export default function FicheClient() {
                     <div>
                       <p style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: '#1a1a1a' }}>{r.exercice_nom}</p>
                       <p style={{ margin: '2px 0 0', fontSize: '0.7rem', color: '#6b7280' }}>
-                        Bronze {r.seuil_bronze_kg} · Argent {r.seuil_argent_kg} · Or {r.seuil_or_kg} · Platine {r.seuil_platine_kg} · Diamant {r.seuil_diamant_kg} · Champion {r.seuil_champion_kg} kg
+                        Bronze {virgule(r.seuil_bronze_kg)} · Argent {virgule(r.seuil_argent_kg)} · Or {virgule(r.seuil_or_kg)} · Platine {virgule(r.seuil_platine_kg)} · Diamant {virgule(r.seuil_diamant_kg)} · Champion {virgule(r.seuil_champion_kg)} kg
                       </p>
                     </div>
-                    <button onClick={() => supprimerRangPersonnalise(r.id)} title="Supprimer" style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', flexShrink: 0 }}>✕</button>
+                    <div style={{ display: 'flex', gap: 14, flexShrink: 0 }}>
+                      <button onClick={() => ouvrirRang(r)} style={styles.lien}>Modifier</button>
+                      <button onClick={() => supprimerRangPersonnalise(r)} style={{ ...styles.lien, color: '#b91c1c' }}>Supprimer</button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -887,24 +954,13 @@ export default function FicheClient() {
 
       {/* ── Bandeau de stats ── */}
       {(() => {
-        const todayD = new Date()
-        const vraisActifs = programmes
-          .filter(p => p.date_debut && !isCycleTermine(p))
-          .sort((a, b) => {
-            const aStarted = new Date(a.date_debut + 'T00:00:00') <= todayD
-            const bStarted = new Date(b.date_debut + 'T00:00:00') <= todayD
-            if (aStarted && !bStarted) return -1
-            if (!aStarted && bStarted) return 1
-            return new Date(b.date_debut) - new Date(a.date_debut)
-          })
-        const cycleActif = vraisActifs[0]
-        const semaineActuelle = cycleActif?.date_debut
-          ? Math.min(cycleActif.semaines, semaineDepuis(cycleActif.date_debut))
-          : null
-        const todayISO = isoLocal(todayD)
+        const { enCours, aVenir } = rangerCycles(programmes)
+        const cycleActif = enCours[0]
+        const semaineActuelle = cycleActif ? Math.min(cycleActif.semaines, semaineDepuis(cycleActif.date_debut)) : null
+        const todayISO = isoLocal()
         const latestW = wellness[0]
-        const wellnessToday = latestW?.date === todayISO ? latestW : null
-        const wAvg = wellnessToday ? (wellnessToday.sommeil + wellnessToday.fatigue + wellnessToday.douleurs + wellnessToday.stress) / 4 : null
+        const wellnessToday = latestW?.date === todayISO && bilanRempli(latestW) ? latestW : null
+        const wAvg = moyenneWellness(wellnessToday)
 
         return (
           <div style={styles.statsRow}>
@@ -916,7 +972,7 @@ export default function FicheClient() {
                   <p style={styles.statCycleSub}>Semaine {semaineActuelle} / {cycleActif.semaines}</p>
                   <div style={styles.barTrack}><div style={{ ...styles.barFill, width: `${Math.min(100, (semaineActuelle / cycleActif.semaines) * 100)}%` }} /></div>
                 </>
-              ) : <p style={{ fontSize: '0.8rem', color: '#6b7280', margin: 0 }}>Aucun cycle en cours</p>}
+              ) : <p style={{ fontSize: '0.8rem', color: '#6b7280', margin: 0 }}>Aucun cycle en cours{aVenir[0] ? `. « ${aVenir[0].nom} » commence le ${jourMois(aVenir[0].date_debut)}.` : ''}</p>}
             </div>
 
             <div style={styles.statCard}>
@@ -926,7 +982,7 @@ export default function FicheClient() {
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginBottom: 8 }}>
                     <span style={{ fontSize: '1.5rem', fontWeight: 700, color: '#222', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{wAvg.toFixed(1).replace('.', ',')}</span>
                     <span style={{ fontSize: '0.75rem', color: '#9a9a9a' }}>/ 4</span>
-                    {wellnessToday.poids && <span style={{ marginLeft: 'auto', fontSize: '0.74rem', color: '#6b6b6b', fontWeight: 600 }}>{wellnessToday.poids} kg</span>}
+                    {wellnessToday.poids && <span style={{ marginLeft: 'auto', fontSize: '0.74rem', color: '#6b6b6b', fontWeight: 600 }}>{virgule(wellnessToday.poids)} kg</span>}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                     {INDICATORS.map(({ key, label }) => (
@@ -937,18 +993,18 @@ export default function FicheClient() {
                     ))}
                   </div>
                 </div>
-              ) : <p style={{ fontSize: '0.8rem', color: '#6b7280', margin: 0 }}>Pas encore renseigné</p>}
+              ) : <p style={{ fontSize: '0.8rem', color: '#6b7280', margin: 0 }}>Pas encore renseigné{latestW?.date === todayISO && latestW.poids ? ` (poids du jour : ${String(latestW.poids).replace('.', ',')} kg)` : ''}</p>}
             </div>
 
             <div style={styles.statCard}>
-              <p style={styles.statCardLabel}>Prochaine séance</p>
+              <p style={styles.statCardLabel}>{nextEvent && !['seance', 'muscu', 'entrainement', 'collectif', 'vitesse'].includes(nextEvent.type) ? 'Prochain évènement' : 'Prochaine séance'}</p>
               {nextEvent ? (
                 <>
-                  <p style={styles.statCycleName}>{nextEvent.titre || 'Séance'}</p>
-                  <p style={styles.statCycleSub}>{new Date(nextEvent.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                  <p style={styles.statCycleName}>{nextEvent.titre || NOMS_EVENEMENT[nextEvent.type] || 'Séance'}</p>
+                  <p style={styles.statCycleSub}>{new Date(nextEvent.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}{nextEvent.heure ? ` à ${nextEvent.heure.slice(0, 5).replace(':', ' h ')}` : ''}</p>
                 </>
               ) : <p style={{ fontSize: '0.8rem', color: '#6b7280', margin: 0 }}>Rien de prévu</p>}
-              {weekEventsCount > 0 && <span style={styles.weekPill}>{weekEventsCount} événement{weekEventsCount > 1 ? 's' : ''} cette semaine</span>}
+              {weekEventsCount > 0 && <span style={styles.weekPill}>{weekEventsCount} à venir cette semaine</span>}
             </div>
           </div>
         )
@@ -966,39 +1022,24 @@ export default function FicheClient() {
           </div>
         </div>
         {(() => {
-          const todayD = new Date()
-          const vraisActifs = programmes
-            .filter(p => p.date_debut && !isCycleTermine(p))
-            .sort((a, b) => {
-              const aStarted = new Date(a.date_debut + 'T00:00:00') <= todayD
-              const bStarted = new Date(b.date_debut + 'T00:00:00') <= todayD
-              if (aStarted && !bStarted) return -1
-              if (!aStarted && bStarted) return 1
-              return new Date(b.date_debut) - new Date(a.date_debut)
-            })
-          const sansDates = programmes
-            .filter(p => !p.date_debut)
-            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-          const termines = programmes
-            .filter(p => p.date_debut && isCycleTermine(p))
-            .sort((a, b) => new Date(b.date_debut) - new Date(a.date_debut))
-          const visibles = [...vraisActifs, ...sansDates, ...termines]
+          const { enCours, aVenir, sansDate, termines } = rangerCycles(programmes)
+          const visibles = [...enCours, ...aVenir, ...sansDate, ...termines]
           return (
             <>
               {visibles.length === 0 ? (
-                <div style={styles.emptyCard}>Aucun cycle en cours.</div>
+                <div style={styles.emptyCard}>Aucun cycle pour l'instant.</div>
               ) : (
                 <div style={styles.cyclesStrip}>
                   {visibles.map((prog, i) => {
                     const termine = isCycleTermine(prog)
                     const loading = dupliquerLoading === prog.id
-                    const actif = !termine && i === 0
+                    const actif = i === 0 && enCours.length > 0
                     return (
                       <div key={prog.id} style={{ ...styles.cycleChip, ...(actif ? styles.cycleChipActive : {}), opacity: termine ? 0.6 : 1 }}>
                         <div role="button" tabIndex={0} onClick={() => navigate(`/programme/${prog.id}`)} style={{ cursor: 'pointer' }}>
                           <p style={{ ...styles.progNom, ...(actif ? { color: 'var(--accent-fg-dark)' } : {}), fontSize: '0.8rem', margin: '0 0 2px' }}>{prog.nom}</p>
                           <p style={{ ...styles.progMeta, ...(actif ? { color: 'rgba(228,248,22,0.6)' } : {}), fontSize: '0.68rem', margin: 0 }}>
-                            {prog.semaines} semaines{termine && ' · Terminé'}
+                            {prog.semaines} semaine{prog.semaines > 1 ? 's' : ''}{termine ? ' · Terminé' : !prog.date_debut ? ' · Sans date de début' : prog.date_debut > isoLocal() ? ` · Commence le ${jourMois(prog.date_debut)}` : ''}
                           </p>
                         </div>
                         <button
@@ -1026,9 +1067,7 @@ export default function FicheClient() {
           <Calendrier
             clientId={id}
             readOnly={false}
-            programmeDebut={programmes[0]?.date_debut || client.date_debut}
-            programmeSemaines={programmes[0]?.semaines || 8}
-            seances={seances}
+            cycles={programmes.map(p => ({ nom: p.nom, date_debut: p.date_debut, semaines: p.semaines, seances: seances.filter(s => s.programme_id === p.id) }))}
             onViewSeance={sid => navigate(`/seance/${sid}`)}
           />
         </div>
@@ -1119,9 +1158,14 @@ export default function FicheClient() {
       <div style={styles.gridCard}>
         <div style={styles.sectionHeader}>
           <p style={styles.sectionTitle}>Historique wellness</p>
-          <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: '600' }}>
-            {wellness.length} entrée{wellness.length > 1 ? 's' : ''}
-          </span>
+          {wellness.length > 1 && (
+            <div style={{ display: 'flex', gap: 2, background: '#f3f4f6', borderRadius: 8, padding: 2 }}>
+              {[['', 'Tableau'], ['moyenne', 'Courbe'], ['poids', 'Poids']].map(([k, l]) => (
+                <button key={k} onClick={() => setCourbeWellness(k)} aria-pressed={courbeWellness === k}
+                  style={{ minHeight: 32, padding: '0 10px', border: 'none', borderRadius: 7, background: courbeWellness === k ? 'white' : 'transparent', color: courbeWellness === k ? '#1a1a1a' : '#6b7280', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
+              ))}
+            </div>
+          )}
         </div>
 
         {wellness.length === 0 ? (
@@ -1130,6 +1174,22 @@ export default function FicheClient() {
           const today = isoLocal()
           const yesterday = isoLocal(new Date(Date.now() - 86400000))
           const visible = showAllWellness ? wellness : wellness.slice(0, 5)
+
+          if (courbeWellness) {
+            const poids = courbeWellness === 'poids'
+            const points = wellness.map(w => ({ date: w.date, v: poids ? parseFloat(w.poids) || null : moyenneWellness(w) })).filter(p => p.v != null).reverse()
+            return points.length < 2 ? <div style={styles.emptyCard}>Il faut au moins 2 mesures pour tracer la courbe.</div> : (
+              <ResponsiveContainer width="100%" height={200}>
+                <LineChart data={points} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
+                  <XAxis dataKey="date" minTickGap={28} tick={{ fontSize: 12, fill: '#6b7280' }} tickFormatter={d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} />
+                  <YAxis domain={poids ? ['dataMin - 1', 'dataMax + 1'] : [1, 4]} ticks={poids ? undefined : [1, 2, 3, 4]} tick={{ fontSize: 12, fill: '#6b7280' }} tickFormatter={v => virgule(Math.round(v * 10) / 10)} />
+                  <Tooltip labelFormatter={jourMois} formatter={v => [poids ? `${virgule(v)} kg` : `${virgule(v.toFixed(1))} / 4`, poids ? 'Poids' : 'Moyenne']} />
+                  <Line type="monotone" dataKey="v" stroke="#333333" strokeWidth={2} dot={points.length < 40 ? { r: 3, fill: '#333333', strokeWidth: 0 } : false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )
+          }
 
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
@@ -1143,18 +1203,18 @@ export default function FicheClient() {
                 </thead>
                 <tbody>
                   {visible.map(w => {
-                    const a = (w.sommeil + w.fatigue + w.douleurs + w.stress) / 4
+                    const a = moyenneWellness(w)
                     const label = w.date === today ? "Aujourd'hui" : w.date === yesterday ? 'Hier'
                       : new Date(w.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
                     const td = { padding: '0.55rem 0', borderTop: '1px solid #efefef', textAlign: 'right', color: '#555' }
                     return (
                       <tr key={w.id}>
                         <td style={{ ...td, textAlign: 'left', fontWeight: 600, color: '#222' }}>{label}</td>
-                        <td style={td}>{w.poids ? `${w.poids}` : '—'}</td>
+                        <td style={td}>{w.poids ? virgule(w.poids) : '—'}</td>
                         {INDICATORS.map(({ key }) => (
-                          <td key={key} style={{ ...td, color: w[key] <= 2 ? '#b42318' : '#555', fontWeight: w[key] <= 2 ? 700 : 400 }}>{w[key]}</td>
+                          <td key={key} style={{ ...td, color: w[key] && w[key] <= 2 ? '#b42318' : '#555', fontWeight: w[key] && w[key] <= 2 ? 700 : 400 }}>{w[key] || '—'}</td>
                         ))}
-                        <td style={{ ...td, fontWeight: 700, color: '#222' }}>{a.toFixed(1).replace('.', ',')}</td>
+                        <td style={{ ...td, fontWeight: 700, color: '#222' }}>{a == null ? '—' : a.toFixed(1).replace('.', ',')}</td>
                       </tr>
                     )
                   })}
@@ -1185,7 +1245,7 @@ export default function FicheClient() {
           ) : nutritionPlan === false ? (
             <div style={{ ...styles.emptyCard, marginBottom: '0.75rem' }}>
               Aucun plan nutritionnel actif.{' '}
-              <button onClick={() => navigate(`/nutrition/${id}`)} style={{ background: 'none', border: 'none', color: '#6d28d9', fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '0.85rem' }}>
+              <button onClick={() => navigate(`/nutrition/${id}`)} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', textUnderlineOffset: 3, fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '0.85rem' }}>
                 Créer un plan →
               </button>
             </div>
@@ -1193,11 +1253,11 @@ export default function FicheClient() {
             <div style={{ background: 'white', borderRadius: 14, padding: '1.25rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: '0.75rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
                 <p style={{ ...styles.sectionTitle, margin: 0 }}>Plan actif</p>
-                <button onClick={() => navigate(`/nutrition/${id}`)} style={{ background: 'none', border: 'none', color: '#6d28d9', fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '0.78rem' }}>
+                <button onClick={() => navigate(`/nutrition/${id}`)} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', textUnderlineOffset: 3, fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: '0.78rem' }}>
                   Modifier →
                 </button>
               </div>
-              <div style={{ background: '#f5f3ff', border: '1px solid #e9d5ff', borderRadius: 10, padding: '0.75rem 1rem' }}>
+              <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '0.75rem 1rem' }}>
                 <p style={{ fontWeight: 800, fontSize: '0.95rem', color: '#1a1a1a', margin: '0 0 3px' }}>{nutritionPlan.nom}</p>
                 <p style={{ fontSize: '0.72rem', color: '#6b7280', margin: 0 }}>
                   {nutritionPlan.date_debut ? `Depuis le ${new Date(nutritionPlan.date_debut + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Plan en cours'}
@@ -1215,7 +1275,7 @@ export default function FicheClient() {
                 }, { kcal: 0, prot: 0, carbs: 0, fat: 0 })
                 return (
                   <details style={{ marginTop: '0.75rem' }}>
-                    <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, color: '#6d28d9', listStyle: 'none' }}>
+                    <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, color: '#374151', listStyle: 'none' }}>
                       Voir le détail des {totJ} jours ▾
                     </summary>
                     <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap', margin: '0.75rem 0', fontSize: '0.72rem', color: '#6b7280', fontWeight: 700 }}>
@@ -1278,13 +1338,14 @@ export default function FicheClient() {
           {nutritionAdher.length > 0 && (
             <div style={{ background: 'white', borderRadius: 14, padding: '1.25rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: '0.75rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                <p style={{ ...styles.sectionTitle, margin: 0, flex: 1 }}>Adhérence — 7 derniers jours</p>
+                <p style={{ ...styles.sectionTitle, margin: 0, flex: 1 }}>Adhérence sur 7 jours</p>
                 <button onClick={() => setHistoriqueNutri(true)}
                   style={{ background: 'none', border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '5px 10px', marginRight: 10, fontSize: '0.78rem', fontWeight: 700, color: '#374151', cursor: 'pointer', fontFamily: 'inherit' }}>
                   Historique par semaine
                 </button>
                 {(() => {
-                  const withData = nutritionAdher.filter(d => d.total > 0)
+                  // Un jour sans aucune saisie n'est pas un jour raté : il ne compte pas
+                  const withData = nutritionAdher.filter(d => d.total > 0 && d.fait + d.horsplan + d.saute > 0)
                   if (!withData.length) return null
                   const avg = Math.round(withData.reduce((s, d) => s + (d.adherPct || 0), 0) / withData.length)
                   return (
@@ -1357,7 +1418,7 @@ export default function FicheClient() {
                       ))}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
-                      {nutritionProfile.sexe && <InfoItem label="Sexe" value={nutritionProfile.sexe === 'homme' ? '♂ Homme' : '♀ Femme'} />}
+                      {nutritionProfile.sexe && <InfoItem label="Sexe" value={nutritionProfile.sexe === 'homme' ? 'Homme' : 'Femme'} />}
                       {nutritionProfile.niveau_activite && <InfoItem label="Activité" value={{ sedentaire: 'Sédentaire', leger: 'Légèrement actif', modere: 'Modérément actif', actif: 'Actif', tres_actif: 'Très actif' }[nutritionProfile.niveau_activite] || nutritionProfile.niveau_activite} />}
                       {nutritionProfile.objectif_physique && <InfoItem label="Objectif" value={{ masse: 'Prise de masse', perte: 'Perte de poids', maintien: 'Maintien', recomposition: 'Recomposition' }[nutritionProfile.objectif_physique] || nutritionProfile.objectif_physique} full />}
                     </div>
@@ -1392,7 +1453,7 @@ export default function FicheClient() {
           categories={categories}
           onCategories={setCategories}
           onClose={() => setEditMode(false)}
-          onSaved={async () => { await fetchClient(); setEditMode(false) }}
+          onSaved={async () => { await fetchClient(); setEditMode(false); setListeVersion(v => v + 1) }}
         />
       )}
 
@@ -1440,9 +1501,10 @@ function InfoItem({ label, value, full, valueStyle }) {
 const styles = {
   loading: { minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   shell: { display: 'flex', minHeight: '100vh', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', background: '#f5f5f5' },
-  sideCol: { width: 290, flexShrink: 0, borderRight: '1px solid #eee', background: '#f5f5f5', padding: '1.1rem 1rem', overflowY: 'auto', height: '100vh', position: 'sticky', top: 0 },
+  sideCol: { width: 290, flexShrink: 0, borderRight: '1px solid #eee', background: '#f5f5f5', padding: '1.1rem 1rem', overflowY: 'auto', height: 'calc(100vh - 62px)', boxSizing: 'border-box', position: 'sticky', top: 62 },
   mainCol: { flex: 1, minWidth: 0, padding: '1.5rem 2rem 3rem' },
   listToggleBtn: { position: 'sticky', top: '50%', marginTop: -14, marginBottom: -28, zIndex: 40, width: 22, height: 28, borderRadius: '0 8px 8px 0', background: 'white', border: '1px solid #eee', borderLeft: 'none', color: '#6b7280', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '1px 0 4px rgba(0,0,0,0.05)', flexShrink: 0 },
+  lien: { minHeight: 32, background: 'none', border: 'none', padding: 0, color: '#374151', fontSize: '0.76rem', fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', fontFamily: 'inherit' },
   backBtn: { background: 'none', border: 'none', color: '#6b7280', fontSize: '0.85rem', cursor: 'pointer', padding: 0, marginBottom: '0.85rem' },
   card: { background: 'white', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: '1rem' },
   profileCard: { background: 'white', borderRadius: '16px', padding: '1.1rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },
@@ -1454,7 +1516,7 @@ const styles = {
   badge: { padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '600' },
   infoGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem', padding: '1rem 0', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6' },
   sideSection: { borderTop: '1px solid #f3f4f6', paddingTop: '0.65rem', marginBottom: '0.65rem' },
-  suiviGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem', alignItems: 'start', marginTop: '1rem' },
+  suiviGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))', gap: '1rem', alignItems: 'start', marginTop: '1rem' },
   gridCard: { background: 'white', borderRadius: 16, padding: '1.25rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },
   statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '1rem' },
   statCard: { background: 'white', borderRadius: 14, padding: '0.9rem 1rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },

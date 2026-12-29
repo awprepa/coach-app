@@ -1,22 +1,5 @@
+import { enLots } from './toutesLesLignes'
 import { supabase } from '../supabase'
-
-// Un filtre .in() trop long dépasse la limite d'en-têtes HTTP/2 de Supabase et
-// renvoie des données vides sans erreur : on découpe en lots.
-const TAILLE_LOT_IN = 150
-
-async function selectEnLots(table, cols, colonne, valeurs, filtres) {
-  if (!valeurs.length) return []
-  const lots = []
-  for (let i = 0; i < valeurs.length; i += TAILLE_LOT_IN) lots.push(valeurs.slice(i, i + TAILLE_LOT_IN))
-  const res = await Promise.all(lots.map(async lot => {
-    let q = supabase.from(table).select(cols).in(colonne, lot)
-    if (filtres) q = filtres(q)
-    const { data, error } = await q
-    if (error) { console.error(`[bilanClub] ${table}.${colonne}`, error.message); return [] }
-    return data || []
-  }))
-  return res.flat()
-}
 
 // ── Dates (toujours en local, jamais toISOString) ────────────────────────────
 export function isoLocal(d) {
@@ -144,7 +127,7 @@ export async function chargerBilan({ groupeId, debut, fin }) {
 
   const { data: membres } = await supabase.from('groupe_membres').select('client_id').eq('groupe_id', groupeId)
   const clientIds = (membres || []).map(m => m.client_id)
-  const clients = await selectEnLots('clients', 'id, prenom, nom', 'id', clientIds)
+  const clients = await enLots('clients', 'id, prenom, nom', 'id', clientIds)
   const nomClient = {}
   clients.forEach(c => { nomClient[c.id] = `${(c.prenom || '').charAt(0)}. ${c.nom || ''}`.trim() })
   const effectif = clientIds.length
@@ -156,7 +139,7 @@ export async function chargerBilan({ groupeId, debut, fin }) {
     .gte('date', debut).lte('date', fin).order('date').order('heure')
   const evtIds = (evts || []).map(e => e.id)
 
-  const blocsBruts = await selectEnLots('groupe_seance_blocs',
+  const blocsBruts = await enLots('groupe_seance_blocs',
     '*, groupe_seance_exercices(*), groupe_seance_sequences(*)', 'evenement_id', evtIds)
   const blocsParEvt = {}
   blocsBruts.sort((a, b) => (a.ordre || 0) - (b.ordre || 0)).forEach(b => {
@@ -166,10 +149,10 @@ export async function chargerBilan({ groupeId, debut, fin }) {
       sequences: (b.groupe_seance_sequences || []).sort((x, y) => (x.ordre || 0) - (y.ordre || 0)),
     })
   })
-  const docs = await selectEnLots('groupe_evenement_documents', '*', 'evenement_id', evtIds)
+  const docs = await enLots('groupe_evenement_documents', '*', 'evenement_id', evtIds)
   const docsParEvt = {}
   docs.sort((a, b) => a.ordre - b.ordre).forEach(d => { (docsParEvt[d.evenement_id] ||= []).push(d.image_url) })
-  const rpes = await selectEnLots('groupe_seance_rpe', 'evenement_id, client_id, rpe_cardio, rpe_jambes, rpe_contact, absent', 'evenement_id', evtIds)
+  const rpes = await enLots('groupe_seance_rpe', 'evenement_id, client_id, rpe_cardio, rpe_jambes, rpe_contact, absent', 'evenement_id', evtIds)
   const rpeParEvt = {}
   rpes.forEach(r => { (rpeParEvt[r.evenement_id] ||= []).push(r) })
 
@@ -199,26 +182,26 @@ export async function chargerBilan({ groupeId, debut, fin }) {
   // - les programmes individuels (un seul joueur, ex. Bryan) ne comptent pas ;
   // - un jour où moins de 3 joueurs ont rempli = rattrapage perso, pas une séance.
   const SEUIL_SEANCE = 3
-  const progs = await selectEnLots('programmes', 'id, client_id, nom, date_debut', 'client_id', clientIds)
+  const progs = await enLots('programmes', 'id, client_id, nom, date_debut', 'client_id', clientIds)
   const joueursParNom = {}
   progs.forEach(p => { (joueursParNom[p.nom] ||= new Set()).add(p.client_id) })
   const progsGroupe = progs.filter(p => joueursParNom[p.nom].size >= 2)
   const clientDeProg = {}
   progsGroupe.forEach(p => { clientDeProg[p.id] = p.client_id })
-  const seances = await selectEnLots('seances', 'id, programme_id, nom', 'programme_id', progsGroupe.map(p => p.id), q => q.eq('type', 'musculation'))
+  const seances = await enLots('seances', 'id, programme_id, nom', 'programme_id', progsGroupe.map(p => p.id), q => q.eq('type', 'musculation'))
   const seanceParId = {}
   seances.forEach(x => { seanceParId[x.id] = x })
-  const exos = await selectEnLots('exercices', 'id, seance_id, code, nom, series, repetitions, tempo, recuperation, type_intensite, valeur_intensite, ordre', 'seance_id', seances.map(x => x.id))
+  const exos = await enLots('exercices', 'id, seance_id, code, nom, series, repetitions, tempo, recuperation, type_intensite, valeur_intensite, ordre', 'seance_id', seances.map(x => x.id))
   const seanceDeExo = {}
   const exosParSeance = {}
   exos.sort((a, b) => (a.ordre || 0) - (b.ordre || 0)).forEach(x => { seanceDeExo[x.id] = x.seance_id; (exosParSeance[x.seance_id] ||= []).push(x) })
-  const suivi = await selectEnLots('serie_tracking', 'exercice_id, semaine, created_at', 'exercice_id', exos.map(x => x.id))
-  const rpeMuscu = await selectEnLots('rpe_seances', 'seance_id, created_at', 'seance_id', seances.map(x => x.id))
+  const suivi = await enLots('serie_tracking', 'exercice_id, semaine, created_at', 'exercice_id', exos.map(x => x.id))
+  const rpeMuscu = await enLots('rpe_seances', 'seance_id, created_at', 'seance_id', seances.map(x => x.id))
 
   // Séances placées dans le calendrier du joueur (dès qu'il ouvre et commence
   // sa séance) : c'est la trace la plus fiable du jour réel, même quand les
   // séries ont été remplies plus tard.
-  const calendrier = await selectEnLots('evenements', 'seance_id, client_id, date', 'seance_id', seances.map(x => x.id))
+  const calendrier = await enLots('evenements', 'seance_id, client_id, date', 'seance_id', seances.map(x => x.id))
 
   // jour réel → joueurs présents (et séance utilisée par chacun)
   const parJour = {}

@@ -1,28 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { enLots } from '../utils/toutesLesLignes'
 import { supabase } from '../supabase'
 import { PageLoading } from '../components/Skeleton'
 import { semaineDepuis } from '../utils/dates'
 
 const MAX_SEMAINES_AFFICHEES = 8
-const TAILLE_LOT_IN = 150 // un filtre .in() avec trop d'ids dépasse la limite de
-// taille d'en-têtes HTTP/2 de Supabase et échoue silencieusement (data vide,
-// sans erreur visible) — un gros groupe (50+ joueurs, plusieurs cycles)
-// accumule facilement plus de 2000 exercice_id d'un coup. On découpe en lots.
 
-async function selectEnLots(table, selectCols, colonne, valeurs, { eq } = {}) {
-  if (valeurs.length === 0) return []
-  const lots = []
-  for (let i = 0; i < valeurs.length; i += TAILLE_LOT_IN) lots.push(valeurs.slice(i, i + TAILLE_LOT_IN))
-  const resultats = await Promise.all(lots.map(async lot => {
-    let q = supabase.from(table).select(selectCols).in(colonne, lot)
-    if (eq) for (const [col, val] of Object.entries(eq)) q = q.eq(col, val)
-    const { data, error } = await q
-    if (error) { console.error(`[selectEnLots] ${table}.${colonne}`, error.message); return [] }
-    return data || []
-  }))
-  return resultats.flat()
-}
 
 function initiales(prenom, nom) {
   return ((prenom?.[0] || '') + (nom?.[0] || '')).toUpperCase() || '?'
@@ -43,7 +27,7 @@ function construireArborescence(groupes) {
   const clubs = groupes.filter(g => g.type === 'club').sort(parNom).map(club => ({
     ...club,
     equipes: groupes
-      .filter(g => g.type === 'equipe' && g.parent_id === club.id)
+      .filter(g => (g.type || 'equipe') === 'equipe' && g.parent_id === club.id)
       .sort(parNom)
       .map(equipe => ({
         ...equipe,
@@ -51,7 +35,7 @@ function construireArborescence(groupes) {
       })),
   }))
   const equipesAutonomes = groupes
-    .filter(g => g.type === 'equipe' && !g.parent_id)
+    .filter(g => (g.type || 'equipe') === 'equipe' && !g.parent_id)
     .sort(parNom)
     .map(equipe => ({
       ...equipe,
@@ -87,6 +71,8 @@ export default function ChargesGroupes() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const pickerRef = useRef(null)
   const [loading, setLoading] = useState(true)
+  const [erreur, setErreur] = useState('')
+  const demande = useRef(null)                        // dernier groupe demandé
   const [raw, setRaw] = useState(null)                // données brutes du groupe (tous cycles confondus)
   const [cycles, setCycles] = useState([])            // [{ key, nom, date_debut }] triés du + récent au + ancien
   const [cycleActif, setCycleActif] = useState('')
@@ -108,6 +94,7 @@ export default function ChargesGroupes() {
     ]).then(([{ data }, { data: membres }]) => {
       const all = data || []
       setGroupes(all)
+      if (!all.length) setLoading(false)
       if (!groupeId && all.length > 0) {
         // Dernier groupe consulté, sinon la première équipe qui a des membres
         // (avant : le premier sous-groupe par ordre alphabétique, souvent vide).
@@ -116,7 +103,7 @@ export default function ChargesGroupes() {
         let memo = null
         try { memo = localStorage.getItem('aw_charges_groupe') } catch {}
         const choix = all.find(g => g.id === memo)
-          || all.find(g => g.type === 'equipe' && nbMembres[g.id])
+          || all.find(g => (g.type || 'equipe') === 'equipe' && nbMembres[g.id])
           || all.find(g => (g.type === 'equipe' || g.type === 'sous_groupe') && nbMembres[g.id])
           || all[0]
         setGroupeId(choix.id)
@@ -155,48 +142,56 @@ export default function ChargesGroupes() {
   // nouvel appel réseau, pour un changement de cycle instantané.
   const loadGroupe = useCallback(async (id) => {
     if (!id) return
+    demande.current = id
     setLoading(true)
+    setErreur('')
+    try { await lire(id) }
+    catch (e) { console.error('[ChargesGroupes]', e); if (demande.current === id) setErreur('Impossible de lire les charges de ce groupe. Vérifie ta connexion puis réessaie.') }
+    if (demande.current === id) setLoading(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function lire(id) {
     setRaw(null)
+    setCycles([])
+    setSeancesCycle([])
     setExercices([])
     setLignes([])
 
-    const { data: membres } = await supabase.from('groupe_membres').select('client_id').eq('groupe_id', id)
+    const { data: membres, error } = await supabase.from('groupe_membres').select('client_id').eq('groupe_id', id)
+    if (error) throw error
     const clientIds = (membres || []).map(m => m.client_id)
-    if (clientIds.length === 0) { setLoading(false); return }
+    if (clientIds.length === 0) return
 
-    const { data: clients } = await supabase.from('clients').select('id, prenom, nom').in('id', clientIds)
+    const clients = await enLots('clients', 'id, prenom, nom', 'id', clientIds)
     const clientById = {}
-    ;(clients || []).forEach(c => { clientById[c.id] = c })
+    clients.forEach(c => { clientById[c.id] = c })
 
-    const { data: progs } = await supabase
-      .from('programmes')
-      .select('id, client_id, nom, template_id, semaines, date_debut, created_at')
-      .in('client_id', clientIds)
-      .order('created_at', { ascending: false })
-    const progIds = (progs || []).map(p => p.id)
-    if (progIds.length === 0) { setLoading(false); return }
+    const progs = await enLots('programmes', 'id, client_id, nom, template_id, semaines, date_debut, created_at', 'client_id', clientIds)
+    const progIds = progs.map(p => p.id)
+    if (progIds.length === 0) return
 
     // Les séances terrain n'ont pas de poids/reps à suivre — on ne garde que
     // les séances de musculation pour cette page.
-    const seances = await selectEnLots(
+    const seances = await enLots(
       'seances', 'id, programme_id, nom, ordre', 'programme_id', progIds,
-      { eq: { type: 'musculation' } }
+      q => q.eq('type', 'musculation')
     )
     const seanceIds = seances.map(s => s.id)
-    if (seanceIds.length === 0) { setLoading(false); return }
+    if (seanceIds.length === 0) return
 
-    const exos = await selectEnLots('exercices', 'id, nom, seance_id, ordre', 'seance_id', seanceIds)
+    const exos = await enLots('exercices', 'id, nom, seance_id, ordre', 'seance_id', seanceIds)
     const exIds = exos.map(e => e.id)
-    if (exIds.length === 0) { setLoading(false); return }
+    if (exIds.length === 0) return
 
-    const trackings = await selectEnLots(
-      'serie_tracking', 'exercice_id, semaine, poids, reps_reelles, created_at', 'exercice_id', exIds,
-      { eq: { is_done: true } }
+    const trackings = await enLots(
+      'serie_tracking', 'id, exercice_id, semaine, poids, reps_reelles, created_at', 'exercice_id', exIds,
+      q => q.eq('is_done', true).lt('serie', 1000)
     )
 
-    setRaw({ clientIds, clientById, progs: progs || [], seances, exos, trackings })
-    setLoading(false)
-  }, [])
+    if (demande.current !== id) return // un autre groupe a été choisi entre-temps
+    setRaw({ clientIds, clientById, progs, seances, exos, trackings })
+  }
 
   useEffect(() => { if (groupeId) loadGroupe(groupeId) }, [groupeId, loadGroupe])
 
@@ -271,8 +266,6 @@ export default function ChargesGroupes() {
       const sActuelle = Math.min(semaineDepuis(p.date_debut), p.semaines || 999)
       if (sActuelle > semaineMax) semaineMax = sActuelle
     })
-    semaineMax = Math.min(semaineMax, MAX_SEMAINES_AFFICHEES)
-    setSemaines(Array.from({ length: semaineMax }, (_, i) => i + 1))
 
     // meilleure charge (poids le + lourd) par exercice_id + semaine, limitée
     // aux exercices de ce cycle.
@@ -286,6 +279,11 @@ export default function ChargesGroupes() {
       if (!best[key] || poids > best[key].poids) best[key] = { poids, reps: reps || null, date: t.created_at || null }
     })
     setBestMap(best)
+
+    // Les 8 dernières semaines : la semaine en cours, ou la dernière saisie si elle est plus loin
+    Object.keys(best).forEach(k => { semaineMax = Math.max(semaineMax, Number(k.split('_').pop()) || 1) })
+    const premiere = Math.max(1, semaineMax - MAX_SEMAINES_AFFICHEES + 1)
+    setSemaines(Array.from({ length: semaineMax - premiere + 1 }, (_, i) => premiere + i))
 
     const rows = raw.clientIds.map(cid => {
       const client = raw.clientById[cid]
@@ -313,6 +311,7 @@ export default function ChargesGroupes() {
     <div style={S.page}>
       <div style={S.head}>
         <div>
+          <button onClick={() => navigate('/groupes')} style={{ background: 'none', border: 'none', padding: '0 0 0.35rem', color: '#6b7280', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>← Groupes</button>
           <h1 style={S.h1}>Charges</h1>
           <p style={S.sub}>Poids utilisés et progression par exercice</p>
         </div>
@@ -390,11 +389,9 @@ export default function ChargesGroupes() {
 
       {loading && <PageLoading />}
 
-      {!loading && exercices.length === 0 && (
-        <p style={S.empty}>Aucun exercice suivi pour ce groupe pour l'instant.</p>
-      )}
+      {erreur && <p style={{ ...S.empty, color: '#b91c1c' }}>{erreur} <button onClick={() => loadGroupe(groupeId)} style={S.cycleChip}>Réessayer</button></p>}
 
-      {!loading && exercices.length > 0 && (
+      {!loading && !erreur && (
         <>
           {cycles.length > 1 && (
             <div style={S.cycleRow}>
@@ -424,6 +421,10 @@ export default function ChargesGroupes() {
             </div>
           )}
 
+          {exercices.length === 0 && (
+            <p style={S.empty}>{groupes.length === 0 ? 'Aucun groupe pour l\u2019instant.' : cycles.length ? 'Aucun exercice de musculation dans ce cycle.' : 'Aucun exercice suivi pour ce groupe pour l\u2019instant.'}</p>
+          )}
+          {exercices.length > 0 && <>
           <div style={S.exRow}>
             {exercices.map(nom => (
               <button
@@ -455,8 +456,9 @@ export default function ChargesGroupes() {
                 {lignes.map(ligne => {
                   const valeurs = semaines.map(s => valeurPour(ligne, exerciceActif, s))
                   const premiere = valeurs.find(v => v)
-                  const derniere = valeurs[valeurs.length - 1]
-                  const delta = (premiere && derniere && premiere.poids > 0)
+                  const iDerniere = valeurs.findLastIndex(v => v)
+                  const derniere = valeurs[iDerniere]
+                  const delta = (premiere && derniere && derniere !== premiere && premiere.poids > 0)
                     ? Math.round((derniere.poids - premiere.poids) / premiere.poids * 100)
                     : null
                   return (
@@ -468,7 +470,7 @@ export default function ChargesGroupes() {
                         </div>
                       </td>
                       {valeurs.map((v, i) => {
-                        const isLast = i === valeurs.length - 1
+                        const isLast = i === iDerniere
                         return (
                           <td key={i} style={S.td}>
                             {!v ? (
@@ -476,7 +478,7 @@ export default function ChargesGroupes() {
                             ) : (
                               <div style={S.cellWrap}>
                                 <div style={S.cell}>
-                                  <span style={S.cellPoids}>{v.poids}kg</span>
+                                  <span style={S.cellPoids}>{String(v.poids).replace('.', ',')} kg</span>
                                   {v.reps && <span style={S.cellReps}>×{v.reps}</span>}
                                   {formatDateEntree(v.date) && <span style={S.cellDate}>{formatDateEntree(v.date)}</span>}
                                 </div>
@@ -498,8 +500,9 @@ export default function ChargesGroupes() {
           </div>
 
           <p style={S.legend}>
-            Charge affichée = série la plus lourde validée cette semaine-là, avec la date de saisie. La pastille compare la dernière semaine à la première disponible. (Les entrées antérieures à l'ajout de l'horodatage n'affichent pas de date.)
+            Charge affichée = série la plus lourde validée cette semaine-là, avec la date de saisie. La pastille compare la dernière charge à la première affichée. (Les entrées antérieures à l'ajout de l'horodatage n'affichent pas de date.)
           </p>
+          </>}
         </>
       )}
     </div>

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabase'
-import { formatRetour, getActiveBlessure } from '../../components/BlessureButton'
+import { formatRetour } from '../../components/BlessureButton'
 import { isLight } from './couleurs'
 import { localISO } from './constants'
-import { MESSAGE_RETRAIT, estParti, membresDuGroupe, retirerDuGroupe } from '../../utils/effectif'
+import { MESSAGE_RETRAIT, assurerFiche, blessureConfirmee, chargerJoueurs, retirerDuGroupe } from '../../utils/effectif'
+import { bilanRempli, moyenneWellness } from '../../utils/wellness'
 
 /* ── Effectif du groupe — organigramme rugby ── */
 export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
@@ -25,6 +26,8 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   const [editRang, setEditRang] = useState(1)
   const [editSecondaires, setEditSecondaires] = useState('')
   const [saving, setSaving] = useState(false)
+  const [erreur, setErreur] = useState('')
+  const equipeRef = useRef(groupeId) // groupe où une fiche manquante est créée
 
   const POSTES_RUGBY = [
     { num:1, nom:'Pilier' },        { num:2, nom:'Talonneur' }, { num:3, nom:'Pilier' },
@@ -44,17 +47,15 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   async function fetchAll() {
     if (!groupeId) return
     // Joueurs + leurs postes
-    const [{ data: fiches }, membres] = await Promise.all([
-      supabase
-        .from('groupe_joueurs')
-        .select('*, joueur_postes(*), joueur_blessures(*), joueur_tests_physiques(*)')
-        .eq('groupe_id', groupeId),
-      membresDuGroupe(groupeId),
-    ])
-    const jData = (fiches || []).filter(j => !estParti(j, membres))
+    let lu
+    try { lu = await chargerJoueurs(groupeId, '*, joueur_postes(*), joueur_blessures(*), joueur_tests_physiques(*)') }
+    catch (e) { setErreur('Impossible de lire l\u2019effectif : ' + e.message); return }
+    setErreur('')
+    const jData = lu.joueurs
+    equipeRef.current = lu.equipe
     setJoueurs(jData)
     // Certaines fiches n'ont pas de nom : on prend celui du compte
-    const anciens = (fiches || []).filter(j => estParti(j, membres))
+    const anciens = lu.partis
     const { data: comptes } = anciens.length
       ? await supabase.from('clients').select('id, prenom, nom').in('id', anciens.map(j => j.client_id))
       : { data: [] }
@@ -63,19 +64,19 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
       return { ...j, prenom: j.prenom || c?.prenom || '', nom: j.nom || c?.nom || '' }
     }))
     // Wellness — dernière entrée par client lié (score = moyenne des 4 dimensions /4)
-    const clientIds = (jData || []).filter(j => j.client_id).map(j => j.client_id)
+    const clientIds = jData.filter(j => j.client_id).map(j => j.client_id)
     if (clientIds.length > 0) {
       const { data: wData } = await supabase
         .from('wellness')
         .select('client_id, date, sommeil, fatigue, douleurs, stress, poids, created_at')
         .in('client_id', clientIds)
-        .order('created_at', { ascending: false })
+        .order('date', { ascending: false })
+      // Dernier bilan rempli et dernier poids, qui peuvent être de deux jours différents
       const wMap = {}
       for (const w of (wData || [])) {
-        if (wMap[w.client_id]) continue
-        const dims = [w.sommeil, w.fatigue, w.douleurs, w.stress].filter(v => v != null)
-        const score = dims.length ? dims.reduce((a, b) => a + b, 0) / dims.length : null
-        wMap[w.client_id] = { score, poids: w.poids ?? null, date: w.date }
+        const e = wMap[w.client_id] ||= { score: null, date: null, poids: null, poidsDate: null }
+        if (e.score == null && bilanRempli(w)) { e.score = moyenneWellness(w); e.date = w.date }
+        if (e.poids == null && w.poids) { e.poids = w.poids; e.poidsDate = w.date }
       }
       setWellness(wMap)
 
@@ -116,12 +117,12 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
       .map(j => ({
         ...j,
         rang: (j.joueur_postes || []).find(p => p.poste === poste)?.rang || 99,
-        blessure: getActiveBlessure(j.joueur_blessures),
+        blessure: blessureConfirmee(j),
       }))
       .sort((a, b) => a.rang - b.rang)
   }
 
-  function getStatut(j) { return j.blessure?.statut || 'ok' }
+  function getStatut(j) { return blessureConfirmee(j)?.statut || 'ok' }
   function testsTries(j, type) {
     return (j?.joueur_tests_physiques || [])
       .filter(t => t.type === type)
@@ -158,7 +159,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   }
   function effectivePoids(j) {
     const w = getWellnessInfo(j)
-    if (w?.poids) return { valeur: w.poids, source: 'wellness', date: w.date }
+    if (w?.poids) return { valeur: w.poids, source: 'wellness', date: w.poidsDate }
     const npPoids = j.client_id && clientInfo.poids[j.client_id]
     if (npPoids) return { valeur: npPoids, source: 'profil nutritionnel', date: null }
     if (j.poids_kg) return { valeur: j.poids_kg, source: 'manuel', date: null }
@@ -187,7 +188,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     return '#d1d5db'
   }
 
-  // Stats globales
+  // Stats globales (tous les membres, même sans fiche)
   const nbOk   = joueurs.filter(j => getStatut(j) === 'ok').length
   const nbCond  = joueurs.filter(j => getStatut(j) === 'cond').length
   const nbOut   = joueurs.filter(j => getStatut(j) === 'out').length
@@ -216,7 +217,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   function ouvrirFiche(j) {
     const postes = j.joueur_postes || []
     const primary = postes.find(p => p.is_primary) || postes[0]
-    openPanelJoueur({ ...j, rang: primary?.rang || 99, blessure: getActiveBlessure(j.joueur_blessures) }, primary?.poste ?? null)
+    openPanelJoueur({ ...j, rang: primary?.rang || 99, blessure: blessureConfirmee(j) }, primary?.poste ?? null)
   }
 
   // Ouverture directe du profil groupe depuis un autre écran (ex. la liste
@@ -227,8 +228,12 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     const match = joueurs.find(j => j.client_id === openClientId)
     if (!match) return
     autoOpenedClientRef.current = openClientId
-    ouvrirFiche(match)
     onOpened?.()
+    if (!match.sansFiche) { autoOpenedClientRef.current = null; ouvrirFiche(match); return }
+    // Membre sans fiche : elle est créée dans son équipe, puis ouverte
+    assurerFiche(match, equipeRef.current)
+      .then(id => { autoOpenedClientRef.current = null; ouvrirFiche({ ...match, id, sansFiche: false }); fetchAll() })
+      .catch(e => { autoOpenedClientRef.current = null; setErreur('La fiche de ce joueur n\u2019a pas pu être créée : ' + e.message) })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openClientId, joueurs])
 
@@ -378,6 +383,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
 
   return (
     <div style={{ padding:'0 0 40px' }}>
+      {erreur && <p role="alert" style={{ color: '#dc2626', fontSize: '0.85rem', fontWeight: 600, margin: '0 0 10px' }}>{erreur} <button onClick={fetchAll} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit' }}>Réessayer</button></p>}
       {/* Légende */}
       <div style={{ display:'flex', gap:12, alignItems:'center', flexWrap:'wrap',
         background:'#fff', borderRadius:8, padding:'7px 12px', fontSize:'0.68rem', marginBottom:10,
@@ -610,7 +616,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                   <div style={{ fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>Dernier wellness</div>
                   {wInfo?.score != null ? (
                     <>
-                      <div style={{ fontSize:'1.05rem', fontWeight:900, color:'#16a34a' }}>{wInfo.score.toFixed(1)}<span style={{ fontSize:'0.65rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>/4</span></div>
+                      <div style={{ fontSize:'1.05rem', fontWeight:900, color: wInfo.score <= 2 ? '#b91c1c' : wInfo.score <= 3 ? '#b45309' : '#15803d' }}>{wInfo.score.toFixed(1).replace('.', ',')}<span style={{ fontSize:'0.65rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>/4</span></div>
                       <div style={{ fontSize:'0.62rem', color: '#6b7280', marginTop:2, fontWeight:600 }}>{new Date(wInfo.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</div>
                     </>
                   ) : <div style={{ fontSize:'0.85rem', color: '#6b7280', fontWeight:700 }}>—</div>}

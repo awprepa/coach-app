@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { isoLocal } from '../utils/dates'
 import Icon from './Icon'
+import { confirmer, quitterSaisie } from './Dialogue'
+import { assurerFiche } from '../utils/effectif'
 
 // Saisie rapide d'une blessure côté coach (déclarer, modifier, confirmer un
 // signalement joueur). Essentiel en 15 secondes : zone, description, étape,
@@ -52,8 +54,9 @@ function dateLongue(iso) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
-export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = '', episode = null, protocoles = [], onClose, onSaved }) {
+export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = '', episode = null, protocoles = [], equipeId = null, onClose, onSaved }) {
   const edition = !!episode
+  const guerie = episode?.statut === 'ok' // corriger une blessure terminée ne la rouvre pas
   const [f, setF] = useState(() => ({
     joueurId: joueurIdInit || episode?.joueur_id || '',
     zone_precise: episode?.zone_precise || '',
@@ -62,6 +65,7 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
     etape_index: episode?.etape_index || 0,
     date_debut: episode?.date_debut || isoLocal(),
     date_retour_prevue: episode?.date_retour_prevue || '',
+    date_fin_reelle: episode?.date_fin_reelle || '',
     retourChoix: episode?.date_retour_prevue ? 'date' : '',
     type_lesion: episode?.type_lesion || '',
     gravite: episode?.gravite || '',
@@ -72,13 +76,17 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
   const [details, setDetails] = useState(!!(episode?.type_lesion || episode?.gravite || episode?.mecanisme || episode?.protocole_id))
   const [saving, setSaving] = useState(false)
   const [erreur, setErreur] = useState(null)
+  const depart = useRef(JSON.stringify(f))
+  const fermer = () => quitterSaisie(JSON.stringify(f) !== depart.current, () => onClose?.())
+  const fermerRef = useRef(fermer)
+  fermerRef.current = fermer
 
   // Échap ferme le formulaire
   useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose?.() }
+    const onKey = e => { if (e.key === 'Escape') fermerRef.current() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
 
   const set = patch => setF(prev => {
     const next = { ...prev, ...patch }
@@ -95,16 +103,18 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
 
   function choisirRetour(r) {
     if (f.retourChoix === r.k) set({ retourChoix: '', date_retour_prevue: '' })
-    else set({ retourChoix: r.k, date_retour_prevue: plusJours(f.date_debut, r.jours) })
+    else set({ retourChoix: r.k, date_retour_prevue: plusJours(isoLocal(), r.jours) })
   }
 
   async function enregistrer() {
     if (!f.joueurId) { setErreur('Choisis un joueur.'); return }
     if (!f.zone_precise && !f.description.trim()) { setErreur('Indique au moins la zone ou une description.'); return }
+    if (guerie && f.date_fin_reelle && f.date_fin_reelle < f.date_debut) { setErreur('La reprise ne peut pas être avant la blessure.'); return }
     setSaving(true); setErreur(null)
     const payload = {
-      statut: 'out',
-      zone: 'general',
+      statut: guerie ? 'ok' : 'out',
+      ...(guerie ? { date_fin_reelle: f.date_fin_reelle || null } : {}),
+      zone: episode?.zone || 'general', // la zone signalée par le joueur est gardée
       zone_precise: f.zone_precise || null,
       description: f.description.trim() || null,
       niveau: f.niveau,
@@ -118,22 +128,33 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
       a_confirmer: false,
       updated_at: new Date().toISOString(),
     }
-    const { error } = edition
-      ? await supabase.from('joueur_blessures').update({ ...payload, date_debut: f.date_debut }).eq('id', episode.id)
-      : await supabase.from('joueur_blessures').insert({ joueur_id: f.joueurId, date_debut: f.date_debut, ...payload })
+    try {
+      const { error } = edition
+        ? await supabase.from('joueur_blessures').update({ ...payload, date_debut: f.date_debut }).eq('id', episode.id)
+        : await supabase.from('joueur_blessures').insert({ joueur_id: await assurerFiche(joueurs.find(j => j.id === f.joueurId) || { id: f.joueurId }, equipeId), date_debut: f.date_debut, ...payload })
+      if (error) throw error
+    } catch (e) { console.error('[BlessureForm]', e); setSaving(false); setErreur("L'enregistrement a échoué. Réessaie."); return }
     setSaving(false)
-    if (error) { setErreur("L'enregistrement a échoué. Réessaie."); return }
+    onSaved?.()
+  }
+
+  async function supprimer() {
+    if (!await confirmer('Supprimer cette blessure ?\n\nElle disparaîtra de l\u2019historique du joueur, sans retour possible. Pour une blessure guérie, utilise plutôt « Il a repris ».', { action: 'Supprimer', danger: true })) return
+    setSaving(true)
+    const { error } = await supabase.from('joueur_blessures').delete().eq('id', episode.id)
+    setSaving(false)
+    if (error) { setErreur('La suppression a échoué. Réessaie.'); return }
     onSaved?.()
   }
 
   const titre = episode?.a_confirmer ? 'Confirmer le signalement' : edition ? 'Modifier la blessure' : 'Déclarer une blessure'
 
   return (
-    <div style={S.overlay} onClick={onClose}>
+    <div style={S.overlay} onClick={fermer}>
       <div style={S.modal} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titre}>
         <div style={S.head}>
           <p style={S.title}>{titre}</p>
-          <button onClick={onClose} style={S.close} aria-label="Fermer"><Icon name="x" size={18} /></button>
+          <button onClick={fermer} style={S.close} aria-label="Fermer"><Icon name="x" size={18} /></button>
         </div>
 
         {!edition && !joueurIdInit && (
@@ -158,6 +179,7 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
         <input id="bf-desc" value={f.description} onChange={e => set({ description: e.target.value })}
           placeholder="Ex : entorse cheville droite au contact" style={{ ...S.input, marginBottom: 14 }} />
 
+        {!guerie && <>
         <p style={S.label}>Où il en est</p>
         {protoCustom ? (
           <select value={f.etape_index} onChange={e => set({ etape_index: Number(e.target.value) })} style={{ ...S.input, marginBottom: 14 }}>
@@ -185,11 +207,17 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
           <input type="date" value={f.date_retour_prevue} onChange={e => set({ date_retour_prevue: e.target.value })}
             aria-label="Date de retour prévue" style={{ ...S.input, marginBottom: 8 }} />
         )}
+        </>}
         <p style={S.hint}>
-          {f.date_retour_prevue ? `Retour prévu le ${dateLongue(f.date_retour_prevue)}.` : 'Sans date, la carte affichera « retour non estimé ».'}
+          {guerie ? 'Blessure terminée.' : f.date_retour_prevue ? `Retour prévu le ${dateLongue(f.date_retour_prevue)}.` : 'Sans date, la carte affichera « retour non estimé ».'}
           {' '}Blessure survenue le{' '}
           <input type="date" value={f.date_debut} onChange={e => set({ date_debut: e.target.value || isoLocal() })}
             aria-label="Date de la blessure" style={S.inlineDate} />
+          {guerie && <>
+            {' '}Reprise le{' '}
+            <input type="date" value={f.date_fin_reelle} min={f.date_debut} onChange={e => set({ date_fin_reelle: e.target.value })}
+              aria-label="Date de reprise" style={S.inlineDate} />
+          </>}
         </p>
 
         <button onClick={() => setDetails(v => !v)} style={S.detailsBtn} aria-expanded={details}>
@@ -226,6 +254,10 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
               {protocoles.map(p => <option key={p.id} value={p.id}>{p.nom}</option>)}
             </select>
           </div>
+        )}
+
+        {edition && !episode.a_confirmer && (
+          <button onClick={supprimer} disabled={saving} style={{ ...S.detailsBtn, color: '#dc2626', minHeight: 44 }}>Supprimer cette blessure</button>
         )}
 
         {erreur && <p style={S.erreur} role="alert">{erreur}</p>}

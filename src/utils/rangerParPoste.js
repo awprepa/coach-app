@@ -2,7 +2,8 @@ import { supabase } from '../supabase'
 
 // Range les joueurs d'une équipe dans ses sous-groupes « Avants » et « 3/4 »
 // selon le poste principal rempli dans l'app : 1 à 8 → Avants, 9 à 15 → 3/4.
-// Les joueurs sans poste ne bougent pas. Renvoie les changements faits.
+// Seulement ceux qui ne sont encore dans aucun des deux : un placement fait à la
+// main par le coach n'est jamais défait. Renvoie les changements faits.
 export async function rangerParPoste(equipeId, sousGroupes) {
   const av = (sousGroupes || []).find(g => /avant/i.test(g.nom))
   const tq = (sousGroupes || []).find(g => /3\s*\/\s*4|trois|quart/i.test(g.nom))
@@ -31,16 +32,9 @@ export async function rangerParPoste(equipeId, sousGroupes) {
     const poste = posteDe[cid]
     const cible = poste >= 1 && poste <= 8 ? av : poste >= 9 && poste <= 15 ? tq : null
     if (!cible) continue
-    const autre = cible === av ? tq : av
-    if (dans(cible.id, cid) && !dans(autre.id, cid)) continue
-    if (!dans(cible.id, cid)) {
-      const { error } = await supabase.from('groupe_membres').insert({ groupe_id: cible.id, client_id: cid })
-      if (error) { console.warn('[rangerParPoste]', error.message); continue }
-    }
-    if (dans(autre.id, cid)) {
-      const { error } = await supabase.from('groupe_membres').delete().eq('groupe_id', autre.id).eq('client_id', cid)
-      if (error) { console.warn('[rangerParPoste]', error.message); continue }
-    }
+    if (dans(av.id, cid) || dans(tq.id, cid)) continue // déjà rangé, ou placé à la main
+    const { error } = await supabase.from('groupe_membres').insert({ groupe_id: cible.id, client_id: cid })
+    if (error) { console.warn('[rangerParPoste]', error.message); continue }
     changes.push({ client_id: cid, sousGroupe: cible.nom })
   }
   return changes

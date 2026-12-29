@@ -3,6 +3,7 @@ import { supabase } from '../supabase'
 import {
   ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts'
+import { enLots } from '../utils/toutesLesLignes'
 
 // Couleur d'une note 0-10 (vert → rouge)
 function noteColor(n) {
@@ -55,10 +56,12 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
   const [selected, setSelected] = useState(null) // evId
   const [membres, setMembres]   = useState([])   // pour savoir qui n'a pas répondu
   const [loading, setLoading]   = useState(true)
+  const [erreur, setErreur]     = useState(false)
 
   useEffect(() => {
     async function load() {
       setLoading(true)
+      setErreur(false)
       // Séances terrain du groupe
       const { data: evs } = await supabase
         .from('groupe_evenements')
@@ -69,11 +72,8 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
       if (!evs?.length) { setSessions([]); setLoading(false); return }
 
       // Notes RPE + noms des joueurs. client_id sert à repérer qui n'a pas répondu.
-      const [{ data: notes }, { data: mbs }] = await Promise.all([
-        supabase
-          .from('groupe_seance_rpe')
-          .select('evenement_id, client_id, rpe_cardio, rpe_jambes, rpe_contact, absent, commentaire, clients(prenom, nom)')
-          .in('evenement_id', evs.map(e => e.id)),
+      const [notes, { data: mbs }] = await Promise.all([
+        enLots('groupe_seance_rpe', 'evenement_id, client_id, rpe_cardio, rpe_jambes, rpe_contact, absent, commentaire, clients(prenom, nom)', 'evenement_id', evs.map(e => e.id)),
         supabase
           .from('groupe_membres')
           .select('client_id, clients(prenom, nom)')
@@ -82,7 +82,9 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
       setMembres((mbs || []).map(m => ({ id: m.client_id, ...(m.clients || {}) })))
 
       const byEv = {}
-      for (const n of (notes || [])) {
+      for (const n of notes) {
+        // Un vote à 0 partout n'est pas une vraie note (même règle que le Bilan)
+        if (!n.absent && ![n.rpe_cardio, n.rpe_jambes, n.rpe_contact].some(v => v > 0)) continue
         if (!byEv[n.evenement_id]) byEv[n.evenement_id] = []
         byEv[n.evenement_id].push(n)
       }
@@ -120,13 +122,15 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
       setSessions(rows)
       setLoading(false)
     }
-    load()
+    load().catch(e => { console.error('[GroupeIntensite]', e); setErreur(true); setLoading(false) })
   }, [groupeId])
 
   const fmtDate = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
   const selectedSession = sessions.find(s => s.evId === selected)
 
   if (loading) return <p style={{ color: '#6b7280', fontSize: '0.85rem', padding: '0.5rem 0' }}>Chargement…</p>
+
+  if (erreur) return <p style={{ color: '#b91c1c', fontSize: '0.85rem', padding: '0.5rem 0' }}>Impossible de lire les notes d'intensité. Recharge la page.</p>
 
   if (!sessions.length) return (
     <div style={{ background: 'white', borderRadius: 14, padding: '1.5rem', textAlign: 'center', border: '1px solid #f3f4f6' }}>
@@ -178,7 +182,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
 
       <ResponsiveContainer width="100%" height={220}>
         <ComposedChart data={sessions} margin={{ top: 6, right: 8, left: -14, bottom: 0 }}
-          onClick={e => { const p = e?.activePayload?.[0]?.payload; if (p) setSelected(p.evId) }}>
+          onClick={e => { const p = sessions[Number(e?.activeTooltipIndex)]; if (e?.activeTooltipIndex != null && p) setSelected(p.evId) }}>
           <CartesianGrid vertical={false} stroke="#eef0f3" />
           <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fontSize: 11, fill: '#6b7280' }} tickLine={false}
             axisLine={{ stroke: '#e5e7eb' }} minTickGap={24} />

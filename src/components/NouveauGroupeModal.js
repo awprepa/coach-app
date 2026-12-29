@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { extractColorsFromImage } from '../utils/colorExtract'
+import { quitterSaisie } from './Dialogue'
 
 // Fenêtre « Nouveau groupe » (page Groupes). Reprend le formulaire de
 // l'ancienne page Clients : nom, logo (couleurs détectées automatiquement,
@@ -8,6 +9,9 @@ import { extractColorsFromImage } from '../utils/colorExtract'
 
 export default function NouveauGroupeModal({ onClose, onCree }) {
   const [nom, setNom] = useState('')
+  const [type, setType] = useState('equipe') // 'equipe' | 'club'
+  const [club, setClub] = useState('')       // club auquel rattacher l'équipe
+  const [clubs, setClubs] = useState([])
   const [couleur, setCouleur] = useState('')
   const [couleur2, setCouleur2] = useState('')
   const [logoFile, setLogoFile] = useState(null)
@@ -19,11 +23,15 @@ export default function NouveauGroupeModal({ onClose, onCree }) {
   const [erreur, setErreur] = useState(null)
   const logoRef = useRef(null)
 
+  const fermer = () => quitterSaisie(!!(nom.trim() || logoFile || url.trim()), onClose)
+  const fermerRef = useRef(fermer)
+  fermerRef.current = fermer
   useEffect(() => {
-    const h = e => { if (e.key === 'Escape') onClose() }
+    supabase.from('groupes').select('id, nom, couleur, couleur_secondaire, logo_url').eq('type', 'club').order('nom').then(({ data }) => setClubs(data || []))
+    const h = e => { if (e.key === 'Escape') fermerRef.current() }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onClose])
+  }, [])
 
   async function choisirLogo(e) {
     const file = e.target.files?.[0]
@@ -58,6 +66,7 @@ export default function NouveauGroupeModal({ onClose, onCree }) {
   }
 
   async function creer() {
+    if (saving) return
     if (!nom.trim()) { setErreur('Donne un nom au groupe.'); return }
     setSaving(true); setErreur(null)
     let logoUrl = null
@@ -68,8 +77,10 @@ export default function NouveauGroupeModal({ onClose, onCree }) {
       if (upErr) { setErreur('Le logo n’a pas été envoyé. Réessaie.'); setSaving(false); return }
       logoUrl = supabase.storage.from('groupe-logos').getPublicUrl(path).data.publicUrl
     }
+    // Une équipe rattachée à un club reprend ses couleurs et son logo par défaut
+    const c = type === 'equipe' ? clubs.find(x => x.id === club) : null
     const { data, error } = await supabase.from('groupes')
-      .insert([{ nom: nom.trim(), couleur: couleur || null, couleur_secondaire: couleur2 || null, logo_url: logoUrl, monclubhouse_url: url.trim() || null }])
+      .insert([{ nom: nom.trim(), type, parent_id: c?.id || null, couleur: couleur || c?.couleur || null, couleur_secondaire: couleur2 || c?.couleur_secondaire || null, logo_url: logoUrl || c?.logo_url || null, monclubhouse_url: url.trim() || null }])
       .select().single()
     setSaving(false)
     if (error) { setErreur('Le groupe n’a pas été créé. Réessaie.'); return }
@@ -96,16 +107,34 @@ export default function NouveauGroupeModal({ onClose, onCree }) {
   )
 
   return (
-    <div style={S.overlay} onClick={onClose}>
+    <div style={S.overlay} onClick={fermer}>
       <div style={S.modal} onClick={e => e.stopPropagation()} role="dialog" aria-label="Nouveau groupe">
         <div style={S.head}>
           <p style={S.titre}>Nouveau groupe</p>
-          <button onClick={onClose} style={S.fermer} aria-label="Fermer">
+          <button onClick={fermer} style={S.fermer} aria-label="Fermer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
 
         <div style={S.corps}>
+          <div style={S.champ}>
+            <div style={{ display: 'flex', background: '#eceef0', borderRadius: 10, padding: 4, gap: 4 }}>
+              {[['equipe', 'Une équipe'], ['club', 'Un club']].map(([k, l]) => (
+                <button key={k} type="button" aria-pressed={type === k} onClick={() => setType(k)}
+                  style={{ flex: 1, minHeight: 40, border: 'none', borderRadius: 8, background: type === k ? 'white' : 'transparent', color: type === k ? '#1a1a1a' : '#5b626c', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
+              ))}
+            </div>
+            <span style={S.aide}>{type === 'club' ? 'Un club réunit plusieurs équipes (Juniors, Espoirs…). Tu les ajoutes ensuite.' : 'Une équipe a ses joueurs, son calendrier et ses sous-groupes (Avants, 3/4).'}</span>
+          </div>
+          {type === 'equipe' && clubs.length > 0 && (
+            <label style={S.champ}>
+              <span style={S.label}>Club</span>
+              <select value={club} onChange={e => setClub(e.target.value)} style={S.input}>
+                <option value="">Aucun : équipe seule</option>
+                {clubs.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}
+              </select>
+            </label>
+          )}
           <label style={S.champ}>
             <span style={S.label}>Nom</span>
             <input autoFocus value={nom} onChange={e => setNom(e.target.value)} onKeyDown={e => e.key === 'Enter' && creer()} placeholder="Ex. Blagnac Juniors U18" style={S.input} />
@@ -132,17 +161,17 @@ export default function NouveauGroupeModal({ onClose, onCree }) {
             {choixCouleur('Couleur secondaire', couleur2, setCouleur2, 'secondary')}
           </div>
 
-          <label style={S.champ}>
+          {type === 'equipe' && <label style={S.champ}>
             <span style={S.label}>Lien monclubhouse (facultatif)</span>
             <input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://…" style={S.input} />
-          </label>
+          </label>}
         </div>
 
         <div style={S.pied}>
           {erreur && <span style={S.erreur}>{erreur}</span>}
-          <button onClick={onClose} style={S.btnSecondaire}>Annuler</button>
+          <button onClick={fermer} style={S.btnSecondaire}>Annuler</button>
           <button onClick={creer} disabled={saving || extraction} style={{ ...S.btnPrincipal, opacity: saving || extraction ? 0.6 : 1 }}>
-            {saving ? 'Création…' : 'Créer le groupe'}
+            {saving ? 'Création…' : type === 'club' ? 'Créer le club' : 'Créer l\'équipe'}
           </button>
         </div>
       </div>

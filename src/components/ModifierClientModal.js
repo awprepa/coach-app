@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabase'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, moisApres } from '../utils/dates'
+import { confirmer, quitterSaisie } from './Dialogue'
 
 // Fenêtre « Modifier le profil » de la fiche client (côté coach).
 // Remplace l'ancien formulaire coincé dans la colonne latérale.
@@ -13,11 +14,7 @@ const PALETTE_CATS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#e
 const ENGAGEMENTS = [[null, 'Sans engagement'], [1, '1 mois'], [3, '3 mois'], [6, '6 mois']]
 
 // Date de fin = début + n mois
-function finApres(debut, mois) {
-  const fin = new Date((debut || isoLocal()) + 'T00:00:00')
-  fin.setMonth(fin.getMonth() + mois)
-  return isoLocal(fin)
-}
+const finApres = (debut, mois) => moisApres(debut || isoLocal(), mois)
 
 export default function ModifierClientModal({ client, categories: categoriesInit, onCategories, onClose, onSaved }) {
   const [form, setForm] = useState(client)
@@ -39,7 +36,7 @@ export default function ModifierClientModal({ client, categories: categoriesInit
     setNouvelleCat('')
   }
   async function supprimerCategorie(cat) {
-    if (!window.confirm(`Supprimer la catégorie « ${cat.nom} » ? Les clients concernés n'auront plus de catégorie.`)) return
+    if (!await confirmer(`Supprimer la catégorie « ${cat.nom} » ?\n\nLes clients concernés n'auront plus de catégorie.`, { action: 'Supprimer', danger: true })) return
     const { error } = await supabase.from('categories').delete().eq('id', cat.id)
     if (error) { setErreur('La catégorie n’a pas été supprimée. Réessaie.'); return }
     majCategories(categories.filter(c => c.id !== cat.id))
@@ -47,11 +44,20 @@ export default function ModifierClientModal({ client, categories: categoriesInit
   }
   const avecEngagement = ['coaching', 'preparation_physique'].includes(form.offre)
 
+  const fermer = () => quitterSaisie(JSON.stringify(form) !== JSON.stringify(client), onClose)
+  const fermerRef = useRef(fermer)
+  fermerRef.current = fermer
   useEffect(() => {
-    const h = e => { if (e.key === 'Escape') onClose() }
+    const h = e => { if (e.key === 'Escape') fermerRef.current() }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onClose])
+  }, [])
+  // Renommer une catégorie, ou changer sa couleur
+  async function modifierCategorie(cat, champs) {
+    const { error } = await supabase.from('categories').update(champs).eq('id', cat.id)
+    if (error) { setErreur('La catégorie n’a pas été modifiée. Réessaie.'); return }
+    majCategories(categories.map(c => c.id === cat.id ? { ...c, ...champs } : c))
+  }
 
   function changerOffre(offre) {
     const champs = { offre, engagement_mois: null }
@@ -68,6 +74,7 @@ export default function ModifierClientModal({ client, categories: categoriesInit
 
   async function enregistrer() {
     if (!form.prenom?.trim()) { setErreur('Le prénom est obligatoire.'); return }
+    if (form.date_debut && form.date_fin && form.date_fin < form.date_debut) { setErreur('La fin ne peut pas être avant le début.'); return }
     setSaving(true); setErreur(null)
     // Si l'offre change, le client re-confirme son abonnement à la prochaine connexion
     const offreChangee = form.offre !== client.offre
@@ -94,14 +101,14 @@ export default function ModifierClientModal({ client, categories: categoriesInit
   )
 
   return (
-    <div style={S.overlay} onClick={onClose}>
+    <div style={S.overlay} onClick={fermer}>
       <div style={S.modal} onClick={e => e.stopPropagation()} role="dialog" aria-label="Modifier le profil">
         <div style={S.head}>
           <div>
             <p style={S.titre}>Modifier le profil</p>
             <p style={S.sous}>{client.prenom} {client.nom}</p>
           </div>
-          <button onClick={onClose} style={S.fermer} aria-label="Fermer">
+          <button onClick={fermer} style={S.fermer} aria-label="Fermer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -142,8 +149,12 @@ export default function ModifierClientModal({ client, categories: categoriesInit
                 {categories.length === 0 && <span style={S.optionSous}>Aucune catégorie.</span>}
                 {categories.map(c => (
                   <div key={c.id} style={S.catLigne}>
-                    <span style={{ ...S.catPoint, background: c.couleur }} />
-                    <span style={{ flex: 1, fontSize: 14, color: '#1a1a1a' }}>{c.nom}</span>
+                    <button type="button" title="Changer la couleur" aria-label={`Changer la couleur de ${c.nom}`}
+                      onClick={() => modifierCategorie(c, { couleur: PALETTE_CATS[(PALETTE_CATS.indexOf(c.couleur) + 1) % PALETTE_CATS.length] })}
+                      style={{ ...S.catCouleur, background: c.couleur }} />
+                    <input defaultValue={c.nom} aria-label="Nom de la catégorie" style={{ ...S.input, minHeight: 36, flex: 1 }}
+                      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                      onBlur={e => { const nom = e.target.value.trim(); if (!nom) e.target.value = c.nom; else if (nom !== c.nom) modifierCategorie(c, { nom }) }} />
                     <button type="button" onClick={() => supprimerCategorie(c)} style={S.lien}>Supprimer</button>
                   </div>
                 ))}
@@ -215,7 +226,7 @@ export default function ModifierClientModal({ client, categories: categoriesInit
 
         <div style={S.pied}>
           {erreur && <span style={S.erreur}>{erreur}</span>}
-          <button onClick={onClose} style={S.btnSecondaire}>Annuler</button>
+          <button onClick={fermer} style={S.btnSecondaire}>Annuler</button>
           <button onClick={enregistrer} disabled={saving} style={{ ...S.btnPrincipal, opacity: saving ? 0.6 : 1 }}>
             {saving ? 'Enregistrement…' : 'Enregistrer'}
           </button>
@@ -246,7 +257,6 @@ const S = {
   lien: { background: 'none', border: 'none', color: '#374151', fontSize: 13, fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', padding: 0, fontFamily: 'inherit' },
   gestion: { display: 'flex', flexDirection: 'column', gap: 6, background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: 12 },
   catLigne: { display: 'flex', alignItems: 'center', gap: 10, minHeight: 32 },
-  catPoint: { width: 10, height: 10, borderRadius: '50%', flexShrink: 0 },
   catCouleur: { width: 22, height: 22, borderRadius: '50%', border: 'none', cursor: 'pointer', padding: 0 },
   option: { display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: '4px 0', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' },
   interrupteur: { width: 42, height: 24, borderRadius: 12, position: 'relative', flexShrink: 0, transition: 'background 0.2s' },

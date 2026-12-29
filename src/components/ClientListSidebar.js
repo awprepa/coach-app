@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { idsAvecProgrammePerso } from '../utils/programmePerso'
 import MenuClient from './MenuClient'
+import { prevenir } from './Dialogue'
 
 const OFFRE_LABEL = {
   gratuit: 'Gratuit', essai: 'Essai',
@@ -26,13 +27,15 @@ function getAvatar(prenom, nom) {
 // Les joueurs appartenant à un groupe n'apparaissent pas dans la liste
 // individuelle : les groupes sont listés à part, en dessous.
 // Exception : un joueur de groupe mis en favori, ou avec un programme perso en cours, apparaît aussi dans la liste.
-export default function ClientListSidebar({ activeId, onSelect, onClientChange }) {
+export default function ClientListSidebar({ activeId, version = 0, onSelect, onClientChange }) {
   const navigate = useNavigate()
   const [clients, setClients] = useState([])
   const [groupMemberIds, setGroupMemberIds] = useState(new Set())
   const [progPerso, setProgPerso] = useState(new Set()) // joueurs de groupe avec un programme perso en cours
   const [groupes, setGroupes] = useState([])
   const [loading, setLoading] = useState(true)
+  const [erreur, setErreur] = useState(false)
+  const [essai, setEssai] = useState(0)
   const [search, setSearch]   = useState('')
   const [categories, setCategories] = useState([])
   const [filtre, setFiltre]   = useState('') // '' | 'offre:<offre>' | 'cat:<id>'
@@ -53,7 +56,8 @@ export default function ClientListSidebar({ activeId, onSelect, onClientChange }
       supabase.from('groupes').select('id, nom, couleur, logo_url, parent_id').order('nom', { ascending: true }),
       supabase.from('categories').select('id, nom').order('nom'),
       supabase.from('programmes').select('client_id, groupe_id, date_debut, semaines').not('client_id', 'is', null).is('groupe_id', null),
-    ]).then(([{ data: cData }, { data: mData }, { data: gData }, { data: catData }, { data: pData }]) => {
+    ]).then(([{ data: cData, error }, { data: mData }, { data: gData }, { data: catData }, { data: pData }]) => {
+      setErreur(!!error)
       setProgPerso(idsAvecProgrammePerso(pData))
       setCategories(catData || [])
       setClients(cData || [])
@@ -61,7 +65,7 @@ export default function ClientListSidebar({ activeId, onSelect, onClientChange }
       setGroupes(gData || [])
       setLoading(false)
     })
-  }, [])
+  }, [version, essai])
 
   // Après une action du menu clic droit : recharge la liste et prévient la page
   async function clientModifie(info) {
@@ -106,7 +110,7 @@ export default function ClientListSidebar({ activeId, onSelect, onClientChange }
     setClients(prev => prev.map(c => c.id in ordreDe ? { ...c, ordre: ordreDe[c.id] } : c))
     const res = await Promise.all(changes.map(x => supabase.from('clients').update({ ordre: x.ordre }).eq('id', x.id)))
     const err = res.find(r => r.error)
-    if (err) console.error('[ordre clients]', err.error.message)
+    if (err) prevenir('Le nouvel ordre n’a pas été enregistré. Réessaie.')
   }
 
   function deposer(liste, from, to) {

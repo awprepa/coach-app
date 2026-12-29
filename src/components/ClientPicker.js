@@ -34,7 +34,8 @@ export default function ClientPicker({ value, onChange, clientFields, placeholde
   }
 
   const q = search.trim().toLowerCase()
-  const indivFiltres = q ? individuels.filter(c => `${c.prenom} ${c.nom}`.toLowerCase().includes(q)) : individuels
+  // La recherche trouve aussi les joueurs d'équipe, sans ouvrir leur groupe
+  const indivFiltres = q ? allClients.filter((c, i) => `${c.prenom} ${c.nom}`.toLowerCase().includes(q) && allClients.findIndex(x => x.id === c.id) === i) : individuels
   const groupesFiltres = q ? groupes.filter(g => g.nom.toLowerCase().includes(q)) : groupes
   const membresFiltres = openGroupe ? (q ? openGroupe.membres.filter(c => `${c.prenom} ${c.nom}`.toLowerCase().includes(q)) : openGroupe.membres) : []
 

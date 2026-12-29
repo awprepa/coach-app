@@ -11,6 +11,7 @@ import { TimerProvider } from './context/TimerContext'
 import { ClientThemeProvider } from './context/ClientThemeContext'
 import GlobalTimerBubble from './components/GlobalTimerBubble'
 import InstallGuide, { shouldShowInstall, markInstalled } from './components/InstallGuide'
+import Dialogues from './components/Dialogue'
 import WellnessGate from './components/WellnessGate'
 import RpeGate from './components/RpeGate'
 import ProfilJoueurGate from './components/ProfilJoueurGate'
@@ -618,6 +619,7 @@ function App() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <Dialogues />
       <BanniereNavigateur />
       <IOSInstallWall />
       <GlobalInstallGuide />

@@ -3,6 +3,8 @@ import { supabase } from '../supabase'
 import { sendNotif } from '../notifs'
 import ClientPicker from '../components/ClientPicker'
 import { isoLocal, semaineDepuis } from '../utils/dates'
+import { chargerCharge } from '../utils/charge'
+import { enLots } from '../utils/toutesLesLignes'
 
 // Références scientifiques :
 // - ACWR (Acute:Chronic Workload Ratio) — Gabbett TJ (2016) : zone optimale 0.8–1.3
@@ -21,754 +23,26 @@ const GPS_Z_METRICS = [
   { key: 'nb_dec_25',   label: 'Décélérations',      unit: '' },
 ]
 
+// Page « Charge » : choix d'un client, puis le même panneau que sur sa fiche
 export default function ChargeEntrainement() {
-  const [selectedClient, setSelectedClient] = useState(null)
-  const [selectedClientObj, setSelectedClientObj] = useState(null)
-  const [data, setData] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [gpsZData, setGpsZData] = useState(null)   // null=not loaded, false=no data
-  const [gpsZLoading, setGpsZLoading] = useState(false)
-
-  const loadCharge = useCallback(async (clientId) => {
-    setLoading(true)
-    setData([])
-
-    // 1. Programmes du client
-    const { data: progs } = await supabase
-      .from('programmes')
-      .select('id, nom, semaines, date_debut')
-      .eq('client_id', clientId)
-
-    if (!progs || progs.length === 0) { setLoading(false); return }
-
-    const progIds = progs.map(p => p.id)
-    const progInfo = {}
-    progs.forEach(p => { progInfo[p.id] = p })
-
-    // 2. Séances
-    const { data: seances } = await supabase
-      .from('seances')
-      .select('id, programme_id')
-      .in('programme_id', progIds)
-
-    if (!seances || seances.length === 0) { setLoading(false); return }
-
-    const seanceIds = seances.map(s => s.id)
-    const seanceProg = {}
-    seances.forEach(s => { seanceProg[s.id] = s.programme_id })
-
-    // 3. RPE par séance
-    const { data: rpes } = await supabase
-      .from('rpe_seances')
-      .select('seance_id, semaine, rpe_reel')
-      .in('seance_id', seanceIds)
-      .not('rpe_reel', 'is', null)
-
-    if (!rpes || rpes.length === 0) { setLoading(false); return }
-
-    // 4. Tonnage (charge externe) via exercices + serie_tracking
-    const tonnageMap = {} // key → tonnage total en kg
-    const { data: exercices } = await supabase
-      .from('exercices')
-      .select('id, seance_id')
-      .in('seance_id', seanceIds)
-
-    if (exercices && exercices.length > 0) {
-      const exIds = exercices.map(e => e.id)
-      const exSeance = {}
-      exercices.forEach(e => { exSeance[e.id] = e.seance_id })
-
-      const { data: trackings } = await supabase
-        .from('serie_tracking')
-        .select('exercice_id, semaine, poids, reps_reelles, is_done')
-        .in('exercice_id', exIds)
-        .eq('is_done', true)
-
-      if (trackings) {
-        trackings.forEach(t => {
-          const poids = parseFloat(t.poids) || 0
-          const reps = parseFloat(t.reps_reelles) || 0
-          if (poids <= 0 || reps <= 0) return
-          const seanceId = exSeance[t.exercice_id]
-          const progId = seanceProg[seanceId]
-          if (!progId) return
-          const key = `${progId}_S${t.semaine}`
-          if (!tonnageMap[key]) tonnageMap[key] = 0
-          tonnageMap[key] += poids * reps
-        })
-      }
-    }
-
-    // 5. Wellness (fatigue + douleurs) par date
-    const wellnessMap = {}
-    const { data: wellness } = await supabase
-      .from('wellness')
-      .select('date, fatigue, douleurs')
-      .eq('client_id', clientId)
-      .not('fatigue', 'is', null)
-
-    if (wellness) {
-      wellness.forEach(w => { wellnessMap[w.date] = w })
-    }
-
-    // 6. Construire la structure RPE par semaine
-    const weekMap = {}
-    const weekRpeDetails = {} // key → tableau de RPE par séance
-
-    rpes.forEach(r => {
-      const progId = seanceProg[r.seance_id]
-      const prog = progInfo[progId]
-      if (!prog) return
-      const key = `${progId}_S${r.semaine}`
-      if (!weekMap[key]) {
-        weekMap[key] = {
-          key, prog_nom: prog.nom, prog_id: progId,
-          semaine: r.semaine, date_debut: prog.date_debut,
-          rpe_sum: 0, nb_seances: 0,
-        }
-        weekRpeDetails[key] = []
-      }
-      weekMap[key].rpe_sum += parseFloat(r.rpe_reel) || 0
-      weekMap[key].nb_seances += 1
-      weekRpeDetails[key].push(parseFloat(r.rpe_reel) || 0)
-    })
-
-    // 7. Calculer les indicateurs scientifiques pour chaque semaine
-    const rows = Object.values(weekMap).map(w => {
-      const rpe_moy = w.nb_seances > 0 ? w.rpe_sum / w.nb_seances : 0
-      const charge = w.rpe_sum
-
-      // Monotonie (Foster 1998) : charge moy / écart-type journalier
-      // On modélise les 7 jours : jours entraînés = RPE séance, jours de repos = 0
-      const nbRest = Math.max(0, 7 - w.nb_seances)
-      const dailyLoads = [...weekRpeDetails[w.key], ...Array(nbRest).fill(0)]
-      const mean7 = dailyLoads.reduce((s, v) => s + v, 0) / 7
-      const variance7 = dailyLoads.reduce((s, v) => s + (v - mean7) ** 2, 0) / 7
-      const sd7 = Math.sqrt(variance7)
-      const monotonie = sd7 > 0 ? mean7 / sd7 : null
-
-      // Tonnage (charge externe kg)
-      const tonnage = tonnageMap[w.key] || 0
-
-      // Wellness : moyenne (fatigue + douleurs) / 2 sur les 7 jours de la semaine
-      let wellnessScore = null
-      if (w.date_debut) {
-        const weekStart = new Date(w.date_debut)
-        weekStart.setDate(weekStart.getDate() + (w.semaine - 1) * 7)
-        const dayScores = []
-        for (let d = 0; d < 7; d++) {
-          const dd = new Date(weekStart)
-          dd.setDate(dd.getDate() + d)
-          const dateStr = isoLocal(dd)
-          const entry = wellnessMap[dateStr]
-          if (entry && (entry.fatigue || entry.douleurs)) {
-            const notes = [entry.fatigue, entry.douleurs].filter(Boolean)
-            dayScores.push(notes.reduce((s, v) => s + v, 0) / notes.length)
-          }
-        }
-        if (dayScores.length > 0) {
-          wellnessScore = dayScores.reduce((s, v) => s + v, 0) / dayScores.length
-        }
-      }
-
-      return { ...w, rpe_moy, charge, monotonie, tonnage, wellnessScore }
-    }).sort((a, b) => {
-      if (a.prog_nom !== b.prog_nom) return a.prog_nom.localeCompare(b.prog_nom)
-      return a.semaine - b.semaine
-    })
-
-    setData(rows)
-    setLoading(false)
-  }, [])
-
-  useEffect(() => {
-    if (selectedClient) loadCharge(selectedClient)
-  }, [selectedClient, loadCharge])
-
-  // ─── GPS Z-scores ────────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (selectedClient && selectedClientObj) loadGpsZScores(selectedClient, selectedClientObj)
-  }, [selectedClient, selectedClientObj]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function loadGpsZScores(clientId, client) {
-    setGpsZLoading(true)
-    setGpsZData(null)
-
-    if (!client) { setGpsZLoading(false); return }
-
-    // Format GPS : "NOM Prenom" (nom en majuscules en premier)
-    const clientKey = `${client.nom} ${client.prenom}`.toUpperCase()
-
-    const { data: rapports } = await supabase
-      .from('gps_rapports')
-      .select('id, nom, date, lignes')
-      .order('date', { ascending: true })
-
-    if (!rapports || rapports.length === 0) {
-      setGpsZData(false)
-      setGpsZLoading(false)
-      return
-    }
-
-    // Collecter les données de ce joueur sur toutes les séances
-    const sessions = []
-    rapports.forEach(r => {
-      const lignes = r.lignes || []
-      // periode_num === 0 = totaux de la séance entière
-      const ligne = lignes.find(l =>
-        (l.joueur || '').toUpperCase() === clientKey && l.periode_num === 0
-      )
-      if (!ligne) return
-      const metrics = {}
-      GPS_Z_METRICS.forEach(({ key }) => {
-        const val = parseFloat(ligne[key])
-        if (!isNaN(val) && val > 0) metrics[key] = val
-      })
-      if (Object.keys(metrics).length > 0) {
-        sessions.push({ date: r.date, nom: r.nom, metrics })
-      }
-    })
-
-    if (sessions.length === 0) {
-      setGpsZData(false)
-      setGpsZLoading(false)
-      return
-    }
-
-    // Calcul Z-scores pour la dernière séance (Batterham & Hopkins 2006)
-    const last = sessions[sessions.length - 1]
-    const zScores = {}
-
-    GPS_Z_METRICS.forEach(({ key }) => {
-      const values = sessions.map(s => s.metrics[key]).filter(v => v !== undefined)
-      const current = last.metrics[key]
-      const n = values.length
-
-      if (n < 5) {
-        zScores[key] = { z: null, mean: null, sd: null, current, n, insufficient: true }
-        return
-      }
-
-      const mean = values.reduce((s, v) => s + v, 0) / n
-      const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / n
-      const sd = Math.sqrt(variance)
-
-      if (sd === 0 || current === undefined) {
-        zScores[key] = { z: null, mean, sd, current, n }
-        return
-      }
-
-      const z = (current - mean) / sd
-      zScores[key] = { z: parseFloat(z.toFixed(2)), mean: parseFloat(mean.toFixed(1)), sd: parseFloat(sd.toFixed(1)), current, n }
-    })
-
-    setGpsZData({ zScores, lastDate: last.date, lastNom: last.nom, nbSessions: sessions.length, clientName: `${client.prenom} ${client.nom}` })
-    setGpsZLoading(false)
-  }
-
-  // Zone Z-score (Batterham & Hopkins : ±1 SD normal, ±2 SD vigilance, >±2 alarme)
-  function zZone(z) {
-    if (z === null || z === undefined) return null
-    if (Math.abs(z) <= 1) return { color: '#22c55e', bg: '#f0fdf4', border: '#bbf7d0', label: 'Normal' }
-    if (z > 1 && z <= 2)  return { color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe', label: 'Progression' }
-    if (z >= -2 && z < -1) return { color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', label: 'Attention' }
-    return { color: '#ef4444', bg: '#fef2f2', border: '#fecaca', label: 'Alarme' }
-  }
-
-  function formatVal(val, unit) {
-    if (val === undefined || val === null) return '—'
-    const v = parseFloat(val)
-    if (isNaN(v)) return '—'
-    const formatted = v >= 1000 ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) : v % 1 === 0 ? v.toString() : v.toFixed(1)
-    return unit ? `${formatted} ${unit}` : formatted
-  }
-
-  // ─── Calculs scientifiques ──────────────────────────────────────────────────
-
-  // ACWR RPE (charge interne) — rolling 4 semaines
-  function getACWR(rows, idx) {
-    if (idx < 0) return null
-    const acute = rows[idx]?.charge || 0
-    const chronic = rows.slice(Math.max(0, idx - 3), idx + 1).reduce((s, r) => s + r.charge, 0) / Math.min(idx + 1, 4)
-    if (!chronic) return null
-    return (acute / chronic).toFixed(2)
-  }
-
-  // ACWR Tonnage (charge externe) — rolling 4 semaines
-  function getTonnageACWR(rows, idx) {
-    if (idx < 0) return null
-    const acute = rows[idx]?.tonnage || 0
-    if (acute === 0) return null
-    const window = rows.slice(Math.max(0, idx - 3), idx + 1)
-    if (!window.some(r => r.tonnage > 0)) return null
-    const chronic = window.reduce((s, r) => s + r.tonnage, 0) / Math.min(idx + 1, 4)
-    if (!chronic) return null
-    return (acute / chronic).toFixed(2)
-  }
-
-  // Training Strain = charge × monotonie (Foster 1998)
-  function getStrain(row) {
-    if (row.monotonie === null || row.monotonie === undefined) return null
-    return Math.round(row.charge * row.monotonie)
-  }
-
-  // ─── Couleurs & labels ──────────────────────────────────────────────────────
-
-  function acwrColor(ratio) {
-    if (!ratio) return '#9ca3af'
-    const r = parseFloat(ratio)
-    if (r < 0.8) return '#3b82f6'
-    if (r <= 1.3) return '#22c55e'
-    if (r <= 1.5) return '#f59e0b'
-    return '#ef4444'
-  }
-
-  function acwrLabel(ratio) {
-    if (!ratio) return '—'
-    const r = parseFloat(ratio)
-    if (r < 0.8) return 'Sous-charge'
-    if (r <= 1.3) return 'Optimal'
-    if (r <= 1.5) return 'Attention'
-    return 'Surcharge'
-  }
-
-  function monotonyColor(m) {
-    if (m === null || m === undefined) return '#9ca3af'
-    if (m < 1.5) return '#22c55e'
-    if (m < 2.0) return '#f59e0b'
-    return '#ef4444'
-  }
-
-  function monotonyLabel(m) {
-    if (m === null || m === undefined) return '—'
-    if (m < 1.5) return 'Varié'
-    if (m < 2.0) return 'Attention'
-    return 'Monotone'
-  }
-
-  function strainColor(s) {
-    if (s === null) return '#9ca3af'
-    if (s < 4000) return '#22c55e'
-    if (s < 6000) return '#f59e0b'
-    return '#ef4444'
-  }
-
-  function wellnessColor(score) {
-    if (score === null || score === undefined) return '#9ca3af'
-    if (score >= 3) return '#22c55e'   // 4 = en pleine forme, sans douleur
-    if (score >= 2) return '#f59e0b'
-    return '#ef4444'                   // 1 = épuisé, douleurs intenses
-  }
-
-  function wellnessLabel(score) {
-    if (score === null || score === undefined) return '—'
-    if (score >= 3) return 'Bonne récup'
-    if (score >= 2) return 'Fatigue modérée'
-    return 'Fatigue élevée'
-  }
-
-  // Indice de risque global (composite)
-  function getRiskLevel(row, idx, rows) {
-    const acwr = parseFloat(getACWR(rows, idx)) || 0
-    const tACWR = parseFloat(getTonnageACWR(rows, idx)) || 0
-    const mono = row.monotonie || 0
-    const wellness = row.wellnessScore
-
-    let redFlags = 0
-    let orangeFlags = 0
-
-    if (acwr > 1.5) redFlags++
-    else if (acwr > 1.3) orangeFlags++
-
-    if (tACWR > 1.5) redFlags++
-    else if (tACWR > 1.3) orangeFlags++
-
-    if (mono >= 2.0) redFlags++
-    else if (mono >= 1.5) orangeFlags++
-
-    if (wellness !== null) {
-      if (wellness < 1.5) redFlags++
-      else if (wellness < 2) orangeFlags++
-    }
-
-    if (redFlags >= 1 || orangeFlags >= 2) return redFlags >= 1 ? 'red' : 'red'
-    if (orangeFlags >= 1) return 'orange'
-    return 'green'
-  }
-
-  const maxCharge = Math.max(...data.map(d => d.charge), 1)
-  const lastIdx = data.length - 1
-  const lastRow = data[lastIdx]
-
+  const [client, setClient] = useState(null)
   return (
     <div style={S.page}>
       <div style={S.header}>
-        <div>
-          <div style={S.title}>Charge d'entraînement</div>
-          <div style={S.subtitle}>Suivi RPE · Tonnage · Monotonie · Risque de blessure</div>
-        </div>
+        <div style={S.title}>Charge d'entraînement</div>
+        <div style={S.subtitle}>Suivi RPE · Tonnage · Monotonie · Risque de blessure</div>
       </div>
-
-      {/* Sélecteur client */}
       <div style={{ maxWidth: 320, marginBottom: '1.25rem' }}>
-        <ClientPicker
-          value={selectedClient}
-          onChange={(id, c) => { setSelectedClient(id); setSelectedClientObj(c) }}
-          placeholder="Sélectionner un client…"
-        />
+        <ClientPicker value={client?.id || null} onChange={(id, c) => setClient(c)} placeholder="Sélectionner un client…" />
       </div>
-
-      {!selectedClient && (
-        <div style={S.emptyState}>
-          <div style={{ fontWeight: '600', color: '#374151' }}>Sélectionne un client</div>
-          <div style={{ color: '#6b7280', fontSize: '0.875rem', marginTop: '0.25rem' }}>pour voir sa charge d'entraînement</div>
-        </div>
-      )}
-
-      {selectedClient && loading && <div style={S.empty}>Chargement…</div>}
-
-      {selectedClient && !loading && data.length === 0 && (
-        <div style={S.emptyState}>
-          <div style={{ color: '#374151', fontWeight: '600' }}>Aucune donnée RPE</div>
-          <div style={{ color: '#6b7280', fontSize: '0.875rem', marginTop: '0.25rem' }}>Le client doit renseigner son RPE après les séances</div>
-        </div>
-      )}
-
-      {/* ── GPS — Analyse individuelle Z-scores (indépendant des données RPE) ── */}
-      {selectedClient && !loading && (
-        <>
-          {gpsZLoading && (
-            <div style={{ ...S.indicateursSection, color: '#6b7280', fontSize: '0.85rem' }}>
-              Chargement des données GPS…
-            </div>
-          )}
-
-          {!gpsZLoading && gpsZData && (
-            <div style={S.indicateursSection}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.875rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <div>
-                  <div style={S.indicateursTitle}>
-                    GPS — Analyse individuelle · {gpsZData.clientName}
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: '0.1rem' }}>
-                    Dernière séance : {gpsZData.lastNom || gpsZData.lastDate} · {gpsZData.nbSessions} séances analysées
-                  </div>
-                </div>
-                <div style={{ padding: '3px 10px', borderRadius: 999, background: '#f0fdf4', color: '#22c55e', fontSize: '0.68rem', fontWeight: 700, border: '1px solid #bbf7d0', whiteSpace: 'nowrap' }}>
-                  Z-score individuel
-                </div>
-              </div>
-
-              <div style={S.indicateursGrid}>
-                {GPS_Z_METRICS.map(({ key, label, unit }) => {
-                  const d = gpsZData.zScores[key]
-                  if (!d) return null
-
-                  if (d.insufficient) {
-                    return (
-                      <div key={key} style={{ ...S.indCard, opacity: 0.65 }}>
-                        <div style={S.indLabel}>{label}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#6b7280', fontStyle: 'italic', marginTop: '0.25rem' }}>
-                          Données insuffisantes
-                        </div>
-                        <div style={{ fontSize: '0.62rem', color: '#6b7280', marginTop: '0.3rem' }}>
-                          {d.n} séance{d.n > 1 ? 's' : ''} · min. 5 requises
-                        </div>
-                      </div>
-                    )
-                  }
-
-                  if (d.z === null) {
-                    return (
-                      <div key={key} style={{ ...S.indCard, opacity: 0.65 }}>
-                        <div style={S.indLabel}>{label}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>Pas de donnée</div>
-                      </div>
-                    )
-                  }
-
-                  const zone = zZone(d.z)
-                  return (
-                    <div key={key} style={{ ...S.indCard, background: zone.bg, border: `1px solid ${zone.border}` }}>
-                      <div style={{ ...S.indLabel, color: '#6b7280' }}>{label}</div>
-                      <div style={{ ...S.indValue, color: zone.color }}>
-                        {d.z > 0 ? '+' : ''}{d.z}
-                        <span style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}> SD</span>
-                      </div>
-                      <div style={{ ...S.indBadge, background: zone.color + '20', color: zone.color }}>
-                        {zone.label}
-                      </div>
-                      <div style={{ fontSize: '0.65rem', color: '#6b7280', marginTop: '0.3rem', lineHeight: 1.4 }}>
-                        {formatVal(d.current, unit)} · moy. {formatVal(d.mean, unit)}
-                      </div>
-                      <div style={S.indRef}>{d.n} séances · ±1SD = {formatVal(d.sd, unit)}</div>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Légende zones */}
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.875rem', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6' }}>
-                {[
-                  { label: 'Normal (±1 SD)',          color: '#22c55e' },
-                  { label: 'Progression (+1→+2 SD)',  color: '#3b82f6' },
-                  { label: 'Attention (−2→−1 SD)',    color: '#f59e0b' },
-                  { label: 'Alarme (> ±2 SD)',        color: '#ef4444' },
-                ].map(z => (
-                  <div key={z.label} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.68rem', color: '#6b7280' }}>
-                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: z.color, flexShrink: 0 }} />
-                    <span style={{ color: z.color, fontWeight: 600 }}>{z.label}</span>
-                  </div>
-                ))}
-              </div>
-              <div style={{ fontSize: '0.65rem', color: '#6b7280', marginTop: '0.4rem' }}>
-                Batterham &amp; Hopkins (2006) · Comparaison du joueur à lui-même sur l'ensemble de ses séances GPS
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      {data.length > 0 && (
-        <>
-          {/* ── Indicateurs dernière semaine ── */}
-          {lastRow && (
-            <div style={S.indicateursSection}>
-              <div style={S.indicateursTitle}>
-                {(() => {
-                  const currentSem = lastRow.date_debut
-                    ? Math.min(
-                        lastRow.prog_semaines || 99,
-                        semaineDepuis(lastRow.date_debut)
-                      )
-                    : null
-                  return <>
-                    {lastRow.prog_nom}
-                    {currentSem ? <> · <strong>Semaine actuelle : S{currentSem}</strong></> : null}
-                    <span style={{ color: '#6b7280', fontWeight: 400, marginLeft: 8 }}>(dernier enregistrement : S{lastRow.semaine})</span>
-                  </>
-                })()}
-              </div>
-              <div style={S.indicateursGrid}>
-
-                {/* ACWR RPE */}
-                {(() => {
-                  const acwr = getACWR(data, lastIdx)
-                  const color = acwrColor(acwr)
-                  return (
-                    <div style={S.indCard}>
-                      <div style={S.indLabel}>ACWR interne</div>
-                      <div style={{ ...S.indValue, color }}>{acwr || '—'}</div>
-                      <div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(acwr)}</div>
-                      <div style={S.indRef}>Gabbett 2016 · Zone optimale 0.8–1.3</div>
-                    </div>
-                  )
-                })()}
-
-                {/* ACWR Tonnage */}
-                {(() => {
-                  const tACWR = getTonnageACWR(data, lastIdx)
-                  if (!tACWR) return null
-                  const color = acwrColor(tACWR)
-                  return (
-                    <div style={S.indCard}>
-                      <div style={S.indLabel}>ACWR tonnage</div>
-                      <div style={{ ...S.indValue, color }}>{tACWR}</div>
-                      <div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(tACWR)}</div>
-                      <div style={S.indRef}>Hulin 2016 · {Math.round(lastRow.tonnage).toLocaleString('fr-FR')} kg cette sem.</div>
-                    </div>
-                  )
-                })()}
-
-                {/* Monotonie */}
-                {lastRow.monotonie !== null && (() => {
-                  const color = monotonyColor(lastRow.monotonie)
-                  return (
-                    <div style={S.indCard}>
-                      <div style={S.indLabel}>Monotonie</div>
-                      <div style={{ ...S.indValue, color }}>{lastRow.monotonie.toFixed(2)}</div>
-                      <div style={{ ...S.indBadge, background: color + '20', color }}>{monotonyLabel(lastRow.monotonie)}</div>
-                      <div style={S.indRef}>Foster 1998 · Risque si &gt; 2.0</div>
-                    </div>
-                  )
-                })()}
-
-                {/* Strain */}
-                {lastRow.monotonie !== null && (() => {
-                  const strain = getStrain(lastRow)
-                  const color = strainColor(strain)
-                  return (
-                    <div style={S.indCard}>
-                      <div style={S.indLabel}>Strain</div>
-                      <div style={{ ...S.indValue, color }}>{strain !== null ? strain.toLocaleString('fr-FR') : '—'}</div>
-                      <div style={{ ...S.indBadge, background: color + '20', color }}>
-                        {strain < 4000 ? 'Faible' : strain < 6000 ? 'Modéré' : 'Élevé'}
-                      </div>
-                      <div style={S.indRef}>Foster 1998 · Charge × Monotonie</div>
-                    </div>
-                  )
-                })()}
-
-                {/* Wellness */}
-                {lastRow.wellnessScore !== null && lastRow.wellnessScore !== undefined && (() => {
-                  const color = wellnessColor(lastRow.wellnessScore)
-                  return (
-                    <div style={S.indCard}>
-                      <div style={S.indLabel}>Récupération</div>
-                      <div style={{ ...S.indValue, color }}>
-                        {lastRow.wellnessScore.toFixed(1)}
-                        <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/4</span>
-                      </div>
-                      <div style={{ ...S.indBadge, background: color + '20', color }}>{wellnessLabel(lastRow.wellnessScore)}</div>
-                      <div style={S.indRef}>Fatigue + douleurs moy. (wellness)</div>
-                    </div>
-                  )
-                })()}
-              </div>
-
-              {/* Feu tricolore global */}
-              {(() => {
-                const risk = getRiskLevel(lastRow, lastIdx, data)
-                const config = {
-                  green:  { color: '#22c55e', bg: '#f0fdf4', border: '#bbf7d0', label: 'Risque faible', desc: 'La charge est bien équilibrée. Continuez sur cette lancée.' },
-                  orange: { color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', label: 'Vigilance', desc: 'Certains indicateurs méritent attention. Surveiller la récupération.' },
-                  red:    { color: '#ef4444', bg: '#fef2f2', border: '#fecaca', label: 'Risque élevé', desc: 'Plusieurs signaux d\'alarme. Envisager une semaine de décharge.' },
-                }[risk]
-                return (
-                  <div style={{ background: config.bg, border: `1.5px solid ${config.border}`, borderRadius: 12, padding: '0.875rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.875rem' }}>
-                    <div>
-                      <div style={{ fontWeight: '700', color: config.color, fontSize: '0.95rem' }}>{config.label}</div>
-                      <div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.15rem' }}>{config.desc}</div>
-                    </div>
-                  </div>
-                )
-              })()}
-            </div>
-          )}
-
-          {/* ── Graphe barres ── */}
-          <div style={S.chartCard}>
-            <div style={S.chartTitle}>Charge hebdomadaire (Σ RPE) — colorée par ACWR</div>
-            <div style={S.chartArea}>
-              {data.map((d, idx) => {
-                const h = Math.round((d.charge / maxCharge) * 160)
-                const acwr = getACWR(data, idx)
-                const color = acwrColor(acwr)
-                return (
-                  <div key={d.key} style={S.barGroup}>
-                    <div style={S.barValue}>{d.charge.toFixed(0)}</div>
-                    <div style={{ ...S.bar, height: `${h}px`, background: color }} title={`ACWR: ${acwr} — ${acwrLabel(acwr)}`} />
-                    <div style={S.barLabel}>S{d.semaine}</div>
-                    <div style={{ fontSize: '0.6rem', color: '#6b7280', maxWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>{d.prog_nom.substring(0, 8)}</div>
-                  </div>
-                )
-              })}
-            </div>
-            <div style={S.legend}>
-              {[
-                { color: '#3b82f6', label: 'Sous-charge (< 0.8)' },
-                { color: '#22c55e', label: 'Optimal (0.8–1.3)' },
-                { color: '#f59e0b', label: 'Attention (1.3–1.5)' },
-                { color: '#ef4444', label: 'Surcharge (> 1.5)' },
-              ].map(l => (
-                <div key={l.label} style={S.legendItem}>
-                  <div style={{ ...S.legendDot, background: l.color }} />
-                  <span>{l.label}</span>
-                </div>
-              ))}
-            </div>
+      {client
+        ? <ChargePanel key={client.id} clientId={client.id} clientPrenom={client.prenom} clientNom={client.nom} />
+        : (
+          <div style={S.emptyState}>
+            <div style={{ fontWeight: '600', color: '#374151' }}>Sélectionne un client</div>
+            <div style={{ color: '#6b7280', fontSize: '0.875rem', marginTop: '0.25rem' }}>pour voir sa charge d'entraînement</div>
           </div>
-
-          {/* ── Tableau détaillé ── */}
-          <div style={S.tableCard}>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={S.table}>
-                <thead>
-                  <tr style={S.thead}>
-                    <th style={S.th}>Programme</th>
-                    <th style={S.th}>Sem.</th>
-                    <th style={S.th}>Séances</th>
-                    <th style={S.th}>RPE moy.</th>
-                    <th style={S.th}>Charge</th>
-                    <th style={S.th}>ACWR RPE</th>
-                    <th style={S.th}>Tonnage</th>
-                    <th style={S.th}>ACWR T.</th>
-                    <th style={S.th}>Monotonie</th>
-                    <th style={S.th}>Strain</th>
-                    <th style={S.th}>Risque</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((d, idx) => {
-                    const acwr = getACWR(data, idx)
-                    const tACWR = getTonnageACWR(data, idx)
-                    const strain = getStrain(d)
-                    const risk = getRiskLevel(d, idx, data)
-                    const riskConfig = {
-                      green:  { color: '#22c55e', label: 'OK' },
-                      orange: { color: '#f59e0b', label: 'Vigilance' },
-                      red:    { color: '#ef4444', label: 'Risque' },
-                    }[risk]
-                    return (
-                      <tr key={d.key} style={S.tr}>
-                        <td style={S.td}>{d.prog_nom}</td>
-                        <td style={S.td}>S{d.semaine}</td>
-                        <td style={S.td}>{d.nb_seances}</td>
-                        <td style={S.td}>{d.rpe_moy.toFixed(1)}</td>
-                        <td style={{ ...S.td, fontWeight: '700' }}>{d.charge.toFixed(0)}</td>
-                        <td style={{ ...S.td, fontWeight: '700', color: acwrColor(acwr) }}>{acwr || '—'}</td>
-                        <td style={S.td}>{d.tonnage > 0 ? Math.round(d.tonnage).toLocaleString('fr-FR') + ' kg' : '—'}</td>
-                        <td style={{ ...S.td, fontWeight: '600', color: acwrColor(tACWR) }}>{tACWR || '—'}</td>
-                        <td style={{ ...S.td, fontWeight: '600', color: monotonyColor(d.monotonie) }}>
-                          {d.monotonie !== null ? d.monotonie.toFixed(2) : '—'}
-                        </td>
-                        <td style={{ ...S.td, color: strainColor(strain) }}>
-                          {strain !== null ? strain.toLocaleString('fr-FR') : '—'}
-                        </td>
-                        <td style={{ ...S.td, fontWeight: '700', color: riskConfig.color, whiteSpace: 'nowrap' }}>
-                          {riskConfig.label}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* ── Références scientifiques ── */}
-          <div style={S.refsCard}>
-            <div style={S.refsTitle}>Bases scientifiques</div>
-            <div style={S.refsList}>
-              <div style={S.refItem}>
-                <span style={S.refBullet}>•</span>
-                <span><strong>ACWR interne (RPE)</strong> — Gabbett TJ (2016). Rapport charge aiguë / charge chronique (4 sem.). Zone optimale 0.8–1.3 ; au-delà de 1.5, le risque de blessure double.</span>
-              </div>
-              <div style={S.refItem}>
-                <span style={S.refBullet}>•</span>
-                <span><strong>ACWR tonnage (charge externe)</strong> — Hulin BT et al. (2016). Volume en kg × reps. Complète l'ACWR RPE en mesurant la contrainte mécanique réelle.</span>
-              </div>
-              <div style={S.refItem}>
-                <span style={S.refBullet}>•</span>
-                <span><strong>Monotonie d'entraînement</strong> — Foster C (1998). Charge moy. journalière / Écart-type. Au-dessus de 2.0 : manque de variation = risque de surentraînement.</span>
-              </div>
-              <div style={S.refItem}>
-                <span style={S.refBullet}>•</span>
-                <span><strong>Strain d'entraînement</strong> — Foster C (1998). Charge hebdo × Monotonie. Indicateur du stress physiologique cumulé sur la semaine.</span>
-              </div>
-              <div style={S.refItem}>
-                <span style={S.refBullet}>•</span>
-                <span><strong>GPS — Z-scores individuels</strong> — Batterham &amp; Hopkins (2006). Limites de référence statistiques individuelles : Z = (valeur − µ) / σ. Zones : ±1 SD normal, ±2 SD vigilance, &gt;±2 alarme. Minimum 5 séances requis.</span>
-              </div>
-              <div style={S.refItem}>
-                <span style={S.refBullet}>•</span>
-                <span><strong>GPS — Suivi de charge externe</strong> — Akenhead R &amp; Nassis GP (2016). Player Load, distance haute vitesse, accélérations/décélérations : indicateurs validés du stress mécanique en sports collectifs.</span>
-              </div>
-            </div>
-          </div>
-        </>
-      )}
+        )}
     </div>
   )
 }
@@ -824,10 +98,7 @@ async function loadExerciseWeights(cid, progId = null) {
   exos.forEach(e => { exoMap[e.id] = e })
 
   // ── Source 1 : table `charges` (le "petit tableau" rempli par le client) ──
-  const { data: chargesRows } = await supabase
-    .from('charges')
-    .select('exercice_id, semaine, charge, rpe_reel')
-    .in('exercice_id', exIds)
+  const chargesRows = await enLots('charges', 'id, exercice_id, semaine, charge, rpe_reel', 'exercice_id', exIds)
 
   // RPE noté par le joueur, par exercice et semaine (affiché avec le bouton « RPE »)
   const rpeMap = {}
@@ -849,12 +120,7 @@ async function loadExerciseWeights(cid, progId = null) {
   })
 
   // ── Source 2 : series validées (fallback) ──
-  const { data: series, error: seriesError } = await supabase
-    .from('serie_tracking')
-    .select('exercice_id, semaine, poids, reps_reelles, valide, is_done')
-    .in('exercice_id', exIds)
-    .lt('serie', 1000)
-  if (seriesError) { console.error('[loadExerciseWeights] serie_tracking error:', seriesError); return null }
+  const series = await enLots('serie_tracking', 'id, exercice_id, semaine, poids, reps_reelles, valide, is_done', 'exercice_id', exIds, q => q.lt('serie', 1000))
 
   // Nombre de reps prescrit (borne basse si plage type "8-10")
   const repsCible = (repsStr) => {
@@ -1009,7 +275,14 @@ async function loadExerciseWeights(cid, progId = null) {
     .filter(s => result.some(e => e.seance_id === s.id))
     .map(s => ({ ...s, exercises: result.filter(e => e.seance_id === s.id) }))
 
-  return { exercises: result, seancesWithExos, allWeeks: semaines, lastWeek, semEnCours, totalSemaines, rpeMoyen, progNom: prog.nom, progId: prog.id, allProgs: progs }
+  // Tonnage de chaque semaine : toutes les séries faites, hors échauffement
+  const tonnages = {}
+  series.forEach(t => {
+    const kg = (num(t.poids) || 0) * (parseFloat(t.reps_reelles) || 0)
+    if (t.is_done && kg > 0) tonnages[t.semaine] = (tonnages[t.semaine] || 0) + kg
+  })
+
+  return { exercises: result, tonnages, seancesWithExos, allWeeks: semaines, lastWeek, semEnCours, totalSemaines, rpeMoyen, progNom: prog.nom, progId: prog.id, allProgs: progs }
 }
 
 function IconeCamera() {
@@ -1023,6 +296,7 @@ function IconeCamera() {
 export function ChargePanel({ clientId, clientPrenom, clientNom }) {
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(false)
+  const [erreur, setErreur] = useState('')
   const [gpsZData, setGpsZData] = useState(null)
   const [gpsZLoading, setGpsZLoading] = useState(false)
   const [exWeightData, setExWeightData] = useState(null)
@@ -1110,7 +384,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       setExWeightData(result)
       if (result?.allProgs) setAllProgs(result.allProgs)
       setExWeightLoading(false)
-    }).catch(() => setExWeightLoading(false))
+    }).catch(e => { console.error('[ChargePanel] charges', e); setErreur('Impossible de charger les charges par exercice. Réessaie.'); setExWeightLoading(false) })
   }
 
   function handleProgChange(pid) {
@@ -1143,91 +417,10 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
 
   const loadCharge = useCallback(async (cid) => {
     setLoading(true)
+    setErreur('')
     setData([])
-    const { data: progs } = await supabase.from('programmes').select('id, nom, semaines, date_debut').eq('client_id', cid)
-    if (!progs || progs.length === 0) { setLoading(false); return }
-    const progIds = progs.map(p => p.id)
-    const progInfo = {}
-    progs.forEach(p => { progInfo[p.id] = p })
-    const { data: seances } = await supabase.from('seances').select('id, programme_id').in('programme_id', progIds)
-    if (!seances || seances.length === 0) { setLoading(false); return }
-    const seanceIds = seances.map(s => s.id)
-    const seanceProg = {}
-    seances.forEach(s => { seanceProg[s.id] = s.programme_id })
-    const { data: rpes } = await supabase.from('rpe_seances').select('seance_id, semaine, rpe_reel').in('seance_id', seanceIds).not('rpe_reel', 'is', null)
-    if (!rpes || rpes.length === 0) { setLoading(false); return }
-    const tonnageMap = {}
-    const { data: exercices } = await supabase.from('exercices').select('id, seance_id').in('seance_id', seanceIds)
-    if (exercices && exercices.length > 0) {
-      const exIds = exercices.map(e => e.id)
-      const exSeance = {}
-      exercices.forEach(e => { exSeance[e.id] = e.seance_id })
-      const { data: trackings } = await supabase.from('serie_tracking').select('exercice_id, semaine, poids, reps_reelles, is_done').in('exercice_id', exIds).eq('is_done', true)
-      if (trackings) {
-        trackings.forEach(t => {
-          const poids = parseFloat(t.poids) || 0
-          const reps = parseFloat(t.reps_reelles) || 0
-          if (poids <= 0 || reps <= 0) return
-          const seanceId = exSeance[t.exercice_id]
-          const progId = seanceProg[seanceId]
-          if (!progId) return
-          const key = `${progId}_S${t.semaine}`
-          if (!tonnageMap[key]) tonnageMap[key] = 0
-          tonnageMap[key] += poids * reps
-        })
-      }
-    }
-    const wellnessMap = {}
-    const { data: wellness } = await supabase.from('wellness').select('date, fatigue, douleurs').eq('client_id', cid).not('fatigue', 'is', null)
-    if (wellness) { wellness.forEach(w => { wellnessMap[w.date] = w }) }
-    const weekMap = {}
-    const weekRpeDetails = {}
-    rpes.forEach(r => {
-      const progId = seanceProg[r.seance_id]
-      const prog = progInfo[progId]
-      if (!prog) return
-      const key = `${progId}_S${r.semaine}`
-      if (!weekMap[key]) {
-        weekMap[key] = { key, prog_nom: prog.nom, prog_id: progId, semaine: r.semaine, date_debut: prog.date_debut, prog_semaines: prog.semaines, rpe_sum: 0, nb_seances: 0 }
-        weekRpeDetails[key] = []
-      }
-      weekMap[key].rpe_sum += parseFloat(r.rpe_reel) || 0
-      weekMap[key].nb_seances += 1
-      weekRpeDetails[key].push(parseFloat(r.rpe_reel) || 0)
-    })
-    const rows = Object.values(weekMap).map(w => {
-      const rpe_moy = w.nb_seances > 0 ? w.rpe_sum / w.nb_seances : 0
-      const charge = w.rpe_sum
-      const nbRest = Math.max(0, 7 - w.nb_seances)
-      const dailyLoads = [...weekRpeDetails[w.key], ...Array(nbRest).fill(0)]
-      const mean7 = dailyLoads.reduce((s, v) => s + v, 0) / 7
-      const variance7 = dailyLoads.reduce((s, v) => s + (v - mean7) ** 2, 0) / 7
-      const sd7 = Math.sqrt(variance7)
-      const monotonie = sd7 > 0 ? mean7 / sd7 : null
-      const tonnage = tonnageMap[w.key] || 0
-      let wellnessScore = null
-      if (w.date_debut) {
-        const weekStart = new Date(w.date_debut)
-        weekStart.setDate(weekStart.getDate() + (w.semaine - 1) * 7)
-        const dayScores = []
-        for (let d = 0; d < 7; d++) {
-          const dd = new Date(weekStart)
-          dd.setDate(dd.getDate() + d)
-          const dateStr = isoLocal(dd)
-          const entry = wellnessMap[dateStr]
-          if (entry && (entry.fatigue || entry.douleurs)) {
-            const notes = [entry.fatigue, entry.douleurs].filter(Boolean)
-            dayScores.push(notes.reduce((s, v) => s + v, 0) / notes.length)
-          }
-        }
-        if (dayScores.length > 0) wellnessScore = dayScores.reduce((s, v) => s + v, 0) / dayScores.length
-      }
-      return { ...w, rpe_moy, charge, monotonie, tonnage, wellnessScore }
-    }).sort((a, b) => {
-      if (a.prog_nom !== b.prog_nom) return a.prog_nom.localeCompare(b.prog_nom)
-      return a.semaine - b.semaine
-    })
-    setData(rows)
+    try { setData(await chargerCharge(cid)) }
+    catch (e) { console.error('[ChargePanel]', e); setErreur('Impossible de charger la charge d\u2019entraînement. Vérifie ta connexion puis réessaie.') }
     setLoading(false)
   }, [])
 
@@ -1295,27 +488,6 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     const formatted = v >= 1000 ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) : v % 1 === 0 ? v.toString() : v.toFixed(1)
     return unit ? `${formatted} ${unit}` : formatted
   }
-  function getACWR(rows, idx) {
-    if (idx < 0) return null
-    const acute = rows[idx]?.charge || 0
-    const chronic = rows.slice(Math.max(0, idx - 3), idx + 1).reduce((s, r) => s + r.charge, 0) / Math.min(idx + 1, 4)
-    if (!chronic) return null
-    return (acute / chronic).toFixed(2)
-  }
-  function getTonnageACWR(rows, idx) {
-    if (idx < 0) return null
-    const acute = rows[idx]?.tonnage || 0
-    if (acute === 0) return null
-    const window = rows.slice(Math.max(0, idx - 3), idx + 1)
-    if (!window.some(r => r.tonnage > 0)) return null
-    const chronic = window.reduce((s, r) => s + r.tonnage, 0) / Math.min(idx + 1, 4)
-    if (!chronic) return null
-    return (acute / chronic).toFixed(2)
-  }
-  function getStrain(row) {
-    if (row.monotonie === null || row.monotonie === undefined) return null
-    return Math.round(row.charge * row.monotonie)
-  }
   function acwrColor(ratio) {
     if (!ratio) return '#9ca3af'
     const r = parseFloat(ratio)
@@ -1325,7 +497,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     return '#ef4444'
   }
   function acwrLabel(ratio) {
-    if (!ratio) return '—'
+    if (!ratio) return 'Pas assez de recul'
     const r = parseFloat(ratio)
     if (r < 0.8) return 'Sous-charge'
     if (r <= 1.3) return 'Optimal'
@@ -1344,11 +516,17 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     if (m < 2.0) return 'Attention'
     return 'Monotone'
   }
-  function strainColor(s) {
-    if (s === null) return '#9ca3af'
-    if (s < 4000) return '#22c55e'
-    if (s < 6000) return '#f59e0b'
+  function strainColor(r) {
+    if (r == null) return '#9ca3af'
+    if (r <= 1.3) return '#22c55e'
+    if (r <= 1.6) return '#f59e0b'
     return '#ef4444'
+  }
+  function strainLabel(r) {
+    if (r == null) return 'Pas assez de recul'
+    if (r <= 1.3) return 'Habituel'
+    if (r <= 1.6) return 'Élevé pour lui'
+    return 'Très élevé pour lui'
   }
   function wellnessColor(score) {
     if (score === null || score === undefined) return '#9ca3af'
@@ -1362,24 +540,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     if (score >= 2) return 'Fatigue modérée'
     return 'Fatigue élevée'
   }
-  function getRiskLevel(row, idx, rows) {
-    const acwr = parseFloat(getACWR(rows, idx)) || 0
-    const tACWR = parseFloat(getTonnageACWR(rows, idx)) || 0
-    const mono = row.monotonie || 0
-    const wellness = row.wellnessScore
-    let redFlags = 0, orangeFlags = 0
-    if (acwr > 1.5) redFlags++; else if (acwr > 1.3) orangeFlags++
-    if (tACWR > 1.5) redFlags++; else if (tACWR > 1.3) orangeFlags++
-    if (mono >= 2.0) redFlags++; else if (mono >= 1.5) orangeFlags++
-    if (wellness !== null) { if (wellness < 1.5) redFlags++; else if (wellness < 2) orangeFlags++ }
-    if (redFlags >= 1 || orangeFlags >= 2) return redFlags >= 1 ? 'red' : 'red'
-    if (orangeFlags >= 1) return 'orange'
-    return 'green'
-  }
-
+  const dec = (v, n) => v == null ? '—' : v.toFixed(n).replace('.', ',')
   const maxCharge = Math.max(...data.map(d => d.charge), 1)
-  const lastIdx = data.length - 1
-  const lastRow = data[lastIdx]
+  const lastRow = data[data.length - 1]
 
   return (
     <div style={{ padding: '0.5rem 0' }}>
@@ -1414,27 +577,22 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       )}
 
       {!exWeightLoading && exWeightData && exWeightData.exercises && exWeightData.exercises.length > 0 && (() => {
-        const { exercises, seancesWithExos, allWeeks, lastWeek, semEnCours, totalSemaines, rpeMoyen, progNom, allProgs } = exWeightData
+        const { exercises, tonnages, seancesWithExos, allWeeks, lastWeek, semEnCours, totalSemaines, rpeMoyen, progNom, allProgs } = exWeightData
         const semActive = semEnCours && semEnCours >= lastWeek ? semEnCours : lastWeek
         const nbExtraCols = 5 // Max | Sér./Reps | Évolution | Prog. % | PR
 
         // KPIs
         const exosCetteSemaine = exercises.filter(e => e.weeks[lastWeek]).length
+        // Record : meilleure charge atteinte cette semaine, au-dessus des semaines d'avant
         const prCount = exercises.filter(e => {
-          const keys = Object.keys(e.weeks).map(Number).sort((a, b) => a - b)
-          const myLast = keys[keys.length - 1]
-          const w = myLast !== undefined ? e.weeks[myLast] : null
-          return w && e.allTimeMax > 0 && parseFloat(w.poids) >= e.allTimeMax
+          const avant = Object.entries(e.weeks).filter(([w]) => Number(w) < lastWeek).map(([, x]) => parseFloat(x.poids))
+          return e.weeks[lastWeek] && avant.length > 0 && parseFloat(e.weeks[lastWeek].poids) > Math.max(...avant)
         }).length
         const chargesLastWeek = exercises.filter(e => !e.pdc && e.weeks[lastWeek]).map(e => e.weeks[lastWeek].poids)
         const chargeMaxMoy = chargesLastWeek.length
           ? (chargesLastWeek.reduce((s, v) => s + v, 0) / chargesLastWeek.length).toFixed(1)
           : null
-        const tonnageSemaine = exercises.reduce((sum, e) => {
-          const w = e.weeks[lastWeek]
-          if (!w || e.pdc) return sum
-          return sum + (parseFloat(w.poids) || 0) * (parseFloat(w.reps) || 1)
-        }, 0)
+        const tonnageSemaine = tonnages[lastWeek] || 0
 
         // Helper : rendu d'une ligne exercice
         const renderExoRow = (exo) => {
@@ -1573,9 +731,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '0.625rem', marginBottom: '1.25rem' }}>
               {[
                 { label: 'Exercices trackés', value: exosCetteSemaine, color: '#3b82f6' },
-                { label: 'PRs cette semaine', value: prCount, color: '#15803d' },
+                { label: `Records en S${lastWeek}`, value: prCount, color: '#15803d' },
                 { label: 'Charge max moy.', value: chargeMaxMoy ? `${chargeMaxMoy} kg` : '—', color: '#f97316' },
-                { label: 'Tonnage sem.', value: tonnageSemaine > 0 ? `${Math.round(tonnageSemaine).toLocaleString('fr-FR')} kg` : '—', color: '#7c3aed' },
+                { label: `Tonnage S${lastWeek}`, value: tonnageSemaine > 0 ? `${Math.round(tonnageSemaine).toLocaleString('fr-FR')} kg` : '—', color: '#7c3aed' },
                 { label: 'RPE moyen', value: rpeMoyen || '—', color: '#ef4444' },
               ].map(kpi => (
                 <div key={kpi.label} style={{ background: '#f9fafb', borderRadius: 10, padding: '0.75rem', border: '1px solid #f3f4f6' }}>
@@ -1656,8 +814,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       })()}
 
       {loading && <div style={S.empty}>Chargement…</div>}
+      {erreur && <div style={{ ...S.emptyState, padding: '1.25rem', marginBottom: '1rem', color: '#b91c1c', fontSize: '0.85rem' }}>{erreur} <button onClick={() => loadCharge(clientId)} style={{ ...S.histoLien, fontSize: '0.85rem' }}>Réessayer</button></div>}
 
-      {!loading && !exWeightLoading && data.length === 0 && !exWeightData && !gpsZLoading && !gpsZData && (
+      {!loading && !erreur && !exWeightLoading && data.length === 0 && !exWeightData && !gpsZLoading && !gpsZData && (
         <div style={S.emptyState}>
           <div style={{ color: '#374151', fontWeight: '600' }}>Aucune donnée</div>
           <div style={{ color: '#6b7280', fontSize: '0.875rem', marginTop: '0.25rem' }}>Le client doit renseigner son RPE et ses charges après les séances</div>
@@ -1721,45 +880,44 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
         <>
           {lastRow && (
             <div style={S.indicateursSection}>
-              <div style={S.indicateursTitle}>Dernière semaine enregistrée — {lastRow.prog_nom} · Semaine {lastRow.semaine}</div>
+              <div style={S.indicateursTitle}>Dernière semaine enregistrée — {lastRow.prog_nom} · Semaine {lastRow.semaine}{lastRow.enCours && <span style={{ color: '#6b7280', fontWeight: 400 }}> · en cours, chiffres provisoires</span>}</div>
               <div style={S.indicateursGrid}>
-                {(() => { const acwr = getACWR(data, lastIdx); const color = acwrColor(acwr); return (<div style={S.indCard}><div style={S.indLabel}>ACWR interne</div><div style={{ ...S.indValue, color }}>{acwr || '—'}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(acwr)}</div><div style={S.indRef}>Gabbett 2016 · Zone optimale 0.8–1.3</div></div>) })()}
-                {(() => { const tACWR = getTonnageACWR(data, lastIdx); if (!tACWR) return null; const color = acwrColor(tACWR); return (<div style={S.indCard}><div style={S.indLabel}>ACWR tonnage</div><div style={{ ...S.indValue, color }}>{tACWR}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(tACWR)}</div><div style={S.indRef}>Hulin 2016 · {Math.round(lastRow.tonnage).toLocaleString('fr-FR')} kg cette sem.</div></div>) })()}
-                {lastRow.monotonie !== null && (() => { const color = monotonyColor(lastRow.monotonie); return (<div style={S.indCard}><div style={S.indLabel}>Monotonie</div><div style={{ ...S.indValue, color }}>{lastRow.monotonie.toFixed(2)}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{monotonyLabel(lastRow.monotonie)}</div><div style={S.indRef}>Foster 1998 · Risque si &gt; 2.0</div></div>) })()}
-                {lastRow.monotonie !== null && (() => { const strain = getStrain(lastRow); const color = strainColor(strain); return (<div style={S.indCard}><div style={S.indLabel}>Strain</div><div style={{ ...S.indValue, color }}>{strain !== null ? strain.toLocaleString('fr-FR') : '—'}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{strain < 4000 ? 'Faible' : strain < 6000 ? 'Modéré' : 'Élevé'}</div><div style={S.indRef}>Foster 1998 · Charge × Monotonie</div></div>) })()}
-                {lastRow.wellnessScore !== null && lastRow.wellnessScore !== undefined && (() => { const color = wellnessColor(lastRow.wellnessScore); return (<div style={S.indCard}><div style={S.indLabel}>Récupération</div><div style={{ ...S.indValue, color }}>{lastRow.wellnessScore.toFixed(1)}<span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/4</span></div><div style={{ ...S.indBadge, background: color + '20', color }}>{wellnessLabel(lastRow.wellnessScore)}</div><div style={S.indRef}>Fatigue + douleurs moy. (wellness)</div></div>) })()}
+                {(() => { const acwr = lastRow.acwr; const color = acwrColor(acwr); return (<div style={S.indCard}><div style={S.indLabel}>ACWR interne</div><div style={{ ...S.indValue, color }}>{dec(acwr, 2)}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(acwr)}</div><div style={S.indRef}>Gabbett 2016 · Zone optimale 0,8–1,3</div></div>) })()}
+                {(() => { const tACWR = lastRow.acwrTonnage; if (!tACWR) return null; const color = acwrColor(tACWR); return (<div style={S.indCard}><div style={S.indLabel}>ACWR tonnage</div><div style={{ ...S.indValue, color }}>{dec(tACWR, 2)}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{acwrLabel(tACWR)}</div><div style={S.indRef}>Hulin 2016 · {Math.round(lastRow.tonnage).toLocaleString('fr-FR')} kg cette sem.</div></div>) })()}
+                {lastRow.monotonie !== null && (() => { const color = monotonyColor(lastRow.monotonie); return (<div style={S.indCard}><div style={S.indLabel}>Monotonie</div><div style={{ ...S.indValue, color }}>{dec(lastRow.monotonie, 2)}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{monotonyLabel(lastRow.monotonie)}</div><div style={S.indRef}>Foster 1998 · Risque si &gt; 2</div></div>) })()}
+                {lastRow.monotonie !== null && (() => { const color = strainColor(lastRow.strainRelatif); return (<div style={S.indCard}><div style={S.indLabel}>Strain</div><div style={{ ...S.indValue, color }}>{Math.round(lastRow.strain).toLocaleString('fr-FR')}</div><div style={{ ...S.indBadge, background: color + '20', color }}>{strainLabel(lastRow.strainRelatif)}</div><div style={S.indRef}>Foster 1998 · Charge × monotonie, comparé à ses 4 semaines d'avant</div></div>) })()}
+                {lastRow.wellnessScore !== null && lastRow.wellnessScore !== undefined && (() => { const color = wellnessColor(lastRow.wellnessScore); return (<div style={S.indCard}><div style={S.indLabel}>Récupération</div><div style={{ ...S.indValue, color }}>{dec(lastRow.wellnessScore, 1)}<span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/4</span></div><div style={{ ...S.indBadge, background: color + '20', color }}>{wellnessLabel(lastRow.wellnessScore)}</div><div style={S.indRef}>Fatigue + douleurs moy. (wellness)</div></div>) })()}
               </div>
               {(() => {
-                const risk = getRiskLevel(lastRow, lastIdx, data)
-                const config = { green: { color: '#22c55e', bg: '#f0fdf4', border: '#bbf7d0', label: 'Risque faible', desc: 'La charge est bien équilibrée. Continuez sur cette lancée.' }, orange: { color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', label: 'Vigilance', desc: 'Certains indicateurs méritent attention. Surveiller la récupération.' }, red: { color: '#ef4444', bg: '#fef2f2', border: '#fecaca', label: 'Risque élevé', desc: "Plusieurs signaux d'alarme. Envisager une semaine de décharge." } }[risk]
-                return (<div style={{ background: config.bg, border: `1.5px solid ${config.border}`, borderRadius: 12, padding: '0.875rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.875rem' }}><div style={{ fontSize: '1.75rem', lineHeight: 1 }}>{config.icon}</div><div><div style={{ fontWeight: '700', color: config.color, fontSize: '0.95rem' }}>{config.label}</div><div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.15rem' }}>{config.desc}</div></div></div>)
+                const risk = lastRow.risque
+                const config = { green: { color: '#22c55e', bg: '#f0fdf4', border: '#bbf7d0', label: 'Risque faible', desc: 'Aucun signal d\'alerte sur cette semaine.' }, orange: { color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', label: 'Vigilance', desc: `À surveiller : ${lastRow.signaux.join(', ')}.` }, red: { color: '#ef4444', bg: '#fef2f2', border: '#fecaca', label: 'Risque élevé', desc: `Plusieurs signaux : ${lastRow.signaux.join(', ')}. Envisager une semaine de décharge.` } }[risk]
+                return (<div style={{ background: config.bg, border: `1.5px solid ${config.border}`, borderRadius: 12, padding: '0.875rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.875rem' }}><div><div style={{ fontWeight: '700', color: config.color, fontSize: '0.95rem' }}>{config.label}</div><div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.15rem' }}>{config.desc}</div></div></div>)
               })()}
             </div>
           )}
           <div style={S.chartCard}>
-            <div style={S.chartTitle}>Charge hebdomadaire (Σ RPE) — colorée par ACWR</div>
+            <div style={S.chartTitle}>Charge hebdomadaire (somme des RPE) — colorée par ACWR</div>
             <div style={S.chartArea}>
-              {data.map((d, idx) => {
+              {data.map(d => {
                 const h = Math.round((d.charge / maxCharge) * 160)
-                const acwr = getACWR(data, idx)
+                const acwr = d.acwr
                 const color = acwrColor(acwr)
-                return (<div key={d.key} style={S.barGroup}><div style={S.barValue}>{d.charge.toFixed(0)}</div><div style={{ ...S.bar, height: `${h}px`, background: color }} title={`ACWR: ${acwr} — ${acwrLabel(acwr)}`} /><div style={S.barLabel}>S{d.semaine}</div><div style={{ fontSize: '0.6rem', color: '#6b7280', maxWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>{d.prog_nom.substring(0, 8)}</div></div>)
+                return (<div key={d.key} style={S.barGroup}><div style={S.barValue}>{d.charge.toFixed(0)}</div><div style={{ ...S.bar, height: `${h}px`, background: color }} title={`ACWR : ${dec(acwr, 2)} — ${acwrLabel(acwr)}`} /><div style={S.barLabel}>S{d.semaine}</div><div style={{ fontSize: '0.6rem', color: '#6b7280', maxWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>{d.prog_nom.substring(0, 8)}</div></div>)
               })}
             </div>
-            <div style={S.legend}>{[{color:'#3b82f6',label:'Sous-charge (< 0.8)'},{color:'#22c55e',label:'Optimal (0.8–1.3)'},{color:'#f59e0b',label:'Attention (1.3–1.5)'},{color:'#ef4444',label:'Surcharge (> 1.5)'}].map(l=>(<div key={l.label} style={S.legendItem}><div style={{...S.legendDot,background:l.color}}/><span>{l.label}</span></div>))}</div>
+            <div style={S.legend}>{[{color:'#3b82f6',label:'Sous-charge (< 0,8)'},{color:'#22c55e',label:'Optimal (0,8–1,3)'},{color:'#f59e0b',label:'Attention (1,3–1,5)'},{color:'#ef4444',label:'Surcharge (> 1,5)'},{color:'#9ca3af',label:'Pas assez de recul'}].map(l=>(<div key={l.label} style={S.legendItem}><div style={{...S.legendDot,background:l.color}}/><span>{l.label}</span></div>))}</div>
           </div>
           <div style={S.tableCard}>
             <div style={{ overflowX: 'auto' }}>
               <table style={S.table}>
                 <thead><tr style={S.thead}><th style={S.th}>Programme</th><th style={S.th}>Sem.</th><th style={S.th}>Séances</th><th style={S.th}>RPE moy.</th><th style={S.th}>Charge</th><th style={S.th}>ACWR RPE</th><th style={S.th}>Tonnage</th><th style={S.th}>ACWR T.</th><th style={S.th}>Monotonie</th><th style={S.th}>Strain</th><th style={S.th}>Risque</th></tr></thead>
                 <tbody>
-                  {data.map((d, idx) => {
-                    const acwr = getACWR(data, idx)
-                    const tACWR = getTonnageACWR(data, idx)
-                    const strain = getStrain(d)
-                    const risk = getRiskLevel(d, idx, data)
+                  {data.map(d => {
+                    const acwr = d.acwr
+                    const tACWR = d.acwrTonnage
+                    const risk = d.risque
                     const riskConfig = { green: { color: '#22c55e', label: 'OK' }, orange: { color: '#f59e0b', label: 'Vigilance' }, red: { color: '#ef4444', label: 'Risque' } }[risk]
-                    return (<tr key={d.key} style={S.tr}><td style={S.td}>{d.prog_nom}</td><td style={S.td}>S{d.semaine}</td><td style={S.td}>{d.nb_seances}</td><td style={S.td}>{d.rpe_moy.toFixed(1)}</td><td style={{ ...S.td, fontWeight: '700' }}>{d.charge.toFixed(0)}</td><td style={{ ...S.td, fontWeight: '700', color: acwrColor(acwr) }}>{acwr || '—'}</td><td style={S.td}>{d.tonnage > 0 ? Math.round(d.tonnage).toLocaleString('fr-FR') + ' kg' : '—'}</td><td style={{ ...S.td, fontWeight: '600', color: acwrColor(tACWR) }}>{tACWR || '—'}</td><td style={{ ...S.td, fontWeight: '600', color: monotonyColor(d.monotonie) }}>{d.monotonie !== null ? d.monotonie.toFixed(2) : '—'}</td><td style={{ ...S.td, color: strainColor(strain) }}>{strain !== null ? strain.toLocaleString('fr-FR') : '—'}</td><td style={{ ...S.td, fontWeight: '700', color: riskConfig.color, whiteSpace: 'nowrap' }}>{riskConfig.label}</td></tr>)
+                    return (<tr key={d.key} style={S.tr}><td style={S.td}>{d.prog_nom}</td><td style={S.td}>S{d.semaine}</td><td style={S.td}>{d.nb_seances}</td><td style={S.td}>{dec(d.rpe_moy, 1)}</td><td style={{ ...S.td, fontWeight: '700' }}>{d.charge.toFixed(0)}</td><td style={{ ...S.td, fontWeight: '700', color: acwrColor(acwr) }}>{dec(acwr, 2)}</td><td style={S.td}>{d.tonnage > 0 ? Math.round(d.tonnage).toLocaleString('fr-FR') + ' kg' : '—'}</td><td style={{ ...S.td, fontWeight: '600', color: acwrColor(tACWR) }}>{dec(tACWR, 2)}</td><td style={{ ...S.td, fontWeight: '600', color: monotonyColor(d.monotonie) }}>{dec(d.monotonie, 2)}</td><td style={{ ...S.td, color: strainColor(d.strainRelatif) }}>{d.strain != null ? Math.round(d.strain).toLocaleString('fr-FR') : '—'}</td><td style={{ ...S.td, fontWeight: '700', color: riskConfig.color, whiteSpace: 'nowrap' }}>{riskConfig.label}</td></tr>)
                   })}
                 </tbody>
               </table>
@@ -1768,10 +926,10 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
           <div style={S.refsCard}>
             <div style={S.refsTitle}>Bases scientifiques</div>
             <div style={S.refsList}>
-              <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>ACWR interne (RPE)</strong> — Gabbett TJ (2016). Rapport charge aiguë / charge chronique (4 sem.). Zone optimale 0.8–1.3 ; au-delà de 1.5, le risque de blessure double.</span></div>
+              <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>ACWR interne (RPE)</strong> — Gabbett TJ (2016). Rapport charge aiguë / charge chronique (4 sem.). Zone optimale 0,8–1,3 ; au-delà de 1,5, le risque de blessure double. Il faut 4 semaines de recul ; les semaines sans séance comptent pour zéro. Seules les séances de l'application sont prises en compte : ni les entraînements du club, ni les matchs.</span></div>
               <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>ACWR tonnage (charge externe)</strong> — Hulin BT et al. (2016). Volume en kg × reps. Complète l'ACWR RPE en mesurant la contrainte mécanique réelle.</span></div>
-              <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>Monotonie d'entraînement</strong> — Foster C (1998). Charge moy. journalière / Écart-type. Au-dessus de 2.0 : manque de variation = risque de surentraînement.</span></div>
-              <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>Strain d'entraînement</strong> — Foster C (1998). Charge hebdo × Monotonie. Indicateur du stress physiologique cumulé sur la semaine.</span></div>
+              <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>Monotonie d'entraînement</strong> — Foster C (1998). Charge moy. journalière / Écart-type. Au-dessus de 2 : manque de variation = risque de surentraînement.</span></div>
+              <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>Strain d'entraînement</strong> — Foster C (1998). Charge hebdo × Monotonie. Indicateur du stress cumulé sur la semaine, comparé ici aux 4 semaines précédentes du client (la durée des séances n'est pas enregistrée).</span></div>
               <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>GPS — Z-scores individuels</strong> — Batterham &amp; Hopkins (2006). Limites de référence statistiques individuelles : Z = (valeur − µ) / σ. Zones : ±1 SD normal, ±2 SD vigilance, &gt;±2 alarme. Minimum 5 séances requis.</span></div>
               <div style={S.refItem}><span style={S.refBullet}>•</span><span><strong>GPS — Suivi de charge externe</strong> — Akenhead R &amp; Nassis GP (2016). Player Load, distance haute vitesse, accélérations/décélérations : indicateurs validés du stress mécanique en sports collectifs.</span></div>
             </div>

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { isoLocal } from '../utils/dates'
 import MenuClient from './MenuClient'
+import { moyenneWellness, motifWellness } from '../utils/wellness'
 
 // Tableau de bord coach : suivi de la semaine des clients individuels
 // (wellness, séances, cycle, abonnement) et résumé des joueurs par équipe.
@@ -20,7 +21,6 @@ const PALETTES = [
   { bg: '#ede9fe', text: '#6d28d9' }, { bg: '#ffedd5', text: '#c2410c' },
 ]
 const JOUR = 86400000
-const moyenneW = w => (w.sommeil + w.fatigue + w.douleurs + w.stress) / 4
 const virgule = v => v.toFixed(1).replace('.', ',')
 const joursDepuis = iso => Math.round((new Date(isoLocal() + 'T00:00:00') - new Date(iso + 'T00:00:00')) / JOUR)
 
@@ -29,7 +29,7 @@ function suivi(c, programmes, evenements) {
   // Wellness : dernier de la semaine, sinon ancienneté du dernier rempli
   const dernierW = [...(c.wellness_week || [])].sort((a, b) => b.date.localeCompare(a.date))[0]
   const wellness = dernierW
-    ? { valeur: moyenneW(dernierW), quand: dernierW.date === auj ? "aujourd'hui" : joursDepuis(dernierW.date) === 1 ? 'hier' : `il y a ${joursDepuis(dernierW.date)} j` }
+    ? { valeur: moyenneWellness(dernierW), motif: motifWellness(dernierW), quand: dernierW.date === auj ? "aujourd'hui" : joursDepuis(dernierW.date) === 1 ? 'hier' : `il y a ${joursDepuis(dernierW.date)} j` }
     : { absent: c.derniere_activite ? `aucun depuis ${joursDepuis(c.derniere_activite)} j` : 'jamais rempli', jours: c.derniere_activite ? joursDepuis(c.derniere_activite) : 99 }
   // Séances de la semaine : faites, manquées (jour passé non terminé), à venir
   const seances = evenements.filter(e => e.client_id === c.id && e.type === 'seance').sort((a, b) => a.date.localeCompare(b.date))
@@ -46,7 +46,7 @@ function suivi(c, programmes, evenements) {
   // Attention : séance manquée, wellness bas ou absent, abonnement qui se termine
   const attention =
     etats.filter(x => x === 'rate').length * 2 +
-    (wellness.valeur != null && wellness.valeur <= 2 ? 3 : 0) +
+    (wellness.motif ? 3 : 0) +
     (wellness.absent && wellness.jours >= 3 ? 1 : 0) +
     (reste != null && reste <= 7 ? 2 : 0)
   return { c, wellness, etats, cycle, reste, attention }
@@ -77,7 +77,7 @@ export default function SuiviClients({ clients, programmes, evenements, onClient
                   const pal = PALETTES[((c.prenom?.charCodeAt(0) || 0) + (c.nom?.charCodeAt(0) || 0)) % PALETTES.length]
                   const faites = etats.filter(x => x === 'fait').length
                   const ratees = etats.filter(x => x === 'rate').length
-                  const wCouleur = wellness.valeur == null ? '#6b7280' : wellness.valeur <= 2 ? '#b91c1c' : wellness.valeur <= 3 ? '#b45309' : '#15803d'
+                  const wCouleur = wellness.valeur == null ? '#6b7280' : wellness.motif ? '#b91c1c' : wellness.valeur <= 3 ? '#b45309' : '#15803d'
                   const abo = reste == null ? null : reste < 0 ? { t: 'Expiré', bg: '#f3f4f6', c: '#6b7280' } : reste <= 7 ? { t: `${reste} j`, bg: '#fef2f2', c: '#b91c1c' } : reste <= 30 ? { t: `${reste} j`, bg: '#fffbeb', c: '#92400e' } : { t: `${reste} j`, bg: '#f0fdf4', c: '#15803d' }
                   return (
                     <tr key={c.id} onClick={() => navigate(`/client/${c.id}`)} onContextMenu={e => { e.preventDefault(); setMenu({ client: c, x: e.clientX, y: e.clientY }) }} style={{ cursor: 'pointer' }}>
@@ -94,7 +94,7 @@ export default function SuiviClients({ clients, programmes, evenements, onClient
                       </td>
                       <td style={S.td}>
                         {wellness.valeur != null
-                          ? <><span style={{ ...S.val, color: wCouleur }}>{virgule(wellness.valeur)}</span> <span style={S.sous}>{wellness.quand}</span></>
+                          ? <><span title={wellness.motif || undefined} style={{ ...S.val, color: wCouleur }}>{virgule(wellness.valeur)}</span> <span style={S.sous}>{wellness.quand}</span></>
                           : <span style={S.sous}>{wellness.absent}</span>}
                       </td>
                       <td style={S.td}>
@@ -145,7 +145,7 @@ export function ResumeEquipes({ equipes }) {
             <div style={{ flex: 1, minWidth: 0 }}>
               <p style={S.miniName}>{e.nom}</p>
               <p style={S.miniSub}>
-                {e.effectif} joueur{e.effectif > 1 ? 's' : ''} · {e.wellness} wellness aujourd'hui{e.moyenne != null ? ` · moyenne ${virgule(e.moyenne)}/4` : ''}{e.bas ? ` · ${e.bas} bas` : ''}
+                {e.effectif} joueur{e.effectif > 1 ? 's' : ''} · {e.wellness} wellness aujourd'hui{e.moyenne != null ? ` · moyenne ${virgule(e.moyenne)}/4` : ''}{e.bas ? ` · ${e.bas} à surveiller` : ''}
               </p>
             </div>
             <span style={S.chevron}>›</span>
