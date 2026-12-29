@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
-import { isoLocal, joursEntre } from '../utils/dates'
+import { isoLocal } from '../utils/dates'
+import { adherenceParJour } from '../utils/plansNutrition'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
 
 // ── Adhérence semaine par semaine, depuis le premier plan du client ──
 // Pour chaque jour couvert par un plan (actif ou archivé), on compte les repas
@@ -11,6 +13,7 @@ function lundiDe(iso) {
 }
 export default function AdherenceSemaines({ client, onClose }) {
   const [semaines, setSemaines] = useState(null)
+  const [erreur, setErreur] = useState(false)
 
   useEffect(() => {
     const h = e => { if (e.key === 'Escape') onClose() }
@@ -20,31 +23,21 @@ export default function AdherenceSemaines({ client, onClose }) {
 
   useEffect(() => {
     (async () => {
-      const { data: plans } = await supabase.from('nutrition_plans')
-        .select('id, nom, statut, date_debut, date_fin, nutrition_plan_days(jour_numero, nutrition_plan_meals(id))')
-        .eq('client_id', client.id).in('statut', ['actif', 'archive']).not('date_debut', 'is', null)
-      const { data: logs } = await supabase.from('nutrition_plan_logs')
-        .select('date, meal_id, statut').eq('client_id', client.id).not('meal_id', 'is', null)
-      const coches = new Set((logs || []).filter(l => l.statut === 'fait' || l.statut === 'hors_plan').map(l => `${l.date}|${l.meal_id}`))
-      const sautes = new Set((logs || []).filter(l => l.statut === 'saute').map(l => `${l.date}|${l.meal_id}`))
-      const ps = (plans || []).sort((a, b) => a.date_debut.localeCompare(b.date_debut))
-      if (!ps.length) { setSemaines([]); return }
-      const today = isoLocal()
+      const [{ data: plans, error: e1 }, { data: logs, error: e2 }] = await Promise.all([
+        supabase.from('nutrition_plans')
+          .select('id, nom, statut, date_debut, date_fin, nutrition_plan_days(jour_numero, nutrition_plan_meals(id))')
+          .eq('client_id', client.id).in('statut', ['actif', 'archive']).not('date_debut', 'is', null).order('date_debut'),
+        toutesLesLignes(() => supabase.from('nutrition_plan_logs')
+          .select('id, date, meal_id, statut').eq('client_id', client.id).not('meal_id', 'is', null).order('id')),
+      ])
+      if (e1 || e2) { setErreur(true); return }
+      if (!plans.length) { setSemaines([]); return }
       const parSemaine = {}
-      for (let d = new Date(ps[0].date_debut + 'T00:00:00'); isoLocal(d) <= today; d.setDate(d.getDate() + 1)) {
-        const iso = isoLocal(d)
-        // Plan en vigueur ce jour : le plus récent commencé, non terminé
-        const plan = ps.filter(p => p.date_debut <= iso && (!p.date_fin || p.date_fin >= iso)).pop()
-        if (!plan) continue
-        const n = joursEntre(plan.date_debut, iso) % 7 + 1
-        const meals = plan.nutrition_plan_days?.find(j => j.jour_numero === n)?.nutrition_plan_meals || []
-        const sem = (parSemaine[lundiDe(iso)] ||= { lundi: lundiDe(iso), prevus: 0, faits: 0, sautes: 0, plans: new Set() })
-        sem.plans.add(plan.nom)
-        meals.forEach(m => {
-          sem.prevus++
-          if (coches.has(`${iso}|${m.id}`)) sem.faits++
-          else if (sautes.has(`${iso}|${m.id}`)) sem.sautes++
-        })
+      for (const j of adherenceParJour(plans, logs, plans[0].date_debut)) {
+        const lundi = lundiDe(j.iso)
+        const sem = (parSemaine[lundi] ||= { lundi, prevus: 0, faits: 0, sautes: 0, plans: new Set() })
+        sem.plans.add(j.plan.nom)
+        sem.prevus += j.prevus; sem.faits += j.faits; sem.sautes += j.sautes
       }
       setSemaines(Object.values(parSemaine).filter(s => s.prevus > 0).sort((a, b) => b.lundi.localeCompare(a.lundi)))
     })()
@@ -68,7 +61,9 @@ export default function AdherenceSemaines({ client, onClose }) {
           </div>
           <button onClick={onClose} style={S.btnFermer}>Fermer</button>
         </div>
-        {semaines === null ? (
+        {erreur ? (
+          <p role="alert" style={{ color: '#b91c1c', fontSize: 14, fontWeight: 600 }}>L’historique n’a pas pu être chargé. Ferme et réessaie.</p>
+        ) : semaines === null ? (
           <p style={{ color: '#6b7280', fontSize: 14 }}>Chargement…</p>
         ) : semaines.length === 0 ? (
           <p style={{ color: '#6b7280', fontSize: 14 }}>Aucune semaine couverte par un plan daté.</p>

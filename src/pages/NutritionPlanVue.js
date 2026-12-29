@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabase'
+import { etatPlan } from '../utils/plansNutrition'
 
 // Vue complète d'un plan nutritionnel, format ordinateur : une ligne par repas,
 // une colonne par jour, avec les aliments, les quantités et les macros.
@@ -10,8 +11,7 @@ const MEAL_LABELS = {
   petit_dej: 'Petit-déjeuner', dejeuner: 'Déjeuner', collation: 'Collation',
   diner: 'Dîner', collation_2: 'Collation 2',
 }
-const STATUTS = { brouillon: 'Brouillon', actif: 'Actif', archive: 'Archivé' }
-const TYPES_JOUR = { entrainement: 'Entraînement', repos: 'Repos', match: 'Match' }
+const TYPES_JOUR = { standard: 'Standard', entrainement: 'Entraînement', repos: 'Repos', competition: 'Compétition', custom: 'Personnalisé' }
 
 const n = v => (v == null || v === '' ? null : Number(v))
 const r0 = v => Math.round(v || 0)
@@ -95,7 +95,7 @@ export default function NutritionPlanVue() {
         <div style={{ flex: 1, minWidth: 0 }}>
           <h1 style={S.titre}>{plan.nom}</h1>
           <p style={S.sous}>
-            {[STATUTS[plan.statut] || plan.statut,
+            {[etatPlan(plan),
               plan.date_debut ? `du ${dateFr(plan.date_debut)}${plan.date_fin ? ` au ${dateFr(plan.date_fin)}` : ''}` : 'sans dates',
               objectifs ? `objectif par jour : ${objectifs}` : null].filter(Boolean).join(' · ')}
           </p>

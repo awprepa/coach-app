@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { isoLocal } from '../utils/dates'
 import AdherenceSemaines from '../components/AdherenceSemaines'
+import { adherenceParJour, planDuJour } from '../utils/plansNutrition'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
 
 const OFFRES = {
   essai:                { label: 'Essai',         bg: '#fff7ed', color: '#c2410c' },
@@ -21,6 +23,7 @@ export default function NutritionCoach() {
   const [clients,  setClients]  = useState([])
   const [enriched, setEnriched] = useState([])
   const [loading,  setLoading]  = useState(true)
+  const [erreur,   setErreur]   = useState(false)
   const [search,   setSearch]   = useState('')
   const [groupes,  setGroupes]  = useState([])   // équipes : { id, nom, ids: [clientId] }
   const [ouverts,  setOuverts]  = useState({})   // groupeId -> déplié
@@ -30,13 +33,13 @@ export default function NutritionCoach() {
     async function load() {
       setLoading(true)
 
-      const { data: allClients } = await supabase
+      const { data: allClients, error: eClients } = await supabase
         .from('clients')
         .select('id, prenom, nom, offre')
         .order('prenom', { ascending: true })
 
       if (!allClients || allClients.length === 0) {
-        setClients([]); setEnriched([]); setLoading(false); return
+        setClients([]); setEnriched([]); setErreur(!!eClients); setLoading(false); return
       }
       setClients(allClients)
       const ids = allClients.map(c => c.id)
@@ -62,48 +65,35 @@ export default function NutritionCoach() {
       const today = isoLocal()
 
       // Plans par client (actif + total)
-      const { data: allPlans } = await supabase
+      const { data: allPlans, error: ePlans } = await toutesLesLignes(() => supabase
         .from('nutrition_plans')
-        .select('client_id, statut, nom, date_debut, date_fin')
-        .in('client_id', ids)
+        .select('id, client_id, statut, nom, date_debut, date_fin').order('id'))
 
-      const plansMap = {}
-      for (const p of (allPlans || [])) {
-        if (!plansMap[p.client_id]) plansMap[p.client_id] = { total: 0, actif: null }
-        plansMap[p.client_id].total++
-        const isValidActif = p.statut === 'actif' && p.date_debut <= today && (!p.date_fin || p.date_fin >= today)
-        // Si plusieurs plans "actif" se chevauchent (ex. le suivant programmé à
-        // l'avance), on garde celui dont le début est le plus récent.
-        const actuel = plansMap[p.client_id].actif
-        if (isValidActif && (!actuel || p.date_debut > actuel.date_debut)) plansMap[p.client_id].actif = p
-      }
+      const plansDe = {}
+      for (const p of (allPlans || [])) (plansDe[p.client_id] ||= []).push(p)
 
-      // Adhérence 7 derniers jours (plan logs)
+      // Adhérence des 7 derniers jours : repas cochés sur repas prévus
       const from7 = isoLocal(new Date(Date.now() - 6 * 86400000))
-      const { data: recentLogs } = await supabase
-        .from('nutrition_plan_logs')
-        .select('client_id, statut, meal_id')
-        .in('client_id', ids)
-        .gte('date', from7)
-        .lte('date', today)
-
-      const adherMap = {}
-      for (const l of (recentLogs || [])) {
-        if (!adherMap[l.client_id]) adherMap[l.client_id] = { total: 0, ok: 0 }
-        if (l.meal_id !== null) {
-          adherMap[l.client_id].total++
-          if (l.statut === 'fait' || l.statut === 'hors_plan') adherMap[l.client_id].ok++
-        }
+      const recents = (allPlans || []).filter(p => p.statut !== 'brouillon' && p.date_debut && p.date_debut <= today && (!p.date_fin || p.date_fin >= from7))
+      const [{ data: jours, error: eJours }, { data: logs, error: eLogs }] = recents.length ? await Promise.all([
+        toutesLesLignes(() => supabase.from('nutrition_plan_days').select('id, plan_id, jour_numero, nutrition_plan_meals(id)').in('plan_id', recents.map(p => p.id)).order('id')),
+        toutesLesLignes(() => supabase.from('nutrition_plan_logs').select('id, client_id, date, statut, meal_id').not('meal_id', 'is', null).gte('date', from7).lte('date', today).order('id')),
+      ]) : [{ data: [] }, { data: [] }]
+      setErreur(!!(ePlans || eJours || eLogs))
+      recents.forEach(p => { p.nutrition_plan_days = jours.filter(j => j.plan_id === p.id) })
+      const adher = id => {
+        const parJour = adherenceParJour(recents.filter(p => p.client_id === id), logs.filter(l => l.client_id === id), from7)
+        return parJour.reduce((t, j) => ({ prevus: t.prevus + j.prevus, faits: t.faits + j.faits, vus: t.vus + j.faits + j.sautes }), { prevus: 0, faits: 0, vus: 0 })
       }
 
-      const result = allClients.map(c => ({
-        ...c,
-        plans:   plansMap[c.id] || { total: 0, actif: null },
-        adher7:  adherMap[c.id] && adherMap[c.id].total > 0
-          ? Math.round(adherMap[c.id].ok / adherMap[c.id].total * 100)
-          : null,
-        logsCount7: adherMap[c.id]?.total || 0,
-      }))
+      const result = allClients.map(c => {
+        const a = adher(c.id)
+        return {
+          ...c,
+          plans:   { total: (plansDe[c.id] || []).length, actif: planDuJour(plansDe[c.id] || [], today) },
+          adher7:  a.vus ? Math.round(a.faits / a.prevus * 100) : null,
+        }
+      })
 
       setEnriched(result)
       setLoading(false)
@@ -156,6 +146,7 @@ export default function NutritionCoach() {
           {search && <button onClick={() => setSearch('')} style={S.searchClear}>×</button>}
         </div>
 
+        {erreur && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', fontWeight: 600 }}>Une partie des données n’a pas pu être chargée. Recharge la page.</p>}
         {!loading && <div style={S.sectionTitre}>Coachés · {displayed.length}</div>}
         {loading ? (
           <div style={S.emptyState}>Chargement…</div>

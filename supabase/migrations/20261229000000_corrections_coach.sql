@@ -106,3 +106,67 @@ create trigger ffr_match_ignore
 
 -- Relie les matchs déjà importés
 select public.ffr_match_vers_evenement(m) from public.matchs_ffr m;
+
+
+-- ── Lien d'abonnement au calendrier ────────────────────────────────────────
+-- Un secret par client, distinct de son identifiant. Table sans aucune règle
+-- d'accès : elle ne se lit que par la fonction ci-dessous et le serveur.
+create table if not exists public.calendrier_jetons (
+  client_id uuid primary key references public.clients(id) on delete cascade,
+  jeton     text not null unique default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+);
+alter table public.calendrier_jetons enable row level security;
+revoke all on public.calendrier_jetons from anon, authenticated;
+grant all on public.calendrier_jetons to service_role;
+
+create or replace function public.calendrier_jeton(p_client uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare j text;
+begin
+  if not coalesce(public.is_coach(), false) and not exists (select 1 from clients where id = p_client and user_id = auth.uid()) then
+    raise exception 'Accès refusé';
+  end if;
+  insert into calendrier_jetons (client_id) values (p_client) on conflict do nothing;
+  select jeton into j from calendrier_jetons where client_id = p_client;
+  return j;
+end;
+$$;
+revoke all on function public.calendrier_jeton(uuid) from public, anon;
+grant execute on function public.calendrier_jeton(uuid) to authenticated;
+
+-- Un joueur peut modifier son poste, pas se placer lui-même dans une autre équipe
+create or replace function public.trg_membre_garde_groupe()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and not coalesce(public.is_coach(), false)
+     and (new.groupe_id is distinct from old.groupe_id or new.client_id is distinct from old.client_id) then
+    raise exception 'Seul le coach peut changer un joueur d''équipe';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists membre_garde_groupe on public.groupe_membres;
+create trigger membre_garde_groupe before update on public.groupe_membres
+  for each row execute function public.trg_membre_garde_groupe();
+
+-- ── Factures ───────────────────────────────────────────────────────────────
+-- destinataire : client, adresse, période et coordonnées du coach figées
+alter table public.factures add column if not exists destinataire jsonb;
+-- Un numéro ne sert qu'une fois. S'il y a déjà des doublons, la règle n'est pas
+-- posée et un message le dit : aucune facture existante n'est modifiée.
+do $$
+begin
+  if exists (select 1 from public.factures group by numero having count(*) > 1) then
+    raise warning 'Des factures portent le même numéro : la règle d''unicité n''a pas été ajoutée.';
+  else
+    create unique index if not exists factures_numero_unique on public.factures (numero);
+  end if;
+end $$;

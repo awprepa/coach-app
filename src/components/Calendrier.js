@@ -315,6 +315,15 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
   const [saving, setSaving]           = useState(false)
   const [lectureCourse, setLectureCourse] = useState(null) // { evId?, enCours, erreur }
   const [showSyncModal, setShowSyncModal] = useState(false)
+  const [jetonAgenda, setJetonAgenda] = useState(null)
+
+  // Lien d'abonnement : le jeton secret ouvre aussi les séances d'équipe
+  useEffect(() => {
+    if (!showSyncModal || !clientId) return
+    let actif = true
+    supabase.rpc('calendrier_jeton', { p_client: clientId }).then(({ data }) => { if (actif) setJetonAgenda(data || null) })
+    return () => { actif = false }
+  }, [showSyncModal, clientId])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { fetchEvenements() }, [clientId])
@@ -883,9 +892,10 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
       )}
       {/* ── Modal synchronisation agenda — via portal ───────────────── */}
       {showSyncModal && clientId && createPortal((() => {
+        const lienAgenda = `${jetonAgenda ? `jeton=${jetonAgenda}&` : ''}client_id=${clientId}`
         const base      = process.env.REACT_APP_SUPABASE_URL?.replace('https://', '')
-        const webcalUrl = `webcal://${base}/functions/v1/calendar-ics?client_id=${clientId}`
-        const httpsUrl  = `https://${base}/functions/v1/calendar-ics?client_id=${clientId}`
+        const webcalUrl = `webcal://${base}/functions/v1/calendar-ics?${lienAgenda}`
+        const httpsUrl  = `https://${base}/functions/v1/calendar-ics?${lienAgenda}`
         const googleUrl = `https://www.google.com/calendar/render?cid=${encodeURIComponent(httpsUrl)}`
 
         return (

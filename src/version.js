@@ -1,2 +1,2 @@
-const APP_VERSION = '0.159.0'
+const APP_VERSION = '0.160.0'
 export default APP_VERSION

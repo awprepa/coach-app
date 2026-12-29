@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { isoLocal, joursEntre } from '../utils/dates'
 import AdherenceSemaines from '../components/AdherenceSemaines'
-import { chargerPlanComplet, dupliquerPlan, datesActivation } from '../utils/plansNutrition'
+import { activerPlan, chargerPlanComplet, dupliquerPlan, etatPlan, planDuJour } from '../utils/plansNutrition'
+import { confirmer, prevenir } from '../components/Dialogue'
 
 const STATUT_CONFIG = {
   brouillon: { label: 'Brouillon', bg: '#fef9c3', color: '#854d0e' },
@@ -81,7 +82,7 @@ export default function NutritionPlansCoach() {
       setCopyTarget('')
       navigate(`/nutrition/plan/${id}`)
     } catch {
-      alert('Erreur lors de la copie du plan.')
+      prevenir('Le plan n’a pas été copié. Vérifie ta connexion et réessaie.')
     } finally {
       setCopying(false)
     }
@@ -90,7 +91,7 @@ export default function NutritionPlansCoach() {
   // ── Chargement du suivi ───────────────────────────────────────────────────
   const loadSuivi = useCallback(async () => {
     if (suiviLoaded || suiviLoading) return
-    const activePlan = plans.find(p => p.statut === 'actif')
+    const activePlan = planDuJour(plans)
     if (!activePlan) { setSuiviLoaded(true); return }
     setSuiviLoading(true)
 
@@ -162,21 +163,32 @@ export default function NutritionPlansCoach() {
   // ── Actions plans ─────────────────────────────────────────────────────────
   async function deletePlan(planId, e) {
     e.stopPropagation()
-    if (!window.confirm('Supprimer ce plan ? Cette action est irréversible.')) return
-    await supabase.from('nutrition_plans').delete().eq('id', planId)
+    if (!await confirmer('Supprimer ce plan ?\n\nSes repas et tout ce que le client y a coché seront effacés. Pour garder l’historique, archive-le plutôt.', { action: 'Supprimer', danger: true })) return
+    const { error } = await supabase.from('nutrition_plans').delete().eq('id', planId)
+    if (error) { prevenir('Le plan n’a pas été supprimé.\n\n' + error.message); return }
     setPlans(prev => prev.filter(p => p.id !== planId))
+    setSuiviLoaded(false)
   }
 
   async function toggleStatut(plan, e) {
     e.stopPropagation()
-    const next = plan.statut === 'actif' ? 'archive' : plan.statut === 'brouillon' ? 'actif' : 'brouillon'
-    const dates = next === 'actif' ? datesActivation(plan, client?.prenom) : null
-    await supabase.from('nutrition_plans').update({ statut: next, ...dates }).eq('id', plan.id)
-    setPlans(prev => prev.map(p => p.id === plan.id ? { ...p, statut: next, ...dates } : p))
+    try {
+      if (plan.statut === 'brouillon') {
+        if (!await activerPlan(plan, client?.prenom)) return
+      } else {
+        const archiver = plan.statut === 'actif'
+        if (archiver && !await confirmer(`Archiver « ${plan.nom} » ?\n\n${client?.prenom || 'Le client'} ne le verra plus.`, { action: 'Archiver' })) return
+        const { error } = await supabase.from('nutrition_plans').update({ statut: archiver ? 'archive' : 'brouillon' }).eq('id', plan.id)
+        if (error) throw new Error(error.message)
+      }
+    } catch (err) { prevenir('Le statut n’a pas été changé comme prévu.\n\n' + err.message) }
+    const { data } = await supabase.from('nutrition_plans').select('*').eq('client_id', clientId).order('created_at', { ascending: false })
+    if (data) setPlans(data)
     setSuiviLoaded(false)
   }
 
-  const activePlan = plans.find(p => p.statut === 'actif')
+  const activePlan = planDuJour(plans)
+  const prochain = plans.filter(p => etatPlan(p) === 'À venir').sort((a, b) => a.date_debut.localeCompare(b.date_debut))[0]
   const actif  = plans.filter(p => p.statut === 'actif')
   const autres = plans.filter(p => p.statut !== 'actif')
 
@@ -244,7 +256,7 @@ export default function NutritionPlansCoach() {
             <>
               {actif.length > 0 && (
                 <div style={{ marginBottom: '1.5rem' }}>
-                  <div style={S.sectionLabel}>Plan actif</div>
+                  <div style={S.sectionLabel}>{actif.length > 1 ? 'Plans actifs' : 'Plan actif'}</div>
                   {actif.map(plan => <PlanCard key={plan.id} plan={plan} navigate={navigate} onDelete={deletePlan} onToggle={toggleStatut} onCopy={() => { setCopyModal({ plan }); setCopyTarget('') }} />)}
                 </div>
               )}
@@ -292,9 +304,9 @@ export default function NutritionPlansCoach() {
             <div style={S.empty}>Chargement du suivi…</div>
           ) : !activePlan ? (
             <div style={S.emptyCard}>
-              <p style={{ fontWeight: 800, color: '#1a1a1a', margin: '0 0 0.4rem' }}>Aucun plan actif</p>
+              <p style={{ fontWeight: 800, color: '#1a1a1a', margin: '0 0 0.4rem' }}>Aucun plan en cours</p>
               <p style={{ color: '#6b7280', fontSize: '0.83rem', margin: 0, lineHeight: 1.5 }}>
-                Active un plan pour voir le suivi d'adhérence du client.
+                {prochain ? `« ${prochain.nom} » commence le ${formatDate(prochain.date_debut)}.` : 'Active un plan pour voir le suivi du client.'}
               </p>
             </div>
           ) : suiviData.length === 0 ? (
@@ -442,7 +454,8 @@ function DayAdherenceCard({ day }) {
 
 // ─── Carte plan ───────────────────────────────────────────────────────────────
 function PlanCard({ plan, navigate, onDelete, onToggle, onCopy }) {
-  const sc = STATUT_CONFIG[plan.statut] || STATUT_CONFIG.brouillon
+  const etat = etatPlan(plan)
+  const sc = etat === 'Actif' || plan.statut !== 'actif' ? STATUT_CONFIG[plan.statut] || STATUT_CONFIG.brouillon : STATUT_CONFIG.archive
   return (
     <div role="button" tabIndex={0} onClick={() => navigate(`/nutrition/vue/${plan.id}`)} style={S.card}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
@@ -459,13 +472,13 @@ function PlanCard({ plan, navigate, onDelete, onToggle, onCopy }) {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
-          <button onClick={e => onToggle(plan, e)} style={{ ...S.badge, background: sc.bg, color: sc.color }}>{sc.label}</button>
+          <button onClick={e => onToggle(plan, e)} aria-label={`${etat} : changer le statut`} style={{ ...S.badge, background: sc.bg, color: sc.color }}>{etat}</button>
           <button onClick={e => { e.stopPropagation(); onCopy() }} style={S.copyBtn} title="Copier ce plan vers un autre client">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
               <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
             </svg>
           </button>
-          <button onClick={e => onDelete(plan.id, e)} style={S.deleteBtn}>
+          <button aria-label="Supprimer ce plan" onClick={e => onDelete(plan.id, e)} style={S.deleteBtn}>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>

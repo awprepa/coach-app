@@ -6,11 +6,14 @@ const SB_PUBLIC = cleDe("SUPABASE_PUBLISHABLE_KEYS") ?? Deno.env.get("SUPABASE_A
 
 
 // ── Calendrier ICS dynamique ──────────────────────────────────────────────────
-// GET /calendar-ics?client_id=<uuid>
+// GET /calendar-ics?jeton=<secret>      → séances personnelles + équipe
+// GET /calendar-ics?client_id=<uuid>   → anciens abonnements : séances personnelles seulement
 // Retourne un fichier .ics avec tous les événements du client.
 // Utilisé comme lien d'abonnement webcal — Apple/Google Calendar poll cette URL
 // et synchronise automatiquement (ajouts ET suppressions).
-// Sécurité : le client_id est un UUID v4 (non-devinable).
+// Sécurité : l'identifiant d'un client circule dans l'appli, ce n'est pas un secret.
+// Les séances, matchs et lieux de l'équipe demandent donc le jeton du client
+// (table calendrier_jetons, illisible depuis l'appli ; supprimer la ligne = lien coupé).
 
 const SUPABASE_URL  = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY   = SB_SECRET!;
@@ -116,6 +119,43 @@ function generateICS(events: any[], clientPrenom: string): string {
   return lines.join("\r\n");
 }
 
+// Séances et matchs de ses groupes, équipe et club au-dessus compris (null = erreur)
+async function agendaEquipe(supabase: any, clientId: string): Promise<any[] | null> {
+  const [{ data: membres }, { data: groupes }] = await Promise.all([
+    supabase.from("groupe_membres").select("groupe_id").eq("client_id", clientId),
+    supabase.from("groupes").select("id, parent_id"),
+  ]);
+  const parent: Record<string, string | null> = {};
+  (groupes || []).forEach((g: any) => { parent[g.id] = g.parent_id; });
+  const ids = new Set<string>();
+  for (const m of (membres || [])) {
+    for (let g: string | null = m.groupe_id; g && !ids.has(g); g = parent[g] ?? null) ids.add(g);
+  }
+
+  const depuis = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+  const deGroupe: any[] = [];
+  if (ids.size) {
+    const { data, error } = await supabase.from("groupe_evenements")
+      .select("id, date, heure, type, titre, adversaire, domicile, lieu, duree_min")
+      .in("groupe_id", [...ids]).gte("date", depuis).order("date").limit(1000);
+    if (error) return null;
+    for (const e of (data || [])) deGroupe.push({ ...e, titre: e.type === "match" ? titreMatch(e.adversaire, e.domicile) : e.titre });
+  }
+  // Compétition suivie à titre individuel (les matchs d'équipe sont déjà là)
+  const { data: siens } = await supabase.from("matchs_ffr")
+    .select("date_match, heure, equipe_dom, equipe_ext, est_domicile").eq("client_id", clientId).gte("date_match", depuis);
+  const joursMatch = new Set(deGroupe.filter(e => e.type === "match").map(e => e.date));
+  for (const m of (siens || [])) {
+    if (joursMatch.has(m.date_match)) continue;
+    deGroupe.push({
+      id: `ffr-${m.equipe_dom}-${m.equipe_ext}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), date: m.date_match, type: "match", duree_min: 100,
+      heure: /^\d{2}:\d{2}/.test(m.heure || "") ? m.heure : null,
+      titre: titreMatch(m.est_domicile === false ? m.equipe_dom : m.equipe_ext, m.est_domicile),
+    });
+  }
+  return deGroupe;
+}
+
 Deno.serve(async (req: Request) => {
   // CORS preflight
   if (req.method === "OPTIONS") {
@@ -125,14 +165,19 @@ Deno.serve(async (req: Request) => {
   }
 
   const url = new URL(req.url);
-  const clientId = url.searchParams.get("client_id");
-
-  if (!clientId) {
-    return new Response("Paramètre client_id manquant", { status: 400 });
-  }
+  const jeton = url.searchParams.get("jeton");
+  let clientId = url.searchParams.get("client_id");
 
   // Utilise la service role key pour accéder aux données sans auth utilisateur
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY);
+
+  if (jeton) {
+    const { data } = await supabase.from("calendrier_jetons").select("client_id").eq("jeton", jeton).maybeSingle();
+    clientId = data?.client_id ?? null;
+  }
+  if (!clientId) {
+    return new Response("Lien de calendrier inconnu", { status: 404 });
+  }
 
   // Vérifier que le client existe et récupérer son prénom
   const { data: client, error: clientError } = await supabase
@@ -156,39 +201,8 @@ Deno.serve(async (req: Request) => {
     return new Response("Erreur serveur", { status: 500 });
   }
 
-  // Séances et matchs de ses groupes, équipe et club au-dessus compris
-  const [{ data: membres }, { data: groupes }] = await Promise.all([
-    supabase.from("groupe_membres").select("groupe_id").eq("client_id", clientId),
-    supabase.from("groupes").select("id, parent_id"),
-  ]);
-  const parent: Record<string, string | null> = {};
-  (groupes || []).forEach((g: any) => { parent[g.id] = g.parent_id; });
-  const ids = new Set<string>();
-  for (const m of (membres || [])) {
-    for (let g: string | null = m.groupe_id; g && !ids.has(g); g = parent[g] ?? null) ids.add(g);
-  }
-
-  const depuis = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
-  const deGroupe: any[] = [];
-  if (ids.size) {
-    const { data, error } = await supabase.from("groupe_evenements")
-      .select("id, date, heure, type, titre, adversaire, domicile, lieu, duree_min")
-      .in("groupe_id", [...ids]).gte("date", depuis).order("date").limit(1000);
-    if (error) return new Response("Erreur serveur", { status: 500 });
-    for (const e of (data || [])) deGroupe.push({ ...e, titre: e.type === "match" ? titreMatch(e.adversaire, e.domicile) : e.titre });
-  }
-  // Compétition suivie à titre individuel (les matchs d'équipe sont déjà là)
-  const { data: siens } = await supabase.from("matchs_ffr")
-    .select("date_match, heure, equipe_dom, equipe_ext, est_domicile").eq("client_id", clientId).gte("date_match", depuis);
-  const joursMatch = new Set(deGroupe.filter(e => e.type === "match").map(e => e.date));
-  for (const m of (siens || [])) {
-    if (joursMatch.has(m.date_match)) continue;
-    deGroupe.push({
-      id: `ffr-${m.equipe_dom}-${m.equipe_ext}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), date: m.date_match, type: "match", duree_min: 100,
-      heure: /^\d{2}:\d{2}/.test(m.heure || "") ? m.heure : null,
-      titre: titreMatch(m.est_domicile === false ? m.equipe_dom : m.equipe_ext, m.est_domicile),
-    });
-  }
+  const deGroupe = jeton ? await agendaEquipe(supabase, clientId) : [];
+  if (!deGroupe) return new Response("Erreur serveur", { status: 500 });
 
   const ics = generateICS([...(events || []), ...deGroupe], client.prenom || "");
 

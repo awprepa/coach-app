@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { prevenir } from './components/Dialogue'
 import { localDB } from './db'
 
 const _client = createClient(
@@ -262,7 +263,14 @@ async function _applyLocal(table, op, resultData, filters) {
 }
 
 // ── Flush de la queue vers Supabase ──────────────────────────────────────
-export async function _flushQueue() {
+// Un seul envoi à la fois : deux en parallèle créeraient les lignes en double
+let envoiEnCours = null
+export function _flushQueue() {
+  envoiEnCours ||= _envoyerFile().finally(() => { envoiEnCours = null })
+  return envoiEnCours
+}
+
+async function _envoyerFile() {
   const queue = await localDB._sync_queue.orderBy('timestamp').toArray()
   if (!queue.length) return
 
@@ -288,7 +296,14 @@ export async function _flushQueue() {
       }
 
       const { error } = await b
-      if (!error) {
+      // Refus définitif de la base (droits, donnée invalide, déjà existant) :
+      // réessayer n'y changerait rien, et l'action resterait « en attente » à vie.
+      const refus = error && /^(22|23|42|P0|PGRST2)/.test(error.code || '')
+      if (refus) {
+        console.error('[sync] action refusée', item.table, item.operation, error)
+        prevenir(`Une modification faite hors connexion n’a pas pu être enregistrée.\n\n${error.message}`)
+      }
+      if (!error || refus) {
         await localDB._sync_queue.delete(item.id)
         window.dispatchEvent(new CustomEvent('aw:queue-updated'))
       }

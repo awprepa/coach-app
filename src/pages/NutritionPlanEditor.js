@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { datesActivation } from '../utils/plansNutrition'
+import { activerPlan, creerPlan, etatPlan, jsonVersPlan, nombre, remplacerJours, totalRepas } from '../utils/plansNutrition'
+import { confirmer, informer, prevenir, quitterSaisie } from '../components/Dialogue'
 
 // ─── Prompt maître IA ─────────────────────────────────────────────────────────
 export const MASTER_PROMPT = `Tu es un diététicien expert en nutrition sportive. Génère un plan nutritionnel complet au format JSON strict.
@@ -69,8 +70,11 @@ function validateJSON(obj) {
   if (!obj || typeof obj !== 'object') return 'Le JSON doit être un objet'
   if (!obj.nom || typeof obj.nom !== 'string') return "Champ 'nom' manquant ou invalide"
   if (!Array.isArray(obj.jours) || obj.jours.length === 0) return "Champ 'jours' manquant ou vide"
+  const vus = new Set()
   for (const [i, jour] of obj.jours.entries()) {
-    if (!jour.jour_numero) return `Jour ${i + 1} : champ 'jour_numero' manquant`
+    if (!Number.isInteger(jour.jour_numero) || jour.jour_numero < 1 || jour.jour_numero > 7) return `Jour ${i + 1} : 'jour_numero' doit aller de 1 à 7`
+    if (vus.has(jour.jour_numero)) return `Le jour ${jour.jour_numero} est en double`
+    vus.add(jour.jour_numero)
     if (!jour.label) return `Jour ${i + 1} : champ 'label' manquant`
     if (!VALID_JOUR_TYPE.includes(jour.type_jour)) return `Jour ${i + 1} : 'type_jour' invalide (${jour.type_jour})`
     if (!Array.isArray(jour.repas)) return `Jour ${i + 1} : champ 'repas' manquant`
@@ -78,6 +82,7 @@ function validateJSON(obj) {
       if (!VALID_TYPES.includes(repas.type)) return `Jour ${i + 1} repas ${j + 1} : 'type' invalide (${repas.type})`
       if (!repas.nom) return `Jour ${i + 1} repas ${j + 1} : champ 'nom' manquant`
       if (!Array.isArray(repas.aliments)) return `Jour ${i + 1} repas ${j + 1} : 'aliments' manquant`
+      if (repas.aliments.some(a => !a?.nom)) return `Jour ${i + 1} repas ${j + 1} : un aliment n'a pas de nom`
     }
   }
   return null
@@ -109,7 +114,7 @@ export default function NutritionPlanEditor() {
   const navigate = useNavigate()
   const isNew = planId === 'new'
 
-  const [tab, setTab] = useState(isNew ? 'import' : 'import')
+  const [tab, setTab] = useState(isNew ? 'import' : 'edit')
   const [plan, setPlan] = useState(null)
   const [client, setClient] = useState(null)
   const [loading, setLoading] = useState(!isNew)
@@ -123,14 +128,14 @@ export default function NutritionPlanEditor() {
   const [jsonError, setJsonError] = useState(null)
   const [jsonPreview, setJsonPreview] = useState(null)
   const [importing, setImporting] = useState(false)
-  const [importDone, setImportDone] = useState(false)
 
   // Edition
   const [days, setDays] = useState([])
   const [loadingDays, setLoadingDays] = useState(false)
   const [expandedDay, setExpandedDay] = useState(null)
   const [editingFood, setEditingFood] = useState(null) // { mealId, food }
-  const [editingMeal, setEditingMeal] = useState(null) // { dayId, meal }
+  const [editingMeal, setEditingMeal] = useState(null) // { day, meal } ; meal null = nouveau repas
+  const [editingDay, setEditingDay] = useState(null)   // jour ; sans id = nouveau jour
 
   // Copie du prompt
   const [promptCopied, setPromptCopied] = useState(false)
@@ -142,20 +147,23 @@ export default function NutritionPlanEditor() {
       return
     }
     async function loadPlan() {
-      const { data: p } = await supabase.from('nutrition_plans').select('*').eq('id', planId).single()
-      if (!p) { navigate(-1); return }
-      setPlan(p)
-      setForm({
-        nom: p.nom || '', description: p.description || '',
-        date_debut: p.date_debut || '', date_fin: p.date_fin || '',
-        objectif_kcal: p.objectif_kcal || '', objectif_prot: p.objectif_prot || '',
-        objectif_carbs: p.objectif_carbs || '', objectif_fat: p.objectif_fat || '',
-      })
+      const p = await chargerPlan(planId)
+      if (!p) return
       loadClient(p.client_id)
       setLoading(false)
     }
     loadPlan()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planId, isNew, clientId])
+
+  // Lit le plan et remet le formulaire à jour avec lui
+  async function chargerPlan(id) {
+    const { data: p, error } = await supabase.from('nutrition_plans').select('*').eq('id', id).maybeSingle()
+    if (!p) { await prevenir(error ? 'Le plan n’a pas pu être chargé.\n\n' + error.message : 'Ce plan n’existe plus.'); navigate(-1); return null }
+    setPlan(p)
+    setForm(Object.fromEntries(['nom', 'description', 'date_debut', 'date_fin', 'objectif_kcal', 'objectif_prot', 'objectif_carbs', 'objectif_fat'].map(k => [k, p[k] ?? ''])))
+    return p
+  }
 
   async function loadClient(id) {
     const { data: c } = await supabase.from('clients').select('id, prenom, nom').eq('id', id).single()
@@ -164,26 +172,26 @@ export default function NutritionPlanEditor() {
 
   // ── Chargement des jours (tab Édition) ───────────────────────────────────
   const loadDays = useCallback(async (pid) => {
-    setLoadingDays(true)
-    const { data: daysData } = await supabase
+    const { data: daysData, error } = await supabase
       .from('nutrition_plan_days')
       .select(`*, nutrition_plan_meals(*, nutrition_plan_foods(*))`)
       .eq('plan_id', pid)
       .order('jour_numero')
-    setDays(daysData || [])
+    if (error) prevenir('Les jours du plan n’ont pas pu être chargés.\n\n' + error.message)
+    else setDays(daysData || [])
     setLoadingDays(false)
   }, [])
 
   useEffect(() => {
-    if (tab === 'edit' && plan) loadDays(plan.id)
-  }, [tab, plan, loadDays])
+    if (tab === 'edit' && plan?.id) { setLoadingDays(true); loadDays(plan.id) }
+  }, [tab, plan?.id, loadDays])
 
   // ── Validation JSON ───────────────────────────────────────────────────────
   function handleValidateJSON() {
     setJsonError(null)
     setJsonPreview(null)
     let parsed
-    try { parsed = JSON.parse(jsonText.trim()) } catch (e) { setJsonError('JSON invalide : ' + e.message); return }
+    try { parsed = JSON.parse(jsonText.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')) } catch (e) { setJsonError('JSON invalide : ' + e.message); return }
     const err = validateJSON(parsed)
     if (err) { setJsonError(err); return }
     setJsonPreview(parsed)
@@ -191,119 +199,79 @@ export default function NutritionPlanEditor() {
 
   // ── Import JSON → Supabase ────────────────────────────────────────────────
   async function handleImport() {
-    if (!jsonPreview) return
+    if (!jsonPreview || importing) return
+    const { champs, jours } = jsonVersPlan(jsonPreview)
+    if (!isNew && !await confirmer(`Remplacer tout le contenu de « ${plan.nom} » ?\n\nSes jours et ses repas actuels seront effacés, et les repas déjà cochés par ${client?.prenom || 'le client'} ne compteront plus dans son suivi. Pour garder l’historique, crée plutôt un nouveau plan.`, { action: 'Remplacer', danger: true })) return
     setImporting(true)
-
-    const cid = isNew ? clientId : plan?.client_id
-
-    // 1. Créer ou mettre à jour le plan
-    let planId_
-    if (isNew) {
-      const { data: newPlan, error } = await supabase.from('nutrition_plans').insert({
-        client_id: cid,
-        nom: jsonPreview.nom,
-        description: jsonPreview.description || null,
-        objectif_kcal: jsonPreview.objectif_kcal_base || null,
-        objectif_prot: jsonPreview.objectif_prot || null,
-        objectif_carbs: jsonPreview.objectif_carbs || null,
-        objectif_fat: jsonPreview.objectif_fat || null,
-        statut: 'brouillon',
-      }).select().single()
-      if (error) { alert(error.message); setImporting(false); return }
-      planId_ = newPlan.id
-      setPlan(newPlan)
-    } else {
-      // Supprimer les anciens jours (cascade supprime meals+foods)
-      await supabase.from('nutrition_plan_days').delete().eq('plan_id', plan.id)
-      await supabase.from('nutrition_plans').update({
-        nom: jsonPreview.nom,
-        description: jsonPreview.description || null,
-        objectif_kcal: jsonPreview.objectif_kcal_base || null,
-        objectif_prot: jsonPreview.objectif_prot || null,
-        objectif_carbs: jsonPreview.objectif_carbs || null,
-        objectif_fat: jsonPreview.objectif_fat || null,
-      }).eq('id', plan.id)
-      planId_ = plan.id
-    }
-
-    // 2. Insérer les jours
-    for (const jour of jsonPreview.jours) {
-      const { data: dayRow } = await supabase.from('nutrition_plan_days').insert({
-        plan_id: planId_,
-        jour_numero: jour.jour_numero,
-        label: jour.label,
-        type_jour: jour.type_jour || 'standard',
-        objectif_kcal: jour.objectif_kcal || null,
-      }).select().single()
-      if (!dayRow) continue
-
-      // 3. Insérer les repas
-      for (const [idx, repas] of (jour.repas || []).entries()) {
-        const { data: mealRow } = await supabase.from('nutrition_plan_meals').insert({
-          day_id: dayRow.id,
-          meal_type: repas.type,
-          nom: repas.nom,
-          ordre: idx,
-          kcal: repas.kcal || null,
-          prot_g: repas.prot_g || null,
-          carbs_g: repas.carbs_g || null,
-          fat_g: repas.fat_g || null,
-          recette: repas.recette || null,
-          notes: repas.notes || null,
-        }).select().single()
-        if (!mealRow) continue
-
-        // 4. Insérer les aliments
-        const foods = (repas.aliments || []).map((a, i) => ({
-          meal_id: mealRow.id,
-          nom: a.nom,
-          quantite_g: a.quantite_g || null,
-          kcal: a.kcal || null,
-          prot_g: a.prot_g || null,
-          carbs_g: a.carbs_g || null,
-          fat_g: a.fat_g || null,
-          fibre_g: a.fibre_g || null,
-          ordre: i,
-        }))
-        if (foods.length > 0) await supabase.from('nutrition_plan_foods').insert(foods)
+    try {
+      if (isNew) {
+        const cree = await creerPlan({ ...champs, client_id: clientId }, jours)
+        informer('Plan importé')
+        navigate(`/nutrition/plan/${cree.id}`, { replace: true })
+        setTab('edit')
+      } else {
+        await remplacerJours(plan, champs, jours)
+        await chargerPlan(plan.id)
+        setTab('edit')
+        informer('Plan importé')
       }
+      setJsonPreview(null)
+      setJsonText('')
+    } catch (e) {
+      prevenir('Le plan n’a pas été importé.\n\n' + e.message)
     }
-
     setImporting(false)
-    setImportDone(true)
-    setJsonPreview(null)
-    setJsonText('')
-    if (isNew) navigate(`/nutrition/plan/${planId_}`, { replace: true })
-    else { loadDays(plan.id); setTab('edit') }
+  }
+
+  // Sans IA : sept jours vides, à remplir à la main
+  async function planVide() {
+    if (importing) return
+    setImporting(true)
+    try {
+      const cree = await creerPlan({ client_id: clientId, nom: 'Nouveau plan' }, Array.from({ length: 7 }, (_, i) => ({ jour_numero: i + 1, label: `Jour ${i + 1}` })))
+      navigate(`/nutrition/plan/${cree.id}`, { replace: true })
+      setTab('edit')
+    } catch (e) { prevenir('Le plan n’a pas été créé.\n\n' + e.message) }
+    setImporting(false)
   }
 
   // ── Sauvegarder les infos du plan ─────────────────────────────────────────
   async function savePlanInfo() {
-    if (!plan) return
+    if (!plan || saving) return
+    if (!form.nom.trim()) { prevenir('Donne un nom au plan.'); return }
+    if (form.date_debut && form.date_fin && form.date_fin < form.date_debut) { prevenir('La fin ne peut pas être avant le début.'); return }
     setSaving(true)
-    await supabase.from('nutrition_plans').update({
-      nom: form.nom,
+    const { error } = await supabase.from('nutrition_plans').update({
+      nom: form.nom.trim(),
       description: form.description || null,
       date_debut: form.date_debut || null,
       date_fin: form.date_fin || null,
-      objectif_kcal: form.objectif_kcal ? Number(form.objectif_kcal) : null,
-      objectif_prot: form.objectif_prot ? Number(form.objectif_prot) : null,
-      objectif_carbs: form.objectif_carbs ? Number(form.objectif_carbs) : null,
-      objectif_fat: form.objectif_fat ? Number(form.objectif_fat) : null,
+      objectif_kcal: nombre(form.objectif_kcal, 0), objectif_prot: nombre(form.objectif_prot, 0),
+      objectif_carbs: nombre(form.objectif_carbs, 0), objectif_fat: nombre(form.objectif_fat, 0),
     }).eq('id', plan.id)
-    setPlan(p => ({ ...p, ...form }))
     setSaving(false)
+    if (error) { prevenir('Les infos n’ont pas été enregistrées.\n\n' + error.message); return }
+    informer('Enregistré')
+    chargerPlan(plan.id)
   }
 
   // ── Changer le statut ─────────────────────────────────────────────────────
   async function changeStatut(statut) {
-    if (!plan) return
-    // Dates prises dans le formulaire (même pas encore enregistrées)
-    const saisies = { date_debut: form.date_debut || null, date_fin: form.date_fin || null }
-    const dates = statut === 'actif' ? (datesActivation(saisies, client?.prenom) || saisies) : null
-    await supabase.from('nutrition_plans').update({ statut, ...dates }).eq('id', plan.id)
-    setPlan(p => ({ ...p, statut, ...dates }))
-    if (dates) setForm(f => ({ ...f, date_debut: dates.date_debut, date_fin: dates.date_fin || '' }))
+    if (!plan || statut === plan.statut) return
+    try {
+      let champs = { statut }
+      if (statut === 'actif') {
+        // Dates prises dans le formulaire (même pas encore enregistrées)
+        champs = await activerPlan({ ...plan, date_debut: form.date_debut || null, date_fin: form.date_fin || null }, client?.prenom)
+        if (!champs) return
+      } else {
+        if (plan.statut === 'actif' && !await confirmer(`${statut === 'archive' ? 'Archiver' : 'Remettre en brouillon'} ce plan ?\n\n${client?.prenom || 'Le client'} ne le verra plus.`, { action: statut === 'archive' ? 'Archiver' : 'Remettre en brouillon' })) return
+        const { error } = await supabase.from('nutrition_plans').update(champs).eq('id', plan.id)
+        if (error) throw new Error(error.message)
+      }
+      setPlan(p => ({ ...p, ...champs }))
+      if (statut === 'actif') setForm(f => ({ ...f, date_debut: champs.date_debut, date_fin: champs.date_fin || '' }))
+    } catch (e) { prevenir('Le statut n’a pas été changé comme prévu.\n\n' + e.message) }
   }
 
   // ── Copier le prompt ──────────────────────────────────────────────────────
@@ -314,35 +282,86 @@ export default function NutritionPlanEditor() {
     })
   }
 
-  // ── Edition d'un aliment ──────────────────────────────────────────────────
+  // ── Edition du contenu ────────────────────────────────────────────────────
+  // Chaque écriture renvoie true si elle a réussi ; la fenêtre ne se ferme
+  // qu'à cette condition, pour ne rien perdre de ce qui a été tapé.
+  async function ecrire(requete, echec) {
+    const { error } = await requete
+    if (error) prevenir(`${echec}\n\n${error.message}`)
+    return !error
+  }
+
+  // Les totaux d'un repas suivent ses aliments
+  async function recalculer(mealId) {
+    const { data, error } = await supabase.from('nutrition_plan_foods').select('kcal, prot_g, carbs_g, fat_g').eq('meal_id', mealId)
+    if (!error && data.length) await ecrire(supabase.from('nutrition_plan_meals').update(totalRepas(data)).eq('id', mealId), 'Le total du repas n’a pas été mis à jour.')
+    loadDays(plan.id)
+  }
+
   async function saveFood(mealId, food) {
-    if (food.id) {
-      await supabase.from('nutrition_plan_foods').update({
-        nom: food.nom, quantite_g: food.quantite_g || null,
-        kcal: food.kcal || null, prot_g: food.prot_g || null,
-        carbs_g: food.carbs_g || null, fat_g: food.fat_g || null,
-      }).eq('id', food.id)
+    const champs = { nom: food.nom.trim(), quantite_g: nombre(food.quantite_g), kcal: nombre(food.kcal, 0), prot_g: nombre(food.prot_g), carbs_g: nombre(food.carbs_g), fat_g: nombre(food.fat_g) }
+    const repas = days.flatMap(d => d.nutrition_plan_meals || []).find(m => m.id === mealId)
+    const ordre = Math.max(-1, ...(repas?.nutrition_plan_foods || []).map(f => f.ordre ?? 0)) + 1
+    const ok = await ecrire(food.id
+      ? supabase.from('nutrition_plan_foods').update(champs).eq('id', food.id)
+      : supabase.from('nutrition_plan_foods').insert({ meal_id: mealId, ordre, ...champs }), 'L’aliment n’a pas été enregistré.')
+    if (!ok) return
+    setEditingFood(null)
+    recalculer(mealId)
+  }
+
+  async function deleteFood(food, mealId) {
+    if (!await confirmer(`Supprimer « ${food.nom} » ?`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('nutrition_plan_foods').delete().eq('id', food.id), 'L’aliment n’a pas été supprimé.')) return
+    setEditingFood(null)
+    recalculer(mealId)
+  }
+
+  async function saveMeal(day, meal, f) {
+    const champs = { nom: f.nom.trim(), meal_type: f.meal_type, recette: f.recette.trim() || null, notes: f.notes.trim() || null }
+    // Un repas sans aliments garde les valeurs tapées ici
+    if (!meal?.nutrition_plan_foods?.length) Object.assign(champs, { kcal: nombre(f.kcal, 0), prot_g: nombre(f.prot_g), carbs_g: nombre(f.carbs_g), fat_g: nombre(f.fat_g) })
+    if (meal) {
+      if (!await ecrire(supabase.from('nutrition_plan_meals').update(champs).eq('id', meal.id), 'Le repas n’a pas été enregistré.')) return
     } else {
-      await supabase.from('nutrition_plan_foods').insert({ meal_id: mealId, ...food })
+      // Placé après les repas du même moment de la journée, ou d'avant
+      const rang = t => VALID_TYPES.indexOf(t)
+      const repas = (day.nutrition_plan_meals || []).slice().sort((a, b) => a.ordre - b.ordre)
+      const place = repas.reduce((p, m, i) => rang(m.meal_type) <= rang(f.meal_type) ? i + 1 : p, 0)
+      if (!await ecrire(supabase.from('nutrition_plan_meals').insert({ day_id: day.id, ordre: place, ...champs }), 'Le repas n’a pas été ajouté.')) return
+      for (const [i, m] of repas.entries()) {
+        const ordre = i < place ? i : i + 1
+        if (m.ordre !== ordre && !await ecrire(supabase.from('nutrition_plan_meals').update({ ordre }).eq('id', m.id), 'L’ordre des repas n’a pas été mis à jour.')) break
+      }
     }
-    loadDays(plan.id)
-    setEditingFood(null)
-  }
-
-  async function deleteFood(foodId) {
-    await supabase.from('nutrition_plan_foods').delete().eq('id', foodId)
-    loadDays(plan.id)
-    setEditingFood(null)
-  }
-
-  // ── Edition d'un repas ────────────────────────────────────────────────────
-  async function saveMeal(meal) {
-    await supabase.from('nutrition_plan_meals').update({
-      nom: meal.nom, recette: meal.recette || null, notes: meal.notes || null,
-    }).eq('id', meal.id)
-    loadDays(plan.id)
     setEditingMeal(null)
+    loadDays(plan.id)
   }
+
+  async function deleteMeal(meal) {
+    if (!await confirmer(`Supprimer le repas « ${meal.nom} » ?\n\nSes aliments et sa recette seront effacés, et il disparaîtra du suivi de ${client?.prenom || 'ce client'}.`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('nutrition_plan_meals').delete().eq('id', meal.id), 'Le repas n’a pas été supprimé.')) return
+    setEditingMeal(null)
+    loadDays(plan.id)
+  }
+
+  async function saveDay(day, f) {
+    const champs = { label: f.label.trim(), type_jour: f.type_jour, objectif_kcal: nombre(f.objectif_kcal, 0) }
+    const ok = await ecrire(day.id
+      ? supabase.from('nutrition_plan_days').update(champs).eq('id', day.id)
+      : supabase.from('nutrition_plan_days').insert({ plan_id: plan.id, jour_numero: day.jour_numero, ...champs }), 'Le jour n’a pas été enregistré.')
+    if (!ok) return
+    setEditingDay(null)
+    loadDays(plan.id)
+  }
+
+  async function deleteDay(day) {
+    if (!await confirmer(`Supprimer le jour ${day.jour_numero} ?\n\nSes ${(day.nutrition_plan_meals || []).length} repas seront effacés. ${client?.prenom || 'Le client'} n’aura aucun repas prévu ce jour-là.`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('nutrition_plan_days').delete().eq('id', day.id), 'Le jour n’a pas été supprimé.')) return
+    setEditingDay(null)
+    loadDays(plan.id)
+  }
+  const jourManquant = [1, 2, 3, 4, 5, 6, 7].find(n => !days.some(d => d.jour_numero === n))
 
   // ─────────────────────────────────────────────────────────────────────────
   if (loading) return <div style={{ textAlign: 'center', padding: '3rem', color: '#6b7280', fontFamily: 'system-ui' }}>Chargement…</div>
@@ -369,7 +388,7 @@ export default function NutritionPlanEditor() {
                 <h1 style={{ ...S.title, marginBottom: 4 }}>{plan?.nom || 'Plan sans nom'}</h1>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {client && <span style={{ fontSize: '0.8rem', color: '#6b7280', fontWeight: 500 }}>{client.prenom} {client.nom}</span>}
-                  {plan?.date_debut && <span style={{ fontSize: '0.73rem', color: '#6b7280' }}>• {formatDate(plan.date_debut)}{plan.date_fin ? ` → ${formatDate(plan.date_fin)}` : ''}</span>}
+                  {plan?.date_debut && <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>• {formatDate(plan.date_debut)}{plan.date_fin ? ` → ${formatDate(plan.date_fin)}` : ''}</span>}
                 </div>
               </>
             )}
@@ -382,9 +401,9 @@ export default function NutritionPlanEditor() {
                 <button key={s} onClick={() => changeStatut(s)} style={{
                   ...S.statutBtn,
                   background: planStatut === s ? '#1a1a1a' : '#f3f4f6',
-                  color: planStatut === s ? 'white' : '#6b7280',
+                  color: planStatut === s ? '#e4f816' : '#4b5563',
                 }}>
-                  {s === 'brouillon' ? 'Brouillon' : s === 'actif' ? 'Actif' : 'Archivé'}
+                  {s === 'brouillon' ? 'Brouillon' : s === 'archive' ? 'Archivé' : planStatut === 'actif' ? etatPlan(plan) : 'Actif'}
                 </button>
               ))}
             </div>
@@ -426,7 +445,7 @@ export default function NutritionPlanEditor() {
               ))}
             </div>
             <button onClick={savePlanInfo} disabled={saving} style={S.saveBtn}>
-              {saving ? 'Sauvegarde…' : '✓ Enregistrer les infos'}
+              {saving ? 'Enregistrement…' : 'Enregistrer les infos'}
             </button>
           </div>
         )}
@@ -434,14 +453,14 @@ export default function NutritionPlanEditor() {
         {/* ── Onglets ─────────────────────────────────────────────────── */}
         <div style={S.tabs}>
           {[
-            { key: 'import', label: 'Import IA' },
             ...(!isNew ? [{ key: 'edit', label: 'Édition' }] : []),
+            { key: 'import', label: 'Import IA' },
             { key: 'prompt', label: 'Prompt IA' },
           ].map(t => (
             <button key={t.key} onClick={() => setTab(t.key)} style={{
               ...S.tab,
               background: tab === t.key ? '#1a1a1a' : 'white',
-              color: tab === t.key ? 'white' : '#6b7280',
+              color: tab === t.key ? '#e4f816' : '#4b5563',
               borderColor: tab === t.key ? '#1a1a1a' : '#e5e7eb',
             }}>
               {t.label}
@@ -454,12 +473,11 @@ export default function NutritionPlanEditor() {
         {/* ══════════════════════════════════════════════════════════════ */}
         {tab === 'import' && (
           <div>
-            {importDone && (
-              <div style={{ background: '#dcfce7', border: '1.5px solid #86efac', borderRadius: 12, padding: '0.75rem 1rem', marginBottom: '1rem', fontSize: '0.85rem', fontWeight: 700, color: '#166534' }}>
-                ✓ Plan importé avec succès ! Tu peux maintenant l'éditer dans l'onglet Édition.
-              </div>
+            {isNew && (
+              <p style={{ fontSize: '0.83rem', color: '#6b7280', margin: '0 0 1rem' }}>
+                Tu préfères tout écrire toi-même ? <button onClick={planVide} disabled={importing} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: '#374151', textDecoration: 'underline', cursor: 'pointer' }}>Partir d’un plan vide</button>
+              </p>
             )}
-
             <p style={{ fontSize: '0.83rem', color: '#6b7280', marginBottom: '0.75rem', lineHeight: 1.5 }}>
               Génère un plan dans ChatGPT ou Claude avec le prompt de l'onglet "Prompt IA", puis colle le JSON ici.
             </p>
@@ -474,7 +492,7 @@ export default function NutritionPlanEditor() {
 
             {jsonError && (
               <div style={{ background: '#fee2e2', border: '1.5px solid #fca5a5', borderRadius: 10, padding: '0.65rem 1rem', marginBottom: '0.75rem', fontSize: '0.8rem', color: '#dc2626', fontWeight: 600 }}>
-                ✕ {jsonError}
+                {jsonError}
               </div>
             )}
 
@@ -490,7 +508,7 @@ export default function NutritionPlanEditor() {
               <div style={S.previewCard}>
                 <div style={S.previewHeader}>
                   <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    ✓ JSON valide — Aperçu
+                    JSON valide, aperçu
                   </span>
                 </div>
                 <div style={{ padding: '1rem' }}>
@@ -503,7 +521,7 @@ export default function NutritionPlanEditor() {
                       jsonPreview.objectif_carbs && `G ${jsonPreview.objectif_carbs}g`,
                       jsonPreview.objectif_fat && `L ${jsonPreview.objectif_fat}g`,
                     ].filter(Boolean).map((v, i) => (
-                      <span key={i} style={{ fontSize: '0.72rem', fontWeight: 700, background: '#f3f4f6', padding: '3px 10px', borderRadius: 20, color: '#374151' }}>{v}</span>
+                      <span key={i} style={{ fontSize: '0.75rem', fontWeight: 700, background: '#f3f4f6', padding: '3px 10px', borderRadius: 20, color: '#374151' }}>{v}</span>
                     ))}
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -516,7 +534,7 @@ export default function NutritionPlanEditor() {
                         </div>
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                           {jour.repas.map((r, i) => (
-                            <span key={i} style={{ fontSize: '0.68rem', background: 'white', border: '1px solid #e5e7eb', padding: '2px 8px', borderRadius: 10, color: '#6b7280', fontWeight: 600 }}>
+                            <span key={i} style={{ fontSize: '0.75rem', background: 'white', border: '1px solid #e5e7eb', padding: '2px 8px', borderRadius: 10, color: '#6b7280', fontWeight: 600 }}>
                               {MEAL_LABELS[r.type] || r.type} · {r.aliments?.length || 0} aliments
                             </span>
                           ))}
@@ -526,7 +544,7 @@ export default function NutritionPlanEditor() {
                   </div>
                 </div>
                 <div style={{ padding: '0 1rem 1rem' }}>
-                  <button onClick={handleImport} disabled={importing} style={{ ...S.saveBtn, width: '100%', background: '#16a34a' }}>
+                  <button onClick={handleImport} disabled={importing} style={{ ...S.saveBtn, width: '100%' }}>
                     {importing ? 'Importation en cours…' : `Importer ce plan (${jsonPreview.jours.length} jours)`}
                   </button>
                 </div>
@@ -544,7 +562,7 @@ export default function NutritionPlanEditor() {
               <div style={{ textAlign: 'center', color: '#6b7280', padding: '2rem 0' }}>Chargement…</div>
             ) : days.length === 0 ? (
               <div style={{ textAlign: 'center', color: '#6b7280', padding: '2rem 0' }}>
-                Aucun jour défini. Importe d'abord un JSON via l'onglet "Import IA".
+                Aucun jour pour l’instant. Ajoute-les ici, ou importe un plan dans l’onglet « Import IA ».
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -555,10 +573,14 @@ export default function NutritionPlanEditor() {
                     expanded={expandedDay === day.id}
                     onToggle={() => setExpandedDay(expandedDay === day.id ? null : day.id)}
                     onEditFood={(mealId, food) => setEditingFood({ mealId, food })}
-                    onEditMeal={(meal) => setEditingMeal({ meal })}
+                    onEditMeal={(meal) => setEditingMeal({ day, meal })}
+                    onEditDay={() => setEditingDay(day)}
                   />
                 ))}
               </div>
+            )}
+            {!loadingDays && jourManquant && (
+              <button onClick={() => setEditingDay({ jour_numero: jourManquant })} style={{ ...S.cancelBtn, marginTop: 10 }}>+ Ajouter le jour {jourManquant}</button>
             )}
           </div>
         )}
@@ -577,17 +599,17 @@ export default function NutritionPlanEditor() {
                   Copie ce prompt dans ChatGPT ou Claude, remplis le profil du client, et colle le JSON résultant dans l'onglet "Import IA".
                 </p>
               </div>
-              <button onClick={copyPrompt} style={{ ...S.saveBtn, flexShrink: 0, marginLeft: 12, background: promptCopied ? '#16a34a' : '#1a1a1a' }}>
-                {promptCopied ? '✓ Copié !' : 'Copier'}
+              <button onClick={copyPrompt} style={{ ...S.saveBtn, flexShrink: 0, marginLeft: 12 }}>
+                {promptCopied ? 'Copié' : 'Copier'}
               </button>
             </div>
             <div style={S.promptBox}>
-              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.72rem', lineHeight: 1.6, color: '#374151', fontFamily: 'Menlo, Monaco, "Courier New", monospace' }}>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.75rem', lineHeight: 1.6, color: '#374151', fontFamily: 'Menlo, Monaco, "Courier New", monospace' }}>
                 {MASTER_PROMPT}
               </pre>
             </div>
-            <button onClick={copyPrompt} style={{ ...S.saveBtn, width: '100%', marginTop: '0.75rem', background: promptCopied ? '#16a34a' : '#1a1a1a' }}>
-              {promptCopied ? '✓ Prompt copié dans le presse-papier !' : 'Copier le prompt complet'}
+            <button onClick={copyPrompt} style={{ ...S.saveBtn, width: '100%', marginTop: '0.75rem' }}>
+              {promptCopied ? 'Prompt copié' : 'Copier le prompt complet'}
             </button>
           </div>
         )}
@@ -608,16 +630,20 @@ export default function NutritionPlanEditor() {
       {editingMeal && (
         <MealEditModal
           meal={editingMeal.meal}
-          onSave={saveMeal}
+          onSave={f => saveMeal(editingMeal.day, editingMeal.meal, f)}
+          onDelete={() => deleteMeal(editingMeal.meal)}
           onClose={() => setEditingMeal(null)}
         />
+      )}
+      {editingDay && (
+        <DayEditModal day={editingDay} onSave={f => saveDay(editingDay, f)} onDelete={() => deleteDay(editingDay)} onClose={() => setEditingDay(null)} />
       )}
     </div>
   )
 }
 
 // ─── Accordion jour ───────────────────────────────────────────────────────────
-function DayAccordion({ day, expanded, onToggle, onEditFood, onEditMeal }) {
+function DayAccordion({ day, expanded, onToggle, onEditFood, onEditMeal, onEditDay }) {
   const tc = TYPE_JOUR_CONFIG[day.type_jour] || TYPE_JOUR_CONFIG.standard
   const totalKcal = (day.nutrition_plan_meals || []).reduce((s, m) => s + (m.kcal || 0), 0)
 
@@ -628,7 +654,7 @@ function DayAccordion({ day, expanded, onToggle, onEditFood, onEditMeal }) {
           <div style={{ width: 8, height: 8, borderRadius: '50%', background: tc.color, flexShrink: 0 }} />
           <div>
             <span style={{ fontWeight: 800, fontSize: '0.9rem', color: '#1a1a1a' }}>J{day.jour_numero} — {day.label}</span>
-            <div style={{ fontSize: '0.7rem', color: '#6b7280', marginTop: 1 }}>
+            <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 1 }}>
               {tc.label} · {(day.nutrition_plan_meals || []).length} repas
               {totalKcal > 0 && ` · ${totalKcal} kcal`}
             </div>
@@ -651,6 +677,10 @@ function DayAccordion({ day, expanded, onToggle, onEditFood, onEditMeal }) {
                 <MealBlock key={meal.id} meal={meal} onEditFood={onEditFood} onEditMeal={onEditMeal} />
               ))
           )}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button onClick={() => onEditMeal(null)} style={S.cancelBtn}>+ Ajouter un repas</button>
+            <button onClick={onEditDay} style={S.cancelBtn}>Modifier ce jour</button>
+          </div>
         </div>
       )}
     </div>
@@ -665,8 +695,8 @@ function MealBlock({ meal, onEditFood, onEditMeal }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
         <div>
           <span style={{ fontWeight: 700, fontSize: '0.83rem', color: '#1a1a1a' }}>{MEAL_LABELS[meal.meal_type]} — {meal.nom}</span>
-          <div style={{ fontSize: '0.68rem', color: '#6b7280', marginTop: 1 }}>
-            {[meal.kcal && `${meal.kcal} kcal`, meal.prot_g && `P ${meal.prot_g}g`, meal.carbs_g && `G ${meal.carbs_g}g`, meal.fat_g && `L ${meal.fat_g}g`].filter(Boolean).join(' · ')}
+          <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 1 }}>
+            {[meal.kcal && `${meal.kcal} kcal`, meal.prot_g && `P ${virgule(meal.prot_g)} g`, meal.carbs_g && `G ${virgule(meal.carbs_g)} g`, meal.fat_g && `L ${virgule(meal.fat_g)} g`].filter(Boolean).join(' · ')}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 5 }}>
@@ -677,18 +707,18 @@ function MealBlock({ meal, onEditFood, onEditMeal }) {
               </svg>
             </button>
           )}
-          <button onClick={() => onEditMeal(meal)} style={S.smallBtn} title="Modifier repas">
+          <button onClick={() => onEditMeal(meal)} style={S.smallBtn} title="Modifier le repas" aria-label="Modifier le repas">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
             </svg>
           </button>
-          <button onClick={() => onEditFood(meal.id, null)} style={{ ...S.smallBtn, background: '#f0fdf4', color: '#16a34a' }} title="Ajouter aliment">+</button>
+          <button onClick={() => onEditFood(meal.id, null)} style={{ ...S.smallBtn, background: '#f0fdf4', color: '#16a34a' }} title="Ajouter un aliment" aria-label="Ajouter un aliment">+</button>
         </div>
       </div>
 
       {showRecette && meal.recette && (
-        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '0.5rem 0.75rem', marginBottom: 6, fontSize: '0.73rem', color: '#92400e', lineHeight: 1.5 }}>
+        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '0.5rem 0.75rem', marginBottom: 6, fontSize: '0.75rem', color: '#92400e', lineHeight: 1.5 }}>
           {meal.recette}
         </div>
       )}
@@ -696,8 +726,8 @@ function MealBlock({ meal, onEditFood, onEditMeal }) {
       {(meal.nutrition_plan_foods || []).sort((a, b) => a.ordre - b.ordre).map(food => (
         <div role="button" tabIndex={0} key={food.id} style={S.foodRow} onClick={() => onEditFood(meal.id, food)}>
           <span style={{ fontWeight: 600, fontSize: '0.78rem', color: '#374151', flex: 1 }}>{food.nom}</span>
-          <span style={{ fontSize: '0.68rem', color: '#6b7280' }}>
-            {food.quantite_g ? `${food.quantite_g}g` : ''}{food.kcal ? ` · ${food.kcal} kcal` : ''}
+          <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+            {food.quantite_g ? `${virgule(food.quantite_g)} g` : ''}{food.kcal ? ` · ${food.kcal} kcal` : ''}
           </span>
         </div>
       ))}
@@ -705,86 +735,76 @@ function MealBlock({ meal, onEditFood, onEditMeal }) {
   )
 }
 
-// ─── Modal édition aliment ────────────────────────────────────────────────────
-function FoodEditModal({ mealId, food, onSave, onDelete, onClose }) {
-  const isNew = !food?.id
-  const [f, setF] = useState({
-    nom: food?.nom || '', quantite_g: food?.quantite_g || '', kcal: food?.kcal || '',
-    prot_g: food?.prot_g || '', carbs_g: food?.carbs_g || '', fat_g: food?.fat_g || '',
-  })
-
+// ─── Fenêtres de saisie ───────────────────────────────────────────────────────
+// `champs` : [clé, libellé, options]. La fenêtre garde ce qui est tapé si
+// l'enregistrement échoue, et demande avant de se fermer si quelque chose a changé.
+function Fenetre({ titre, depart, champs, nouveau, onSave, onDelete, onClose, note }) {
+  const [f, setF] = useState(depart)
+  const [envoi, setEnvoi] = useState(false)
+  const fermer = () => quitterSaisie(JSON.stringify(f) !== JSON.stringify(depart), onClose)
+  const obligatoire = champs[0][0]
+  async function valider() {
+    if (envoi) return
+    if (!f[obligatoire].trim()) { prevenir('Indique un nom.'); return }
+    const faux = champs.find(([k, , o]) => o?.nombre && String(f[k]).trim() && nombre(f[k]) == null)
+    if (faux) { prevenir(`« ${f[faux[0]]} » n’est pas un nombre (${faux[1]}).`); return }
+    setEnvoi(true)
+    await onSave(f)
+    setEnvoi(false)
+  }
   return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={e => e.stopPropagation()}>
-        <div style={{ width: 36, height: 4, background: '#e5e7eb', borderRadius: 999, margin: '0 auto 1rem' }} />
-        <p style={{ fontWeight: 800, fontSize: '1rem', margin: '0 0 1rem', color: '#1a1a1a' }}>
-          {isNew ? '+ Ajouter un aliment' : 'Modifier l\'aliment'}
-        </p>
+    <div style={S.overlay} onClick={fermer}>
+      <div role="dialog" aria-modal="true" aria-label={titre} style={S.sheet} onClick={e => e.stopPropagation()}>
+        <p style={{ fontWeight: 800, fontSize: '1rem', margin: '0 0 1rem', color: '#1a1a1a' }}>{titre}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: '1rem' }}>
-          <div style={{ gridColumn: '1 / -1' }}>
-            <label style={S.label}>Nom</label>
-            <input value={f.nom} onChange={e => setF(p => ({ ...p, nom: e.target.value }))} style={S.input} placeholder="Ex: Flocons d'avoine" autoFocus />
-          </div>
-          <div>
-            <label style={S.label}>Quantité (g)</label>
-            <input type="number" value={f.quantite_g} onChange={e => setF(p => ({ ...p, quantite_g: e.target.value }))} style={S.input} />
-          </div>
-          <div>
-            <label style={S.label}>Calories (kcal)</label>
-            <input type="number" value={f.kcal} onChange={e => setF(p => ({ ...p, kcal: e.target.value }))} style={S.input} />
-          </div>
-          <div>
-            <label style={S.label}>Protéines (g)</label>
-            <input type="number" value={f.prot_g} onChange={e => setF(p => ({ ...p, prot_g: e.target.value }))} style={S.input} />
-          </div>
-          <div>
-            <label style={S.label}>Glucides (g)</label>
-            <input type="number" value={f.carbs_g} onChange={e => setF(p => ({ ...p, carbs_g: e.target.value }))} style={S.input} />
-          </div>
-          <div>
-            <label style={S.label}>Lipides (g)</label>
-            <input type="number" value={f.fat_g} onChange={e => setF(p => ({ ...p, fat_g: e.target.value }))} style={S.input} />
-          </div>
+          {champs.map(([k, label, o = {}], i) => (
+            <label key={k} style={{ gridColumn: o.nombre ? undefined : '1 / -1' }}>
+              <span style={S.label}>{label}</span>
+              {o.choix
+                ? <select value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} style={S.input}>{o.choix.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                : o.long
+                  ? <textarea value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} style={{ ...S.input, minHeight: 80, resize: 'vertical' }} />
+                  : <input value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} inputMode={o.nombre ? 'decimal' : undefined} autoFocus={i === 0} style={S.input} />}
+            </label>
+          ))}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {!isNew && <button onClick={() => onDelete(food.id)} style={{ ...S.cancelBtn, background: '#fee2e2', color: '#dc2626' }}>Supprimer</button>}
-          <button onClick={onClose} style={S.cancelBtn}>Annuler</button>
-          <button onClick={() => onSave(mealId, { ...f, ...(food?.id ? { id: food.id } : {}) })} disabled={!f.nom} style={S.saveBtn}>
-            {isNew ? 'Ajouter' : 'Enregistrer'}
-          </button>
+        {note && <p style={{ fontSize: '0.78rem', color: '#6b7280', margin: '0 0 1rem' }}>{note}</p>}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          {!nouveau && <button onClick={onDelete} style={{ ...S.cancelBtn, background: '#fee2e2', color: '#b91c1c', marginRight: 'auto' }}>Supprimer</button>}
+          <button onClick={fermer} style={S.cancelBtn}>Annuler</button>
+          <button onClick={valider} disabled={envoi} style={{ ...S.saveBtn, opacity: envoi ? 0.6 : 1 }}>{envoi ? 'Enregistrement…' : nouveau ? 'Ajouter' : 'Enregistrer'}</button>
         </div>
       </div>
     </div>
   )
 }
 
-// ─── Modal édition repas ──────────────────────────────────────────────────────
-function MealEditModal({ meal, onSave, onClose }) {
-  const [f, setF] = useState({ nom: meal.nom || '', recette: meal.recette || '', notes: meal.notes || '' })
-  return (
-    <div style={S.overlay} onClick={onClose}>
-      <div style={S.sheet} onClick={e => e.stopPropagation()}>
-        <div style={{ width: 36, height: 4, background: '#e5e7eb', borderRadius: 999, margin: '0 auto 1rem' }} />
-        <p style={{ fontWeight: 800, fontSize: '1rem', margin: '0 0 1rem', color: '#1a1a1a' }}>Modifier le repas</p>
-        <div style={{ marginBottom: '0.75rem' }}>
-          <label style={S.label}>Nom du repas</label>
-          <input value={f.nom} onChange={e => setF(p => ({ ...p, nom: e.target.value }))} style={S.input} />
-        </div>
-        <div style={{ marginBottom: '0.75rem' }}>
-          <label style={S.label}>Recette / Instructions</label>
-          <textarea value={f.recette} onChange={e => setF(p => ({ ...p, recette: e.target.value }))} style={{ ...S.input, minHeight: 80, resize: 'vertical' }} />
-        </div>
-        <div style={{ marginBottom: '1rem' }}>
-          <label style={S.label}>Notes</label>
-          <input value={f.notes} onChange={e => setF(p => ({ ...p, notes: e.target.value }))} style={S.input} placeholder="Optionnel" />
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={onClose} style={S.cancelBtn}>Annuler</button>
-          <button onClick={() => onSave({ ...meal, ...f })} style={S.saveBtn}>Enregistrer</button>
-        </div>
-      </div>
-    </div>
-  )
+const virgule = v => v == null ? '' : String(v).replace('.', ',')
+const MACROS = [['kcal', 'Calories (kcal)', { nombre: true }], ['prot_g', 'Protéines (g)', { nombre: true }], ['carbs_g', 'Glucides (g)', { nombre: true }], ['fat_g', 'Lipides (g)', { nombre: true }]]
+const lireMacros = x => Object.fromEntries(MACROS.map(([k]) => [k, virgule(x?.[k])]))
+
+function FoodEditModal({ mealId, food, onSave, onDelete, onClose }) {
+  const [depart] = useState({ nom: food?.nom || '', quantite_g: virgule(food?.quantite_g), ...lireMacros(food) })
+  return <Fenetre titre={food ? 'Modifier l’aliment' : 'Ajouter un aliment'} nouveau={!food} depart={depart} onClose={onClose}
+    champs={[['nom', 'Nom'], ['quantite_g', 'Quantité (g)', { nombre: true }], ...MACROS]}
+    note="Le total du repas est recalculé à partir de ses aliments."
+    onSave={f => onSave(mealId, { ...f, id: food?.id })} onDelete={() => onDelete(food, mealId)} />
+}
+
+function MealEditModal({ meal, onSave, onDelete, onClose }) {
+  const [depart] = useState({ nom: meal?.nom || '', meal_type: meal?.meal_type || 'petit_dej', recette: meal?.recette || '', notes: meal?.notes || '', ...lireMacros(meal) })
+  const calcule = meal?.nutrition_plan_foods?.length > 0
+  return <Fenetre titre={meal ? 'Modifier le repas' : 'Ajouter un repas'} nouveau={!meal} depart={depart} onClose={onClose}
+    champs={[['nom', 'Nom du repas'], ['meal_type', 'Moment', { choix: Object.entries(MEAL_LABELS) }], ['recette', 'Recette', { long: true }], ['notes', 'Notes'], ...(calcule ? [] : MACROS)]}
+    note={calcule ? null : 'Tu pourras ensuite ajouter ses aliments : les totaux se calculeront tout seuls.'}
+    onSave={onSave} onDelete={onDelete} />
+}
+
+function DayEditModal({ day, onSave, onDelete, onClose }) {
+  const [depart] = useState({ label: day.label || `Jour ${day.jour_numero}`, type_jour: day.type_jour || 'standard', objectif_kcal: virgule(day.objectif_kcal) })
+  return <Fenetre titre={`Jour ${day.jour_numero}`} nouveau={!day.id} depart={depart} onClose={onClose}
+    champs={[['label', 'Nom du jour'], ['type_jour', 'Type de jour', { choix: Object.entries(TYPE_JOUR_CONFIG).map(([k, t]) => [k, t.label]) }], ['objectif_kcal', 'Objectif (kcal)', { nombre: true }]]}
+    onSave={onSave} onDelete={onDelete} />
 }
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
@@ -797,9 +817,9 @@ const S = {
     color: '#374151', flexShrink: 0,
   },
   title: { fontSize: '1.4rem', fontWeight: 800, color: '#1a1a1a', margin: 0, letterSpacing: '-0.02em' },
-  statutBtn: { fontSize: '0.72rem', fontWeight: 700, padding: '5px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' },
+  statutBtn: { fontSize: '0.75rem', fontWeight: 700, padding: '5px 10px', borderRadius: 8, border: 'none', cursor: 'pointer' },
   infoCard: { background: 'white', borderRadius: 16, padding: '1rem 1.25rem', border: '1.5px solid #f0f0f0', marginBottom: '1.25rem' },
-  label: { display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' },
+  label: { display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.3rem' },
   input: {
     width: '100%', boxSizing: 'border-box', padding: '0.55rem 0.75rem',
     border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.88rem', outline: 'none',
@@ -813,7 +833,7 @@ const S = {
     resize: 'vertical', outline: 'none', color: '#374151', marginBottom: '0.75rem',
   },
   saveBtn: {
-    padding: '0.7rem 1.25rem', background: '#1a1a1a', color: 'white',
+    padding: '0.7rem 1.25rem', background: '#1a1a1a', color: '#e4f816',
     border: 'none', borderRadius: 10, fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer',
   },
   cancelBtn: {
@@ -837,16 +857,15 @@ const S = {
     background: '#f9fafb', borderRadius: 8, marginBottom: 3, cursor: 'pointer',
   },
   smallBtn: {
-    width: 26, height: 26, borderRadius: 8, border: '1px solid #e5e7eb', background: '#f9fafb',
-    cursor: 'pointer', fontSize: '0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'center',
+    width: 34, height: 34, borderRadius: 8, border: '1px solid #e5e7eb', background: '#f9fafb',
+    cursor: 'pointer', fontSize: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center',
   },
   overlay: {
     position: 'fixed', inset: 0, zIndex: 200,
-    background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'flex-end',
+    background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '2rem 1rem', overflowY: 'auto',
   },
   sheet: {
-    background: 'white', borderRadius: '22px 22px 0 0',
-    padding: '1rem 1.25rem 2rem', width: '100%', boxSizing: 'border-box',
-    maxHeight: '85vh', overflowY: 'auto',
+    background: 'white', borderRadius: 16,
+    padding: '1.4rem', width: '100%', maxWidth: 520, boxSizing: 'border-box',
   },
 }

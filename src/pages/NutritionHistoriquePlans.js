@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import ClientPicker from '../components/ClientPicker'
-import { chargerPlanComplet, dupliquerPlan, planVersJson, promptPlanSimilaire } from '../utils/plansNutrition'
+import { prevenir } from '../components/Dialogue'
+import { chargerPlanComplet, dupliquerPlan, etatPlan, planVersJson, promptPlanSimilaire } from '../utils/plansNutrition'
 
 // Historique de tous les plans nutritionnels (tous clients), pour les revoir
 // et les réutiliser : copie exacte vers un client, ou prompt « plan similaire »
@@ -18,6 +19,7 @@ const fmt = iso => iso ? new Date(iso.slice(0, 10) + 'T00:00:00').toLocaleDateSt
 export default function NutritionHistoriquePlans() {
   const navigate = useNavigate()
   const [plans, setPlans] = useState(null)
+  const [erreur, setErreur] = useState(false)
   const [recherche, setRecherche] = useState('')
   const [copie, setCopie] = useState(null)        // { plan, clientId, enCours }
   const [similaire, setSimilaire] = useState(null) // { plan, consignes, clientId, json, copie }
@@ -26,7 +28,7 @@ export default function NutritionHistoriquePlans() {
     supabase.from('nutrition_plans')
       .select('id, nom, description, statut, date_debut, date_fin, objectif_kcal, created_at, client_id, clients(prenom, nom), nutrition_plan_days(id)')
       .order('created_at', { ascending: false })
-      .then(({ data }) => setPlans(data || []))
+      .then(({ data, error }) => { setErreur(!!error); setPlans(data || []) })
   }, [])
 
   const liste = useMemo(() => {
@@ -45,14 +47,16 @@ export default function NutritionHistoriquePlans() {
       const id = await dupliquerPlan(plan, jours, copie.clientId)
       navigate(`/nutrition/plan/${id}`)
     } catch {
-      alert('Erreur lors de la copie du plan.')
+      prevenir('Le plan n’a pas été copié. Vérifie ta connexion et réessaie.')
       setCopie(c => ({ ...c, enCours: false }))
     }
   }
 
   async function ouvrirSimilaire(plan) {
     setSimilaire({ plan, consignes: '', clientId: plan.client_id, json: null, copie: false })
-    const { plan: complet, jours } = await chargerPlanComplet(plan.id)
+    let lu
+    try { lu = await chargerPlanComplet(plan.id) } catch { setSimilaire(null); prevenir('Le plan n’a pas pu être chargé. Vérifie ta connexion et réessaie.'); return }
+    const { plan: complet, jours } = lu
     setSimilaire(s => s && s.plan.id === plan.id ? { ...s, json: planVersJson(complet, jours) } : s)
   }
   const prompt = similaire?.json ? promptPlanSimilaire(similaire.json, similaire.consignes) : ''
@@ -75,7 +79,7 @@ export default function NutritionHistoriquePlans() {
 
       <input value={recherche} onChange={e => setRecherche(e.target.value)} placeholder="Rechercher un plan ou un client…" style={S.recherche} />
 
-      {plans === null ? <p style={S.vide}>Chargement…</p> : liste.length === 0 ? <p style={S.vide}>Aucun plan.</p> : (
+      {plans === null ? <p style={S.vide}>Chargement…</p> : liste.length === 0 ? <p style={S.vide}>{erreur ? 'Les plans n’ont pas pu être chargés. Recharge la page.' : 'Aucun plan.'}</p> : (
         <div style={S.tableWrap}>
           <table style={S.table}>
             <thead>
@@ -92,7 +96,7 @@ export default function NutritionHistoriquePlans() {
                     </td>
                     <td style={S.td}>{p.clients ? `${p.clients.prenom} ${p.clients.nom}` : '–'}</td>
                     <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{p.date_debut ? `${fmt(p.date_debut)}${p.date_fin ? ` – ${fmt(p.date_fin)}` : ''}` : 'Sans dates'}</td>
-                    <td style={S.td}><span style={{ ...S.badge, background: st.bg, color: st.color }}>{st.label}</span></td>
+                    <td style={S.td}><span style={{ ...S.badge, background: st.bg, color: st.color }}>{etatPlan(p)}</span></td>
                     <td style={{ ...S.td, whiteSpace: 'nowrap' }}>{p.objectif_kcal ? `${p.objectif_kcal} kcal/j` : '–'}<div style={S.desc}>{(p.nutrition_plan_days || []).length} jours</div></td>
                     <td style={{ ...S.td, whiteSpace: 'nowrap', color: '#6b7280' }}>{fmt(p.created_at)}</td>
                     <td style={{ ...S.td, whiteSpace: 'nowrap', textAlign: 'right' }}>
