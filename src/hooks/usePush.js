@@ -3,12 +3,12 @@ import { supabase } from '../supabase'
 
 const VAPID_PUBLIC_KEY = process.env.REACT_APP_VAPID_PUBLIC_KEY
 
-// Une inscription par compte et par appareil. Tant que la base n'a pas reçu cette
-// règle, on garde l'ancienne (une seule par compte).
+// Plusieurs appareils par compte, mais un seul compte par appareil : la base
+// retire l'appareil au compte précédent. Tant qu'elle n'a pas reçu cette règle,
+// on garde l'ancienne (un seul appareil par compte).
 async function enregistrerAppareil(userId, sub) {
-  const ligne = [{ user_id: userId, subscription: sub.toJSON() }]
-  let { error } = await supabase.from('push_subscriptions').upsert(ligne, { onConflict: 'user_id,endpoint' })
-  if (['42P10', '42703', 'PGRST204'].includes(error?.code)) ({ error } = await supabase.from('push_subscriptions').upsert(ligne, { onConflict: 'user_id' }))
+  let { error } = await supabase.rpc('enregistrer_appareil', { p_subscription: sub.toJSON() })
+  if (['PGRST202', '42883'].includes(error?.code)) ({ error } = await supabase.from('push_subscriptions').upsert([{ user_id: userId, subscription: sub.toJSON() }], { onConflict: 'user_id' }))
   if (error) console.error('[usePush] Erreur sauvegarde subscription :', error.message, error)
   return !error
 }

@@ -4,7 +4,8 @@ import Icon from './Icon'
 
 // Photo ou PDF joint à un message. Le stockage est privé : on demande un lien
 // temporaire à l'affichage.
-export default function PieceJointe({ piece, clair }) {
+// `apercu` : image locale, seulement pendant l'envoi (jamais lue dans le message).
+export default function PieceJointe({ piece, apercu, clair }) {
   const [lien, setLien] = useState(null)
   const [erreur, setErreur] = useState(false)
   const image = piece.type?.startsWith('image/')
@@ -24,7 +25,7 @@ export default function PieceJointe({ piece, clair }) {
   if (erreur) return <p style={{ margin: 0, fontSize: 13, color: couleur }}>Pièce jointe indisponible</p>
   if (image) return (
     <a href={lien || undefined} target="_blank" rel="noreferrer" aria-label={`Ouvrir ${piece.nom}`} style={{ display: 'block', minHeight: 120, minWidth: 160 }}>
-      {(lien || piece.apercu) && <img src={lien || piece.apercu} alt={piece.nom} style={{ display: 'block', maxWidth: '100%', maxHeight: 280, borderRadius: 10 }} />}
+      {(lien || apercu) && <img src={lien || apercu} alt={piece.nom} style={{ display: 'block', maxWidth: '100%', maxHeight: 280, borderRadius: 10 }} />}
     </a>
   )
   return (

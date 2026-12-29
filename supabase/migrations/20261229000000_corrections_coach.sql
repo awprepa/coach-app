@@ -197,10 +197,40 @@ begin
   end loop;
 end $$;
 alter table public.push_subscriptions add column if not exists endpoint text generated always as (subscription ->> 'endpoint') stored;
-create unique index if not exists push_subscriptions_appareil on public.push_subscriptions (user_id, endpoint);
+-- Un appareil n'appartient qu'à un compte : celui qui s'en sert. S'il y en a
+-- plusieurs aujourd'hui, le compte garde sa place en rouvrant l'appli.
+delete from public.push_subscriptions a using public.push_subscriptions b
+ where a.endpoint = b.endpoint and a.ctid < b.ctid;
+drop index if exists public.push_subscriptions_appareil;
+create unique index push_subscriptions_appareil on public.push_subscriptions (endpoint);
+
+create or replace function public.enregistrer_appareil(p_subscription jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null or coalesce(p_subscription ->> 'endpoint', '') !~ '^https://' then
+    raise exception 'Inscription refusée';
+  end if;
+  delete from push_subscriptions where endpoint = p_subscription ->> 'endpoint';
+  insert into push_subscriptions (user_id, subscription) values (auth.uid(), p_subscription);
+end;
+$$;
+revoke all on function public.enregistrer_appareil(jsonb) from public, anon;
+grant execute on function public.enregistrer_appareil(jsonb) to authenticated;
 
 -- ── Messages : photos et PDF ───────────────────────────────────────────────
 alter table public.messages add column if not exists piece jsonb;
+-- Rien d'autre qu'un fichier rangé dans le dossier de cette conversation
+alter table public.messages drop constraint if exists messages_piece_valide;
+alter table public.messages add constraint messages_piece_valide check (
+  piece is null or (
+    jsonb_typeof(piece) = 'object'
+    and piece - '{chemin,nom,type}'::text[] = '{}'::jsonb
+    and coalesce(piece ->> 'chemin', '') like from_id::text || '/' || to_id::text || '/%'
+  ));
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
   values ('messages', 'messages', false, 10485760, array['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'])
   on conflict (id) do nothing;

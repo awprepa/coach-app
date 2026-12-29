@@ -8,9 +8,13 @@ const _client = createClient(
 )
 
 // Compte connecté : une action faite hors ligne n'est envoyée que par son auteur
-let utilisateur = null
-_client.auth.onAuthStateChange((_, session) => { utilisateur = session?.user?.id || null })
-const estAMoi = item => !item.user || !utilisateur || item.user === utilisateur
+// (lu dans la session enregistrée, disponible même hors connexion). Personne de
+// connecté, ou auteur inconnu : rien ne part. Seules les actions d'avant la
+// v0.161, sans la case « user », sont encore envoyées telles quelles.
+function utilisateur() {
+  try { return JSON.parse(localStorage.getItem(_client.auth.storageKey))?.user?.id || null } catch { return null }
+}
+const estAMoi = item => { const moi = utilisateur(); return !!moi && (item.user === undefined || item.user === moi) }
 
 // ── Tables dont la clé primaire n'est pas "id" ────────────────────────────
 const TABLE_PK = { app_settings: 'key' }
@@ -217,7 +221,7 @@ class OfflineBuilder {
       filters:    JSON.stringify(filters),
       onConflict: this._onConflict || null,   // préserve l'upsert onConflict pour le replay
       timestamp:  Date.now(),
-      user:       utilisateur,
+      user:       utilisateur(),
     })
     if (navigator.onLine) reessayerPlusTard()
 
@@ -298,6 +302,7 @@ async function _envoyerFile() {
   if (!queue.length) return
 
   for (const item of queue) {
+    if (!estAMoi(item)) return // compte changé pendant l'envoi
     try {
       const payload = JSON.parse(item.payload)
       const filters  = JSON.parse(item.filters)
