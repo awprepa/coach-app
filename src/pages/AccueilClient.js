@@ -46,6 +46,14 @@ function getWeekBounds() {
 
 const JOURS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam']
 
+function Chevron({ color = '#9ca3af', size = 18, rotate = 0 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: rotate ? `rotate(${rotate}deg)` : undefined }}>
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  )
+}
+
 export default function AccueilClient() {
   const navigate = useNavigate()
   const fadeStyle = usePageFade()
@@ -340,7 +348,7 @@ export default function AccueilClient() {
           <div role="button" tabIndex={0} onClick={() => navigate('/client/progression')} style={styles.levelWidget}>
             <div style={styles.levelWidgetTop}>
               <p style={styles.levelWidgetTitle}>Niveau {levelWidget.level} <span style={styles.levelWidgetSuffix}>de compte</span></p>
-              <span style={styles.levelWidgetChevron}>›</span>
+              <Chevron />
             </div>
             <div style={styles.levelWidgetBarTrack}>
               <div style={{ ...styles.levelWidgetBarFill, width: `${(levelWidget.xp / levelWidget.xpForNextLevel) * 100}%` }} />
@@ -394,7 +402,7 @@ export default function AccueilClient() {
                 {new Date(prochaineSeance.date + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
               </p>
               {(prochaineSeance._isFFR || prochaineSeance.seance_id) && (
-                <span style={{ color: 'var(--header-text)', opacity: 0.85, fontSize: '0.78rem', fontWeight: '700' }}>Voir →</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 2, color: 'var(--header-text)', opacity: 0.85, fontSize: '0.78rem', fontWeight: '700' }}>Voir <Chevron color="currentColor" size={16} /></span>
               )}
             </div>
           </div>
@@ -403,21 +411,21 @@ export default function AccueilClient() {
         {/* Rappel photos d'évolution (jour choisi par le coach) */}
         {client?.photo_reminder_dow != null && new Date().getDay() === client.photo_reminder_dow && (
           <div role="button" tabIndex={0} onClick={() => navigate('/client/photos')}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'linear-gradient(135deg,#1d4ed8,#3b82f6)', color: 'white', borderRadius: 16, padding: '0.9rem 1rem', marginBottom: '0.85rem', cursor: 'pointer', boxShadow: '0 3px 12px rgba(29,78,216,0.3)' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+            style={{ ...styles.card, gap: '0.75rem', justifyContent: 'flex-start', marginBottom: '1.5rem' }}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#333333" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
               <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" />
             </svg>
             <div style={{ flex: 1 }}>
-              <p style={{ margin: 0, fontWeight: 800, fontSize: '0.9rem' }}>Photos d'évolution</p>
-              <p style={{ margin: '0.1rem 0 0', fontSize: '0.78rem', opacity: 0.9 }}>C'est le jour d'envoyer tes photos à ton coach.</p>
+              <p style={styles.cardTitle}>Photos d'évolution</p>
+              <p style={styles.cardSub}>C'est le jour d'envoyer tes photos à ton coach.</p>
             </div>
-            <span style={{ fontSize: '1.3rem', opacity: 0.8 }}>›</span>
+            <Chevron />
           </div>
         )}
 
         {/* Planning de la semaine */}
         {weekEvents.length > 0 && (
-          <div style={{ marginBottom: '1.75rem' }}>
+          <div style={{ marginBottom: '1.5rem' }}>
             <div style={styles.sectionHeader}>
               <span style={styles.sectionTitle}>Cette semaine</span>
               <span style={styles.sectionCount}>{weekEvents.length} séance{weekEvents.length > 1 ? 's' : ''}</span>
@@ -431,7 +439,7 @@ export default function AccueilClient() {
                   <div key={ev.id} style={{ ...styles.weekRow, background: isToday ? 'var(--chip-bg)' : 'white', opacity: isPast && !isToday ? 0.55 : 1 }}>
                     <div style={{ ...styles.weekDay, background: isToday ? 'rgba(255,255,255,0.12)' : '#f3f4f6', color: isToday ? 'var(--chip-text)' : '#6b7280' }}>
                       <span style={{ fontSize: '0.7rem', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.04em', lineHeight: 1 }}>{JOURS[d.getDay()]}</span>
-                      <span style={{ fontSize: '1rem', fontWeight: '900', lineHeight: 1 }}>{d.getDate()}</span>
+                      <span style={{ fontSize: '1rem', fontWeight: '700', lineHeight: 1 }}>{d.getDate()}</span>
                     </div>
                     <span style={{ fontWeight: '700', fontSize: '0.9rem', color: isToday ? 'var(--chip-text)' : '#333333', flex: 1 }}>{ev.titre}</span>
                     {isToday && <span style={{ fontSize: '0.7rem', fontWeight: '800', color: '#111111', background: 'var(--accent-stripe)', padding: '0.2rem 0.55rem', borderRadius: 999 }}>Aujourd'hui</span>}
@@ -474,7 +482,7 @@ export default function AccueilClient() {
                           <p style={styles.cardTitle}>{prog.nom}</p>
                           <p style={styles.cardSub}>{prog.semaines} semaines{termine && <span style={{ marginLeft: '0.4rem', color: '#6b7280' }}>· Terminé</span>}</p>
                         </div>
-                        <span style={styles.chevron}>›</span>
+                        <Chevron />
                       </div>
                     )
                   })}
@@ -482,8 +490,9 @@ export default function AccueilClient() {
               )}
               {termines.length > 0 && (
                 <button onClick={() => setShowPastCycles(v => !v)}
-                  style={{ marginTop: '0.75rem', background: 'none', border: 'none', color: '#6b7280', fontSize: '0.82rem', cursor: 'pointer', padding: '0.25rem 0', fontWeight: '600', textAlign: 'left' }}>
-                  {showPastCycles ? '↑ Masquer les cycles passés' : `↓ Voir les cycles passés (${termines.length})`}
+                  style={{ marginTop: '0.75rem', background: 'none', border: 'none', color: '#6b7280', fontSize: '0.82rem', cursor: 'pointer', padding: '0.25rem 0', fontWeight: '600', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Chevron color="currentColor" size={16} rotate={showPastCycles ? -90 : 90} />
+                  {showPastCycles ? 'Masquer les cycles passés' : `Voir les cycles passés (${termines.length})`}
                 </button>
               )}
             </>
@@ -558,7 +567,7 @@ const styles = {
   logo:        { color: 'white', fontWeight: '800', fontSize: '1.25rem', letterSpacing: '-0.5px' },
   avatar:      { width: 38, height: 38, borderRadius: '50%', background: 'rgba(255,255,255,0.2)', color: 'var(--header-text)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '0.85rem' },
   content:     { padding: '1.5rem', maxWidth: '480px', margin: '0 auto' },
-  label:       { color: '#888', fontSize: '0.875rem', margin: '0 0 0.2rem' },
+  label:       { color: '#6b7280', fontSize: '0.875rem', margin: '0 0 0.25rem' },
   contexte:    { margin: '0 0 1rem', fontSize: '0.95rem', lineHeight: 1.4 },
   contexteDate: { fontWeight: 700, color: '#333333' },
   contexteSuite: { color: '#6b7280', fontWeight: 500 },
@@ -568,38 +577,36 @@ const styles = {
   sectionTitle:  { fontSize: '0.75rem', fontWeight: '700', color: 'var(--accent-fg)', textTransform: 'uppercase', letterSpacing: '0.08em', borderLeft: '3px solid var(--accent-stripe)', paddingLeft: '0.5rem' },
   sectionCount:  { color: '#6b7280', fontSize: '0.8rem' },
   emptyCard:   { background: 'white', borderRadius: 16, padding: '2rem', textAlign: 'center', color: '#6b7280', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' },
-  card:        { background: 'white', borderRadius: 14, padding: '1.1rem 1.25rem', cursor: 'pointer', boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
+  card:        { background: 'white', borderRadius: 16, padding: '1rem 1.5rem', cursor: 'pointer', boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
   cardTitle:   { fontWeight: '700', fontSize: '0.95rem', color: '#333333', margin: '0 0 0.2rem' },
   cardSub:     { color: '#6b7280', fontSize: '0.8rem', margin: 0 },
-  chevron:     { color: '#9ca3af', fontSize: '1.5rem', lineHeight: 1 },
   logoutBtn:   { marginTop: '2.5rem', width: '100%', padding: '0.875rem', background: 'transparent', border: '1px solid #e5e7eb', borderRadius: 12, color: '#6b7280', fontSize: '0.875rem', cursor: 'pointer' },
   legalRow:    { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginTop: '1rem', flexWrap: 'wrap' },
   legalLink:   { background: 'none', border: 'none', color: '#6b7280', fontSize: '0.75rem', cursor: 'pointer', textDecoration: 'underline', padding: 0 },
   modalOverlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 200, padding: '0 0 env(safe-area-inset-bottom)' },
   modalCard:   { background: 'white', borderRadius: '20px 20px 0 0', padding: '1.75rem 1.5rem', width: '100%', maxWidth: 480, textAlign: 'center' },
-  nextCard:    { background: 'var(--header-bg)', borderRadius: 16, padding: '1.25rem 1.5rem', marginBottom: '1.5rem', border: '1.5px solid var(--accent-stripe)' },
+  nextCard:    { background: 'var(--header-bg)', borderRadius: 16, padding: '1.5rem', marginBottom: '1.5rem', border: '1.5px solid var(--accent-stripe)' },
   nextLabel:   { fontSize: '0.7rem', fontWeight: '700', color: 'var(--header-text)', opacity: 0.6, textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.35rem' },
   nextTitle:   { fontSize: '1.1rem', fontWeight: '800', color: 'var(--accent-fg-dark)', margin: '0 0 0.2rem' },
   nextDate:    { fontSize: '0.82rem', color: 'var(--header-text)', opacity: 0.7, margin: 0 },
-  calendarCard:{ background: 'white', borderRadius: 16, padding: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' },
-  pushBtn:     { width: '100%', padding: '0.75rem 1rem', marginBottom: '1.25rem', background: 'white', border: '1.5px solid #e5e7eb', borderRadius: 12, fontSize: '0.875rem', fontWeight: '600', color: '#374151', cursor: 'pointer', textAlign: 'left' },
+  calendarCard:{ background: 'white', borderRadius: 16, padding: '1rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' },
+  pushBtn:     { width: '100%', padding: '0.75rem 1.5rem', marginBottom: '1.5rem', background: 'white', border: '1.5px solid #e5e7eb', borderRadius: 12, fontSize: '0.875rem', fontWeight: '600', color: '#374151', cursor: 'pointer', textAlign: 'left' },
   levelWidget: {
     position: 'relative',
     borderRadius: 16,
-    padding: '0.85rem 1rem 0.9rem',
-    marginBottom: '1.25rem',
-    background: 'linear-gradient(120deg, #1b2a52 0%, #24407a 55%, #2f5aa8 100%)',
-    boxShadow: '0 8px 20px rgba(31,55,105,0.28)',
+    padding: '1rem 1.5rem',
+    marginBottom: '1.5rem',
+    background: 'white',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
     cursor: 'pointer',
     overflow: 'hidden',
   },
   levelWidgetTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' },
-  levelWidgetTitle: { fontSize: '0.9rem', fontWeight: 900, color: 'white', margin: 0 },
-  levelWidgetSuffix: { fontSize: '0.72rem', fontWeight: 700, color: 'rgba(255,255,255,0.55)' },
-  levelWidgetBarTrack: { height: 6, background: 'rgba(255,255,255,0.16)', borderRadius: 99, overflow: 'hidden' },
-  levelWidgetBarFill: { height: '100%', background: 'linear-gradient(90deg, #7cb8ff, #a7d1ff)', borderRadius: 99 },
-  levelWidgetSub: { fontSize: '0.7rem', color: 'rgba(255,255,255,0.62)', fontWeight: 700, margin: '0.4rem 0 0' },
-  levelWidgetChevron: { color: 'rgba(255,255,255,0.5)', fontSize: '1.2rem', flexShrink: 0 },
-  weekRow:     { display: 'flex', alignItems: 'center', gap: '0.75rem', borderRadius: 12, padding: '0.65rem 1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' },
+  levelWidgetTitle: { fontSize: '0.95rem', fontWeight: 700, color: '#333333', margin: 0 },
+  levelWidgetSuffix: { fontSize: '0.75rem', fontWeight: 600, color: '#6b7280' },
+  levelWidgetBarTrack: { height: 6, background: '#f3f4f6', borderRadius: 99, overflow: 'hidden' },
+  levelWidgetBarFill: { height: '100%', background: '#333333', borderRadius: 99 },
+  levelWidgetSub: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, margin: '0.5rem 0 0' },
+  weekRow:     { display: 'flex', alignItems: 'center', gap: '0.75rem', borderRadius: 12, padding: '0.5rem 1rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' },
   weekDay:     { width: 40, height: 40, borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
 }

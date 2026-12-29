@@ -45,7 +45,7 @@ async function genererPdf(contrat, client, { ip, mention, dateSignature }) {
   titre('Formule souscrite', 12)
   ligne(contrat.formule_label, { bold: true, taille: 12 })
   ligne(contrat.engagement_mois ? `Engagement de ${contrat.engagement_mois} mois` : 'Sans engagement')
-  ligne(`Tarif : ${contrat.prix_mensuel}€/mois${contrat.prix_total ? ` — ${contrat.prix_total}€ au total` : ''}`)
+  ligne(`Tarif : ${virgule(contrat.prix_mensuel)} €/mois${contrat.prix_total ? ` — ${virgule(contrat.prix_total)} € au total` : ''}`)
   if (contrat.date_debut) ligne(`Début : ${formatDate(contrat.date_debut)}`)
   if (contrat.date_fin) ligne(`Fin : ${formatDate(contrat.date_fin)}`)
   y += 8
@@ -64,6 +64,8 @@ async function genererPdf(contrat, client, { ip, mention, dateSignature }) {
 
   return doc.output('datauristring').split(',')[1] // base64 sans le préfixe data:...
 }
+
+const virgule = v => String(v).replace('.', ',')
 
 export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
   const [checkedCgv,   setCheckedCgv]   = useState(false)
@@ -110,7 +112,7 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
       if (coachId) {
         sendNotif(coachId, {
           titre: `${client.prenom} ${client.nom} a signé son contrat`,
-          corps: `${contrat.formule_label} — ${contrat.prix_mensuel}€/mois`,
+          corps: `${contrat.formule_label} — ${virgule(contrat.prix_mensuel)} €/mois`,
           type: 'contrat',
           lien: `/client/${clientId}`,
         })
@@ -144,7 +146,7 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
           <div style={S.recapRow}>
             <span style={S.recapLabel}>Tarif</span>
             <span style={{ ...S.recapValue, fontWeight: 800 }}>
-              {contrat.prix_mensuel}€/mois{contrat.prix_total ? ` · ${contrat.prix_total}€ au total` : ''}
+              {virgule(contrat.prix_mensuel)} €/mois{contrat.prix_total ? ` · ${virgule(contrat.prix_total)} € au total` : ''}
             </span>
           </div>
 
