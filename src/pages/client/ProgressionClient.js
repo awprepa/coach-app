@@ -653,6 +653,7 @@ export default function ProgressionClient() {
       if (!bestRm) return { ...bench, hasData: false }
 
       const rank = computeRank(bench.key, bestRm, profileInfo.poids, profileInfo.sexe)
+      if (!rank) return { ...bench, hasData: false } // poids ou sexe non renseigné
       const bareme = getBareme(bench.key, profileInfo.poids, profileInfo.sexe)
       const percentile = estimatePercentile(bench.key, bestRm, profileInfo.poids, profileInfo.sexe)
       const wr = getWorldRecord(bench.key, profileInfo.sexe)
@@ -671,6 +672,7 @@ export default function ProgressionClient() {
       const bestRm = Math.max(...allSets.map(s => s.poids))
       const thresholds = [cr.seuil_bronze_kg, cr.seuil_argent_kg, cr.seuil_or_kg, cr.seuil_platine_kg, cr.seuil_diamant_kg, cr.seuil_champion_kg]
       const rank = computeCustomRank(bestRm, thresholds)
+      if (!rank) return { key: `custom-${cr.id}`, label: cr.exercice_nom, hasData: false, isCustom: true }
       const bareme = getCustomBareme(thresholds)
       const level = levelFromXp(computeExerciseXp(allSets, profileInfo.poids))
       return { key: `custom-${cr.id}`, label: cr.exercice_nom, hasData: true, isCustom: true, bestRm, rank, bareme, percentile: null, wr: null, level }

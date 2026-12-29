@@ -87,7 +87,7 @@ export default function TestsClient() {
 
   const currentResults = selectedType ? (resultats[selectedType.id] || []) : []
   const graphData = currentResults.map(r => ({ date: r.date, valeur: Number(r.valeur) }))
-  const best = currentResults.length ? Math.max(...currentResults.map(r => Number(r.valeur))) : null
+  const best = currentResults.length ? Math[selectedType.plus_bas_mieux ? 'min' : 'max'](...currentResults.map(r => Number(r.valeur))) : null
   const last = currentResults.length ? currentResults[currentResults.length - 1] : null
 
   return (
@@ -126,7 +126,7 @@ export default function TestsClient() {
                     </div>
                     <div style={S.statCard}>
                       <p style={S.statLabel}>Meilleur</p>
-                      <p style={S.statVal}>{best}<span style={{ fontSize: '0.72rem', color: '#6b7280', marginLeft: 2 }}>{selectedType.unite}</span></p>
+                      <p style={S.statVal}>{String(best).replace('.', ',')}<span style={{ fontSize: '0.72rem', color: '#6b7280', marginLeft: 2 }}>{selectedType.unite}</span></p>
                     </div>
                     <div style={S.statCard}>
                       <p style={S.statLabel}>Tests</p>
