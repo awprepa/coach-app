@@ -89,7 +89,7 @@ export default function InstallGuide({ onDone, onLater, deferredPrompt }) {
             borderRadius: 12, padding: '12px 14px', marginBottom: 16,
             display: 'flex', flexDirection: 'column', gap: 10,
           }}>
-            <p style={{ fontSize: '0.68rem', fontWeight: 600, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 2 }}>
+            <p style={{ fontSize: '0.75rem', fontWeight: 600, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 2 }}>
               Comment faire
             </p>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

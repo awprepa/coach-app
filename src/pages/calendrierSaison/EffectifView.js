@@ -364,7 +364,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               <div key={j.id} onClick={e => { e.stopPropagation(); openPanelJoueur(j, poste.num) }}
                 style={{ display:'flex', alignItems:'center', gap:9, padding:'9px 11px',
                 borderRadius:8, background:'#fff', border: `1.5px solid ${statutBorderColor(s)}`, minHeight:38 }}>
-                <span style={{ fontSize:'0.72rem', color:'#6b7280', fontWeight:700, minWidth:16 }}>
+                <span style={{ fontSize:'0.75rem', color:'#6b7280', fontWeight:700, minWidth:16 }}>
                   {RANK_LABELS[i] || i + 1}
                 </span>
                 <span style={{ fontSize:'0.9rem', fontWeight:800, color:'#1f2937', flex:1,
@@ -389,7 +389,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
             onClick={e => { e.stopPropagation(); openPanelPos(poste.num); setAddForm(true) }}
             style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4,
               padding:'7px', borderRadius:6, border:'1px dashed #d1d5db',
-              fontSize:'0.72rem', color:'#6b7280', cursor:'pointer', background:'transparent', width:'100%',
+              fontSize:'0.75rem', color:'#6b7280', cursor:'pointer', background:'transparent', width:'100%',
               marginTop:2, transition:'all 0.12s' }}
             onMouseEnter={e => { e.currentTarget.style.borderColor=groupColor; e.currentTarget.style.color=groupColor }}
             onMouseLeave={e => { e.currentTarget.style.borderColor='#d1d5db'; e.currentTarget.style.color='#6b7280' }}
@@ -408,7 +408,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
       {erreur && <p role="alert" style={{ color: '#dc2626', fontSize: '0.85rem', fontWeight: 600, margin: '0 0 10px' }}>{erreur} <button onClick={fetchAll} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit' }}>Réessayer</button></p>}
       {/* Légende */}
       <div style={{ display:'flex', gap:12, alignItems:'center', flexWrap:'wrap',
-        background:'#fff', borderRadius:8, padding:'7px 12px', fontSize:'0.68rem', marginBottom:10,
+        background:'#fff', borderRadius:8, padding:'7px 12px', fontSize:'0.75rem', marginBottom:10,
         boxShadow:'0 1px 3px rgba(0,0,0,0.06)' }}>
         {[['#16a34a','Disponible'],['#f59e0b','Avec conditions'],['#dc2626','Indisponible']].map(([c,l]) => (
           <span key={l} style={{ display:'flex', alignItems:'center', gap:4, color:'#4b5563' }}>
@@ -417,19 +417,19 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
           </span>
         ))}
         <span style={{ color:'#6b7280', margin:'0 2px' }}>·</span>
-        <span style={{ color: '#6b7280', fontSize:'0.66rem' }}>Contour et point = disponibilité · chiffre = wellness sur 4 · ① ② = hiérarchie au poste</span>
+        <span style={{ color: '#6b7280', fontSize:'0.75rem' }}>Contour et point = disponibilité · chiffre = wellness sur 4 · ① ② = hiérarchie au poste</span>
       </div>
 
       {/* Terrain */}
       <div style={{ background:'#fff', borderRadius:12, padding:'14px 10px 18px', boxShadow:'0 1px 4px rgba(0,0,0,0.07)' }}>
-        <div style={{ textAlign:'center', fontSize:'0.62rem', fontWeight:700, letterSpacing:'0.1em',
+        <div style={{ textAlign:'center', fontSize:'0.75rem', fontWeight:700, letterSpacing:'0.1em',
           color:'#6b7280', textTransform:'uppercase', marginBottom:12 }}>
           Direction d'attaque (vers le haut)
         </div>
 
         {FORMATION.map((row, rIdx) => (
           <div key={rIdx} style={{ marginBottom: rIdx < FORMATION.length-1 ? 7 : 0 }}>
-            <div style={{ fontSize:'0.58rem', color:'#6b7280', fontWeight:700, letterSpacing:'0.08em',
+            <div style={{ fontSize:'0.75rem', color:'#6b7280', fontWeight:700, letterSpacing:'0.08em',
               textTransform:'uppercase', textAlign:'center', marginBottom:4 }}>
               {ROW_LABELS[rIdx]}
             </div>
@@ -456,7 +456,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
           <div key={lbl} style={{ flex:1, padding:'9px 6px', textAlign:'center',
             borderRight: i < 4 ? '1px solid #f0f2f5' : 'none' }}>
             <div style={{ fontSize:'1.1rem', fontWeight:900, color }}>{val}</div>
-            <div style={{ fontSize:'0.6rem', color: '#6b7280', fontWeight:600, textTransform:'uppercase', marginTop:1 }}>{lbl}</div>
+            <div style={{ fontSize:'0.75rem', color: '#6b7280', fontWeight:600, textTransform:'uppercase', marginTop:1 }}>{lbl}</div>
           </div>
         ))}
       </div>
@@ -518,14 +518,14 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                   style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 12px',
                     background:stBg, borderRadius:9, marginBottom:5,
                     border: `1.5px solid ${statutBorderColor(s)}`, cursor:'pointer' }}>
-                  <span style={{ fontSize:'0.66rem', fontWeight:900, color: '#6b7280', minWidth:14 }}>{RANK_LABELS[i] || i + 1}</span>
+                  <span style={{ fontSize:'0.75rem', fontWeight:900, color: '#6b7280', minWidth:14 }}>{RANK_LABELS[i] || i + 1}</span>
                   <span style={{ fontSize:'0.83rem', fontWeight:800, flex:1 }}>{j.prenom} {j.nom}</span>
                   {j.client_id && getWellness(j) !== null && (
-                    <span style={{ fontSize:'0.7rem', fontWeight:900, color:wColor(getWellness(j)) }}>
+                    <span style={{ fontSize:'0.75rem', fontWeight:900, color:wColor(getWellness(j)) }}>
                       {getWellness(j).toFixed(1).replace('.', ',')}/4
                     </span>
                   )}
-                  <span style={{ fontSize:'0.64rem', padding:'2px 7px', borderRadius:7,
+                  <span style={{ fontSize:'0.75rem', padding:'2px 7px', borderRadius:7,
                     fontWeight:700, background:stBadgeBg, color:stBadgeColor }}>{stLbl}</span>
                 </div>
               )
@@ -588,18 +588,18 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
           return (
             <div role={fixe ? undefined : 'button'} tabIndex={fixe ? undefined : 0} style={{ background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:12, padding:'10px 12px', cursor: editing || fixe ? 'default' : 'pointer' }}
               onClick={() => { if (!editing && !fixe) { setEditingVital(champ); setVitalDraft(valeur ?? '') } }}>
-              <div style={{ fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>{label}</div>
+              <div style={{ fontSize:'0.75rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>{label}</div>
               {editing ? (
                 <div style={{ display:'flex', gap:4 }} onClick={e => e.stopPropagation()}>
                   <input autoFocus type="number" value={vitalDraft} onChange={e=>setVitalDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') saveVitalManuel(panelJoueur, champ, vitalDraft) }}
                     style={{ width:0, flex:1, minWidth:0, border:'1.5px solid #1f2937', borderRadius:6, padding:'3px 5px', fontSize:'0.85rem', fontFamily:'inherit', outline:'none' }} />
                   <button onClick={() => saveVitalManuel(panelJoueur, champ, vitalDraft)}
-                    style={{ background:'#1f2937', color:'#fff', border:'none', borderRadius:6, padding:'0 8px', fontSize:'0.7rem', fontWeight:800, cursor:'pointer' }}>OK</button>
+                    style={{ background:'#1f2937', color:'#fff', border:'none', borderRadius:6, padding:'0 8px', fontSize:'0.75rem', fontWeight:800, cursor:'pointer' }}>OK</button>
                 </div>
               ) : valeur != null ? (
                 <>
-                  <div style={{ fontSize:'1.05rem', fontWeight:900, color:'#1a1a1a' }}>{valeur}<span style={{ fontSize:'0.65rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>{unite}</span></div>
-                  {sub && <div style={{ fontSize:'0.62rem', color: '#6b7280', marginTop:2, fontWeight:600 }}>{sub}</div>}
+                  <div style={{ fontSize:'1.05rem', fontWeight:900, color:'#1a1a1a' }}>{valeur}<span style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>{unite}</span></div>
+                  {sub && <div style={{ fontSize:'0.75rem', color: '#6b7280', marginTop:2, fontWeight:600 }}>{sub}</div>}
                 </>
               ) : (
                 <div style={{ fontSize:'0.85rem', color: '#6b7280', fontWeight:700 }}>—</div>
@@ -622,7 +622,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                 <div style={{ color:'#fff', fontSize:'1.05rem', fontWeight:900, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{panelJoueur.prenom} {panelJoueur.nom}</div>
                 <div style={{ display:'flex', alignItems:'center', gap:6, marginTop:4, flexWrap:'wrap' }}>
                   {panelJoueur._poste != null && (
-                    <span style={{ fontSize:'.65rem', fontWeight:800, padding:'2px 8px', borderRadius:99, background:'rgba(255,255,255,.14)', color:'#fff' }}>
+                    <span style={{ fontSize:'0.75rem', fontWeight:800, padding:'2px 8px', borderRadius:99, background:'rgba(255,255,255,.14)', color:'#fff' }}>
                       {panelJoueur._poste} · {POSTES_RUGBY.find(p=>p.num===panelJoueur._poste)?.nom}
                     </span>
                   )}
@@ -630,7 +630,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                     <button
                       onClick={() => navigate(`/client/${panelJoueur.client_id}`)}
                       title="Ouvrir la fiche client complète"
-                      style={{ fontSize:'.65rem', fontWeight:800, padding:'2px 8px', borderRadius:99, background:'rgba(74,222,128,.18)', color:'#86efac', display:'flex', alignItems:'center', gap:4, border:'none', cursor:'pointer', font:'inherit' }}
+                      style={{ fontSize:'0.75rem', fontWeight:800, padding:'2px 8px', borderRadius:99, background:'rgba(74,222,128,.18)', color:'#86efac', display:'flex', alignItems:'center', gap:4, border:'none', cursor:'pointer', font:'inherit' }}
                     >
                       <span style={{ width:6, height:6, borderRadius:'50%', background:'#4ade80' }} />Compte lié · Voir la fiche →
                     </button>
@@ -642,7 +642,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
 
             <div style={{ padding:'16px 18px 18px' }}>
               {(() => {
-                const secLbl = { fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.06em', textTransform:'uppercase', color:'#6b7280', margin:'0 0 8px' }
+                const secLbl = { fontSize:'0.75rem', fontWeight:800, letterSpacing:'0.06em', textTransform:'uppercase', color:'#6b7280', margin:'0 0 8px' }
                 const bl = panelJoueur.blessure
                 const statutInfo = bl?.statut === 'out'
                   ? { l:'Indisponible', bg:'#fbe9e9', c:'#b91c1c', bd:'#dc2626' }
@@ -664,11 +664,11 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                     : 'saisie manuelle'
                   ) : null })}
                 <div style={{ background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:12, padding:'10px 12px' }}>
-                  <div style={{ fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>Dernier wellness</div>
+                  <div style={{ fontSize:'0.75rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>Dernier wellness</div>
                   {wInfo?.score != null ? (
                     <>
-                      <div style={{ fontSize:'1.05rem', fontWeight:900, color: wColor(wInfo.score) }}>{wInfo.score.toFixed(1).replace('.', ',')}<span style={{ fontSize:'0.65rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>/4</span></div>
-                      <div style={{ fontSize:'0.62rem', color: '#6b7280', marginTop:2, fontWeight:600 }}>{new Date(wInfo.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</div>
+                      <div style={{ fontSize:'1.05rem', fontWeight:900, color: wColor(wInfo.score) }}>{wInfo.score.toFixed(1).replace('.', ',')}<span style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>/4</span></div>
+                      <div style={{ fontSize:'0.75rem', color: '#6b7280', marginTop:2, fontWeight:600 }}>{new Date(wInfo.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</div>
                     </>
                   ) : <div style={{ fontSize:'0.85rem', color: '#6b7280', fontWeight:700 }}>—</div>}
                 </div>
@@ -679,22 +679,22 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               <div style={{ marginBottom:16 }}>
                 <p style={secLbl}>Disponibilité</p>
                 <div style={{ border:'1px solid #e6e8ec', borderRadius:12, padding:'12px 14px', background:'#fbfbfc' }}>
-                  <span style={{ display:'inline-block', fontSize:'0.72rem', fontWeight:800, padding:'3px 10px', borderRadius:99, background:statutInfo.bg, color:statutInfo.c, border:`1.5px solid ${statutInfo.bd}44` }}>{statutInfo.l}</span>
+                  <span style={{ display:'inline-block', fontSize:'0.75rem', fontWeight:800, padding:'3px 10px', borderRadius:99, background:statutInfo.bg, color:statutInfo.c, border:`1.5px solid ${statutInfo.bd}44` }}>{statutInfo.l}</span>
                   {bl && bl.statut !== 'ok' ? (
                     <div style={{ marginTop:8, fontSize:'0.8rem', color:'#374151', lineHeight:1.5 }}>
                       {(bl.zone_precise || bl.description) && <div style={{ fontWeight:700, color:'#1a1a1a' }}>{bl.zone_precise || bl.description}</div>}
                       {bl.zone_precise && bl.description && bl.description !== bl.zone_precise && <div style={{ color:'#6b7280' }}>{bl.description}</div>}
                       {(formatRetour(bl.date_retour_prevue) || bl.duree_estimee) && (
-                        <div style={{ marginTop:2, fontSize:'0.72rem', color:'#b45309', fontWeight:700 }}>{formatRetour(bl.date_retour_prevue) || bl.duree_estimee}</div>
+                        <div style={{ marginTop:2, fontSize:'0.75rem', color:'#b45309', fontWeight:700 }}>{formatRetour(bl.date_retour_prevue) || bl.duree_estimee}</div>
                       )}
                       {(bl.restrictions || []).length > 0 && (
-                        <div style={{ marginTop:4, fontSize:'0.72rem', color:'#6b7280' }}>Restrictions : {bl.restrictions.join(', ')}</div>
+                        <div style={{ marginTop:4, fontSize:'0.75rem', color:'#6b7280' }}>Restrictions : {bl.restrictions.join(', ')}</div>
                       )}
                     </div>
                   ) : (
                     <div style={{ marginTop:8, fontSize:'0.76rem', color:'#6b7280' }}>Aucune blessure ni restriction en cours.</div>
                   )}
-                  <p style={{ margin:'10px 0 0', fontSize:'0.7rem', color:'#6b7280' }}>
+                  <p style={{ margin:'10px 0 0', fontSize:'0.75rem', color:'#6b7280' }}>
                     Statut, blessure et protocole de reprise se gèrent dans l'onglet <strong style={{ color:'#6b7280' }}>Suivi blessures</strong> du groupe.
                   </p>
                 </div>
@@ -712,11 +712,11 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                     </select>
                   </div>
                   <div style={{ flex:'0 0 84px' }}>
-                    <label style={{ display:'block', fontSize:'0.62rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Rang{panelJoueur._poste ? ` au ${panelJoueur._poste}` : ''}</label>
+                    <label style={{ display:'block', fontSize:'0.75rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Rang{panelJoueur._poste ? ` au ${panelJoueur._poste}` : ''}</label>
                     <input style={{ ...inputStyle, marginBottom:0 }} type="number" min={1} value={editRang} onChange={e=>setEditRang(Number(e.target.value))} />
                   </div>
                   <div style={{ flex:1 }}>
-                    <label style={{ display:'block', fontSize:'0.62rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Postes secondaires</label>
+                    <label style={{ display:'block', fontSize:'0.75rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Postes secondaires</label>
                     <input style={{ ...inputStyle, marginBottom:0 }} placeholder="ex : 1, 3" aria-label="ex : 1, 3" value={editSecondaires} onChange={e=>setEditSecondaires(e.target.value)} />
                   </div>
                 </div>
@@ -731,11 +731,11 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                       const dernier = dernierTest(panelJoueur, type)
                       return (
                         <div key={type} style={{ background:'#f7f8fa', border:'1px solid #e6e8ec', borderRadius:10, padding:'8px 6px', textAlign:'center' }}>
-                          <div style={{ fontSize:'0.56rem', fontWeight:800, color:'#6b7280', textTransform:'uppercase' }}>{label}</div>
+                          <div style={{ fontSize:'0.75rem', fontWeight:800, color:'#6b7280', textTransform:'uppercase' }}>{label}</div>
                           {dernier ? (
                             <>
-                              <div style={{ fontSize:'0.9rem', fontWeight:800, color:'#1a1a1a', marginTop:2 }}>{dernier.valeur}<span style={{ fontSize:'0.55rem', fontWeight:700, color: '#6b7280' }}>{unite}</span></div>
-                              <div style={{ fontSize:'0.54rem', color: '#6b7280', marginTop:2 }}>{new Date(dernier.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</div>
+                              <div style={{ fontSize:'0.9rem', fontWeight:800, color:'#1a1a1a', marginTop:2 }}>{String(dernier.valeur).replace('.', ',')}<span style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280' }}>{unite}</span></div>
+                              <div style={{ fontSize:'0.75rem', color: '#6b7280', marginTop:2 }}>{new Date(dernier.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</div>
                             </>
                           ) : <div style={{ fontSize:'0.85rem', color: '#6b7280', fontWeight:700, marginTop:2 }}>—</div>}
                         </div>
@@ -755,16 +755,16 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                     {recentEvents.map(ev => (
                       <div key={ev.id} style={{ display:'flex', alignItems:'center', gap:8, padding:'7px 11px', borderTop:'1px solid #f1f2f4', background:'#fff' }}>
                         <span style={{ width:7, height:7, borderRadius:'50%', background:EVT_COLOR[ev.type]||'#9ca3af', flexShrink:0 }} />
-                        <span style={{ fontSize:'0.72rem', fontWeight:700, color:'#1a1a1a', flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                        <span style={{ fontSize:'0.75rem', fontWeight:700, color:'#1a1a1a', flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                           {ev.type === 'match' ? `Match${ev.adversaire ? ' · ' + ev.adversaire : ''}` : (ev.titre || EVT_LABEL[ev.type] || ev.type)}
                         </span>
-                        <span style={{ fontSize:'0.64rem', color: '#6b7280', fontWeight:600, flexShrink:0 }}>
+                        <span style={{ fontSize:'0.75rem', color: '#6b7280', fontWeight:600, flexShrink:0 }}>
                           {new Date(ev.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}
                         </span>
                       </div>
                     ))}
                   </div>
-                ) : <p style={{ fontSize:'0.72rem', color:'#6b7280', fontStyle:'italic', margin:0 }}>Aucun événement récent.</p>}
+                ) : <p style={{ fontSize:'0.75rem', color:'#6b7280', fontStyle:'italic', margin:0 }}>Aucun événement récent.</p>}
               </div>
                 </>
                 )

@@ -976,7 +976,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
           <span style={{ fontWeight: 900, fontSize: '0.85rem', color: btnColor, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
             {groupe.nom}
           </span>
-          <span style={{ fontSize: '0.72rem', color: btnColor, opacity: 0.6, marginLeft: 2 }}>
+          <span style={{ fontSize: '0.75rem', color: btnColor, opacity: 0.6, marginLeft: 2 }}>
             · Saison {startYear} / {startYear + 1}
           </span>
         </div>
@@ -1054,11 +1054,11 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
       {calTab === 'calendrier' && (<>
       {/* ── Résumé + légende ── */}
       <div style={{ ...S.summary, borderBottom: `2px solid color-mix(in srgb, ${groupColor} 30%, #e6e8ec)`, paddingBottom: 12 }}>
-        <Stat v={nbMatchs} l="Matchs" color={groupColor} />
+        <Stat v={nbMatchs} l={nbMatchs > 1 ? 'Matchs' : 'Match'} color={groupColor} />
         <span style={S.sep} />
-        <Stat v={nbEntrainements} l="Entraînements" color={groupColor} />
+        <Stat v={nbEntrainements} l={nbEntrainements > 1 ? 'Entraînements' : 'Entraînement'} color={groupColor} />
         <span style={S.sep} />
-        <Stat v={horsSousGroupes.length} l="Évènements" color={groupColor} />
+        <Stat v={horsSousGroupes.length} l={horsSousGroupes.length > 1 ? 'Évènements' : 'Évènement'} color={groupColor} />
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 13, flexWrap: 'wrap' }}>
           {MATCH_CATEGORIES.map(cat => (
             <Leg key={cat} c={matchCatColor(cat, groupColor)} t={cat} />
@@ -1075,14 +1075,14 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
       </div>
 
       {loading ? (
-        <p style={{ color: '#9aa1ac', fontSize: '0.85rem', padding: '2rem' }}>Chargement…</p>
+        <p style={{ color: '#6b7280', fontSize: '0.85rem', padding: '2rem' }}>Chargement…</p>
       ) : erreurChargement ? (
         <div role="alert" style={{ background: '#fff', border: '1px solid #fecaca', borderRadius: 12, padding: '1.25rem', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#b91c1c' }}>Impossible de charger le calendrier. Tes séances ne sont pas perdues.</span>
           <button style={S.btn} onClick={() => groupe ? loadSeason() : window.location.reload()}>Réessayer</button>
         </div>
       ) : !groupe ? (
-        <p style={{ color: '#9aa1ac', fontSize: '0.85rem', padding: '2rem' }}>Crée d'abord un groupe pour planifier sa saison.</p>
+        <p style={{ color: '#6b7280', fontSize: '0.85rem', padding: '2rem' }}>Crée d'abord un groupe pour planifier sa saison.</p>
       ) : (
         <>
           {/* ── Grille saison (le ruban défile avec elle) ── */}
@@ -1128,7 +1128,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
               })}
             </div>
           </div>
-          <p style={{ fontSize: '0.72rem', color: '#9aa1ac', marginTop: 8 }}>
+          <p style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 8 }}>
             Glisser sur plusieurs jours pour les copier, les supprimer ou créer une période · double-clic pour ajouter · glisser une séance pour la déplacer · Suppr = effacer · ⌘C/⌘V = copier/coller
             {clip && <span style={{ color: groupColor, fontWeight: 700 }}> · « {clipLabel(clip.source)} » copié</span>}
             {periodClip && <span style={{ color: '#059669', fontWeight: 700 }}> · Période copiée ({periodClip.events.length} évèn.) — clic droit sur un jour pour coller</span>}
@@ -1199,7 +1199,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
           <div style={{ ...S.popover, left: pop.x, top: pop.y }} onClick={e => e.stopPropagation()}>
             <div style={S.popHead}>
               <span style={S.popDate}>{formatPopDate(pop.form.date)}</span>
-              <span role="button" tabIndex={0} style={{ color: '#9aa1ac', fontSize: '1.1rem', cursor: 'pointer', lineHeight: 1 }} onClick={() => setPop(null)}>×</span>
+              <span role="button" tabIndex={0} style={{ color: '#6b7280', fontSize: '1.1rem', cursor: 'pointer', lineHeight: 1 }} onClick={() => setPop(null)}>×</span>
             </div>
 
             {/* choix du type */}
@@ -1293,9 +1293,9 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
             <div style={S.phead}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontWeight: 800, fontSize: '0.9rem', color: '#15181d' }}>Planification IA</span>
-                <button onClick={() => setAiOpen(false)} style={{ background: 'none', border: 'none', fontSize: '1.3rem', cursor: 'pointer', color: '#9aa1ac', lineHeight: 1 }}>×</button>
+                <button onClick={() => setAiOpen(false)} style={{ background: 'none', border: 'none', fontSize: '1.3rem', cursor: 'pointer', color: '#6b7280', lineHeight: 1 }}>×</button>
               </div>
-              <p style={{ fontSize: '0.72rem', color: '#9aa1ac', margin: '4px 0 0' }}>
+              <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '4px 0 0' }}>
                 Décris les séances à créer — dates, charge, thèmes, intensité
               </p>
             </div>
@@ -1303,7 +1303,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
             {/* Historique du chat */}
             <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               {aiMessages.length === 0 && (
-                <p style={{ color: '#9aa1ac', fontSize: '0.76rem', fontStyle: 'italic', lineHeight: 1.5 }}>
+                <p style={{ color: '#6b7280', fontSize: '0.76rem', fontStyle: 'italic', lineHeight: 1.5 }}>
                   Ex : "Mardi 24 juin entraînement charge haute, contact intense et gros volume de course. Vendredi séance récup légère."
                 </p>
               )}
@@ -1320,7 +1320,7 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
                 </div>
               ))}
               {aiLoading && (
-                <div style={{ alignSelf: 'flex-start', background: '#f0f2f5', borderRadius: '12px 12px 12px 4px', padding: '8px 14px', fontSize: '0.78rem', color: '#9aa1ac', letterSpacing: '0.1em' }}>
+                <div style={{ alignSelf: 'flex-start', background: '#f0f2f5', borderRadius: '12px 12px 12px 4px', padding: '8px 14px', fontSize: '0.78rem', color: '#6b7280', letterSpacing: '0.1em' }}>
                   · · ·
                 </div>
               )}
@@ -1330,17 +1330,17 @@ export default function CalendrierSaison({ groupeId = null, embedded = false, op
             {aiProposed.length > 0 && (
               <div style={{ padding: '10px 16px', borderTop: '1px solid #f0f2f5', background: '#fafbfc' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: '0.62rem', fontWeight: 900, color: '#9aa1ac', textTransform: 'uppercase', letterSpacing: '.08em' }}>{aiProposed.length} séance{aiProposed.length > 1 ? 's' : ''} proposée{aiProposed.length > 1 ? 's' : ''}</span>
-                  <button onClick={() => setAiProposed([])} style={{ background: 'none', border: 'none', fontSize: '0.7rem', color: '#9aa1ac', cursor: 'pointer' }}>Annuler</button>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.08em' }}>{aiProposed.length} séance{aiProposed.length > 1 ? 's' : ''} proposée{aiProposed.length > 1 ? 's' : ''}</span>
+                  <button onClick={() => setAiProposed([])} style={{ background: 'none', border: 'none', fontSize: '0.75rem', color: '#6b7280', cursor: 'pointer' }}>Annuler</button>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 150, overflowY: 'auto', marginBottom: 8 }}>
                   {aiProposed.map((ev, i) => (
-                    <div key={i} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '6px 10px', fontSize: '0.73rem', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div key={i} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '6px 10px', fontSize: '0.75rem', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 800, color: '#15181d' }}>{ev.date}</span>
                       <span style={{ width: 4, height: 4, borderRadius: '50%', background: TYPES[ev.type]?.color || '#9aa1ac', flexShrink: 0 }} />
                       <span style={{ fontWeight: 700, color: TYPES[ev.type]?.color || '#6b7280' }}>{TYPES[ev.type]?.label || ev.type}</span>
                       {ev.titre && <span style={{ color: '#6b7280' }}>{ev.titre}</span>}
-                      {ev.charge && <span style={{ color: '#9aa1ac', fontSize: '0.68rem' }}>{ev.charge}</span>}
+                      {ev.charge && <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>{ev.charge}</span>}
                     </div>
                   ))}
                 </div>

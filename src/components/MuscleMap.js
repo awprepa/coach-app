@@ -215,7 +215,7 @@ export default function MuscleMap({
     border: 'none',
     borderRadius: '999px',
     padding: '0.2rem 0.7rem',
-    fontSize: '0.7rem',
+    fontSize: '0.75rem',
     fontWeight: '700',
     cursor: 'pointer',
   }
@@ -248,7 +248,7 @@ export default function MuscleMap({
       </div>
 
       {/* Légende */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.65rem', color: '#6b7280', fontWeight: '600' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.75rem', color: '#6b7280', fontWeight: '600' }}>
         <span><span style={{ color: COLOR_PRIMARY, fontSize: '0.75rem' }}>●</span> Primaire</span>
         <span><span style={{ color: COLOR_SECONDARY, fontSize: '0.75rem' }}>●</span> Secondaire</span>
       </div>

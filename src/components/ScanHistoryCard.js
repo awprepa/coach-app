@@ -141,7 +141,7 @@ export default function ScanHistoryCard({ scan, onReuse, onDelete }) {
         <div style={{
           width: 52, height: 52, borderRadius: 12,
           background: '#f3f4f6', flexShrink: 0, overflow: 'hidden',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#c4ccd4',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280',
         }}>
           {scan.image_url
             ? <img loading="lazy" src={scan.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />

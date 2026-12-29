@@ -413,12 +413,12 @@ function InvoiceTemplate({ facture, settings: actuels, total }) {
         </div>
 
         <div style={{ background:'#f3f4f6', borderRadius:8, padding:'0.8rem 1.1rem', textAlign:'right', minWidth:185 }}>
-          <p style={{ fontSize:'0.68rem', color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.07em', margin:'0 0 1px' }}>{avoir_de ? 'N° d’avoir' : 'N° de facture'}</p>
+          <p style={{ fontSize:'0.75rem', color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.07em', margin:'0 0 1px' }}>{avoir_de ? 'N° d’avoir' : 'N° de facture'}</p>
           <p style={{ fontWeight:800, fontSize:'0.92rem', color:'#111', margin:'0 0 10px' }}>{facture.numero}</p>
-          <p style={{ fontSize:'0.68rem', color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.07em', margin:'0 0 1px' }}>Date d'émission</p>
+          <p style={{ fontSize:'0.75rem', color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.07em', margin:'0 0 1px' }}>Date d'émission</p>
           <p style={{ fontWeight:600, fontSize:'0.85rem', color:'#374151', margin:0 }}>{dateEmission}</p>
           {dateEcheance && <>
-            <p style={{ fontSize:'0.68rem', color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.07em', margin:'8px 0 1px' }}>Échéance</p>
+            <p style={{ fontSize:'0.75rem', color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.07em', margin:'8px 0 1px' }}>Échéance</p>
             <p style={{ fontWeight:700, fontSize:'0.85rem', color:'#dc2626', margin:0 }}>{dateEcheance}</p>
           </>}
         </div>
@@ -437,7 +437,7 @@ function InvoiceTemplate({ facture, settings: actuels, total }) {
         </div>
 
         <div style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'0.875rem 1.1rem', minWidth:200, maxWidth:240 }}>
-          <p style={{ fontSize:'0.62rem', fontWeight:800, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.1em', margin:'0 0 0.5rem' }}>Facturé à</p>
+          <p style={{ fontSize:'0.75rem', fontWeight:800, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.1em', margin:'0 0 0.5rem' }}>Facturé à</p>
           {facture.destinataire?.nom
             ? <>
                 <p style={{ fontWeight:700, fontSize:'0.88rem', color:'#111', margin:'0 0 2px' }}>{facture.destinataire.nom}</p>
@@ -495,7 +495,7 @@ function InvoiceTemplate({ facture, settings: actuels, total }) {
             <span style={{ fontWeight: 900, fontSize: '1rem' }}>TOTAL TTC</span>
             <span style={{ fontWeight: 900, fontSize: '1.1rem' }}>{deux(total)}</span>
           </div>
-          <p style={{ fontSize: '0.62rem', color: '#6b7280', marginTop: '0.3rem', textAlign: 'right' }}>
+          <p style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.3rem', textAlign: 'right' }}>
             TVA non applicable — Article 293 B du CGI
           </p>
         </div>
@@ -558,13 +558,13 @@ const INV = {
   wrap:       { padding: '2.25rem 2.25rem 2rem', background: 'white', maxWidth: 740, margin: '0 auto', fontSize: '0.88rem', color: '#111', border: '1px solid #e5e7eb', borderRadius: 12, display: 'flex', flexDirection: 'column', minHeight: '265mm' },
   sm:         { fontSize: '0.82rem', color: '#4b5563', margin: '0.12rem 0 0', lineHeight: 1.5 },
   table:      { width: '100%', borderCollapse: 'collapse', marginBottom: 0 },
-  th:         { padding: '0.55rem 0.75rem', fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'white' },
+  th:         { padding: '0.55rem 0.75rem', fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'white' },
   td:         { padding: '0.6rem 0.75rem', fontSize: '0.86rem', color: '#374151', borderBottom: '1px solid #f3f4f6' },
   totalBox:   { background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.875rem 1.25rem', minWidth: 240 },
   infoSection:{ borderTop: '1px solid #e5e7eb', paddingTop: '0.875rem', marginBottom: '0.875rem' },
-  infoTitle:  { fontSize: '0.68rem', fontWeight: 800, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.3rem' },
+  infoTitle:  { fontSize: '0.75rem', fontWeight: 800, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.3rem' },
   footer:     { borderTop: '1px solid #e5e7eb', paddingTop: '0.75rem', marginTop: '0', display: 'flex', gap: '1.5rem', flexWrap: 'wrap', justifyContent: 'center' },
-  footerTxt:  { fontSize: '0.68rem', color: '#6b7280', margin: 0, textAlign: 'center' },
+  footerTxt:  { fontSize: '0.75rem', color: '#6b7280', margin: 0, textAlign: 'center' },
   legal:      { borderTop: '1px solid #f3f4f6', paddingTop: '0.6rem', marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' },
-  legalTxt:   { fontSize: '0.62rem', color: '#6b7280', margin: 0, lineHeight: 1.5 },
+  legalTxt:   { fontSize: '0.75rem', color: '#6b7280', margin: 0, lineHeight: 1.5 },
 }

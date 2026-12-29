@@ -123,7 +123,7 @@ function MonthView({ year, month, todayStr, selectedStr, eventsMap, onDayClick, 
     cells.push(
       <div key={`sw-${row}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: cycleW ? 'var(--chip-bg)' : 'transparent', borderRadius: 6 }}>
         {cycleW
-          ? <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--chip-text)', writingMode: 'vertical-rl', transform: 'rotate(180deg)', letterSpacing: '0.04em' }}>S{cycleW}</span>
+          ? <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--chip-text)', writingMode: 'vertical-rl', transform: 'rotate(180deg)', letterSpacing: '0.04em' }}>S{cycleW}</span>
           : null}
       </div>
     )
@@ -141,7 +141,7 @@ function MonthView({ year, month, todayStr, selectedStr, eventsMap, onDayClick, 
           <span style={{ ...T.num, fontSize: T.size.sm, fontWeight: isToday ? 700 : 500, color: isSel ? 'var(--chip-text)' : T.color.ink, display: 'block', marginBottom: 3 }}>{day.getDate()}</span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, overflow: 'hidden' }}>
             {evs.slice(0, 2).map(ev => <EventChip key={ev.id} ev={ev} tiny />)}
-            {evs.length > 2 && <span style={{ fontSize: 11, color: isSel ? 'var(--chip-text)' : T.color.muted, fontWeight: 600 }}>+{evs.length - 2}</span>}
+            {evs.length > 2 && <span style={{ fontSize: 12, color: isSel ? 'var(--chip-text)' : T.color.muted, fontWeight: 600 }}>+{evs.length - 2}</span>}
           </div>
         </div>
       )
@@ -207,7 +207,7 @@ function PeriodView({ startDate, numWeeks, todayStr, selectedStr, eventsMap, onD
       {weeks.map((week, wi) => (
         <div key={wi} style={{ display: 'grid', gridTemplateColumns: '24px repeat(7,1fr)', gap: 3, marginBottom: 4, alignItems: 'stretch' }}>
           <div style={{ background: 'var(--chip-bg)', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--chip-text)', writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>S{wi + 1}</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--chip-text)', writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>S{wi + 1}</span>
           </div>
           {week.map((day, di) => {
             const ds = formatDate(day); const isToday = ds === todayStr; const isSel = ds === selectedStr
@@ -221,7 +221,7 @@ function PeriodView({ startDate, numWeeks, todayStr, selectedStr, eventsMap, onD
                 <span style={{ ...T.num, fontSize: T.size.xs, fontWeight: 600, color: isSel ? 'var(--chip-text)' : T.color.ink, display: 'block', marginBottom: 3 }}>{day.getDate()}/{day.getMonth()+1}</span>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, overflow: 'hidden' }}>
                   {evs.slice(0, 2).map(ev => <EventChip key={ev.id} ev={ev} tiny />)}
-                  {evs.length > 2 && <span style={{ fontSize: 11, color: isSel ? 'var(--chip-text)' : T.color.muted, fontWeight: 600 }}>+{evs.length-2}</span>}
+                  {evs.length > 2 && <span style={{ fontSize: 12, color: isSel ? 'var(--chip-text)' : T.color.muted, fontWeight: 600 }}>+{evs.length-2}</span>}
                 </div>
               </div>
             )

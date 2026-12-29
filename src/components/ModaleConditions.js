@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import AppLogo from './AppLogo'
 import { useState } from 'react'
 import { supabase } from '../supabase'
@@ -63,7 +64,7 @@ export default function ModaleConditions({ clientId, onAccepte }) {
           <label style={{ ...S.checkLabel, marginBottom: '1.1rem' }}>
             <div role="button" tabIndex={0} style={{ ...S.checkbox, ...(checked ? S.checkboxOn : {}) }}
               onClick={() => setChecked(v => !v)}>
-              {checked && <span style={S.checkmark}>✓</span>}
+              {checked && <span style={S.checkmark}><Icon name="check" size={14} /></span>}
             </div>
             <span style={S.checkText}>
               J'ai lu et j'accepte les conditions générales d'utilisation d'AWPrepa, y compris le traitement de mes données de santé dans le cadre de mon suivi.
@@ -115,7 +116,7 @@ const S = {
   checkmark:    { color: 'var(--accent)', fontWeight: 900, fontSize: '0.8rem' },
   checkText:    { fontSize: '0.83rem', color: '#374151', lineHeight: 1.55 },
   mentionWrap:  { marginBottom: '1.25rem' },
-  mentionLabel: { display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
+  mentionLabel: { display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
   mentionInput: { width: '100%', padding: '0.7rem 0.875rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.9rem', color: '#333333', outline: 'none', boxSizing: 'border-box' },
   mentionInputError: { borderColor: '#fca5a5', background: '#fff5f5' },
   mentionInputOk:    { borderColor: '#86efac', background: '#f0fdf4' },

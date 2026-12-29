@@ -41,7 +41,7 @@ export default function GlobalTimerBubble() {
       {/* Texte */}
       <div>
         <div style={{
-          fontSize: 11, fontWeight: 600,
+          fontSize: 12, fontWeight: 600,
           color: isDone ? T.color.card : T.color.onDarkMuted,
           lineHeight: 1, marginBottom: 2,
         }}>

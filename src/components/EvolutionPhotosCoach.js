@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { supabase } from '../supabase'
 import { compressImage } from '../lib/compressImage'
@@ -163,7 +164,7 @@ export default function EvolutionPhotosCoach({ clientId }) {
                   borderRadius: 999, padding: '5px 12px', cursor: 'pointer', fontFamily: 'inherit',
                   border: `1.5px solid ${on ? '#1a1a1a' : '#e5e7eb'}`,
                   background: on ? '#1a1a1a' : 'white', color: on ? 'white' : '#374151',
-                  fontSize: '0.74rem', fontWeight: 700,
+                  fontSize: '0.75rem', fontWeight: 700,
                 }}>
                 {f.l}<span style={{ opacity: 0.6, fontWeight: 600 }}> · {f.n}</span>
               </button>
@@ -185,7 +186,7 @@ export default function EvolutionPhotosCoach({ clientId }) {
         </p>
       ) : (
         <>
-          <p style={{ fontSize: '0.72rem', color: '#6b7280', margin: '0 0 0.6rem' }}>
+          <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '0 0 0.6rem' }}>
             {cmpPhotos.length === 2 ? 'Clique une photo pour l\u2019afficher à la place de la photo sélectionnée (cadre jaune).' : cmpPhotos.length === 1 ? 'Choisis une deuxième photo pour comparer.' : 'Choisis deux photos pour les comparer.'} Touche l'étiquette de pose pour la définir.
           </p>
           {dates.map(d => (
@@ -201,12 +202,12 @@ export default function EvolutionPhotosCoach({ clientId }) {
                         : <div style={{ width: '100%', height: '100%', background: '#f3f4f6' }} />}
                       <button onClick={(e) => { e.stopPropagation(); setPoseEdit(p); setDateEditVal(p.date) }}
                         title="Définir la pose"
-                        style={{ position: 'absolute', bottom: 3, left: 3, background: 'rgba(0,0,0,0.62)', color: p.pose ? 'white' : '#fca5a5', fontSize: '0.55rem', fontWeight: 800, padding: '2px 6px', borderRadius: 4, letterSpacing: '.02em', border: 'none', cursor: 'pointer' }}>
+                        style={{ position: 'absolute', bottom: 3, left: 3, background: 'rgba(0,0,0,0.62)', color: p.pose ? 'white' : '#fca5a5', fontSize: '0.75rem', fontWeight: 800, padding: '2px 6px', borderRadius: 4, letterSpacing: '.02em', border: 'none', cursor: 'pointer' }}>
                         {p.pose ? POSE_LABEL[p.pose].toUpperCase() : 'POSE ?'}
                       </button>
                       {sel && <span style={{ position: 'absolute', top: 4, left: 4, width: 22, height: 22, borderRadius: 6, background: '#333333', color: '#e4f816', fontSize: 12, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{compare.indexOf(p.id) + 1}</span>}
-                      {p.uploaded_by === 'coach' && <span style={{ position: 'absolute', bottom: 3, right: 3, background: 'rgba(0,0,0,0.62)', color: '#e4f816', fontSize: '0.55rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4 }}>COACH</span>}
-                      <button onClick={() => supprimer(p)} style={{ position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', fontSize: '0.65rem', cursor: 'pointer' }}>✕</button>
+                      {p.uploaded_by === 'coach' && <span style={{ position: 'absolute', bottom: 3, right: 3, background: 'rgba(0,0,0,0.62)', color: '#e4f816', fontSize: '0.75rem', fontWeight: 800, padding: '1px 5px', borderRadius: 4 }}>COACH</span>}
+                      <button onClick={() => supprimer(p)} style={{ position: 'absolute', top: 3, right: 3, width: 20, height: 20, borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', fontSize: '0.75rem', cursor: 'pointer' }}><Icon name="x" size={14} /></button>
                     </div>
                   )
                 })}
@@ -222,20 +223,20 @@ export default function EvolutionPhotosCoach({ clientId }) {
           <div onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 16, padding: '1.1rem', width: '100%', maxWidth: 320 }}>
             <p style={{ margin: '0 0 0.9rem', fontWeight: 800, fontSize: '0.95rem', color: '#1a1a1a' }}>Photo du {fmtDate(poseEdit.date)}</p>
 
-            <p style={{ margin: '0 0 0.4rem', fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pose</p>
+            <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pose</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: '1.1rem' }}>
               {POSES.map(po => {
                 const on = poseEdit.pose === po.v
                 return (
                   <button key={po.v} onClick={() => definirPose(poseEdit, po.v)}
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 13px', borderRadius: 11, border: `1.5px solid ${on ? '#1a1a1a' : '#e5e7eb'}`, background: on ? '#1a1a1a' : 'white', color: on ? 'white' : '#374151', fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                    {po.l}{on && ' ✓'}
+                    {po.l}{on && <Icon name="check" size={12} style={{ marginLeft: 4 }} />}
                   </button>
                 )
               })}
             </div>
 
-            <p style={{ margin: '0 0 0.4rem', fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Date de la photo</p>
+            <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Date de la photo</p>
             <div style={{ display: 'flex', gap: 7 }}>
               <input type="date" value={dateEditVal} max={isoLocal()}
                 onChange={e => setDateEditVal(e.target.value)}

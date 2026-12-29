@@ -258,7 +258,7 @@ export default function Dashboard() {
           ) : evtsJour.map(ev => (
             <div role="button" tabIndex={0} key={ev.id} onClick={() => navigate(ev.lien)} onKeyDown={e => e.key === 'Enter' && navigate(ev.lien)} style={S.miniRow}>
               <div style={S.miniIco}>
-                {ev.groupe ? <LogoMini src={ev.logo} couleur={ev.couleur} size={18} /> : <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#374151' }}>{(ev.prenom || '?').charAt(0)}</span>}
+                {ev.groupe ? <LogoMini src={ev.logo} couleur={ev.couleur} size={18} /> : <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#374151' }}>{(ev.prenom || '?').charAt(0)}</span>}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <p style={S.miniName}>{ev.titre}</p>
@@ -367,14 +367,14 @@ const S = {
   empty:       { color: '#6b7280', fontSize: '0.82rem', padding: '0.5rem 1rem 0.9rem', margin: 0 },
   miniRow:     { display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.55rem 1rem', cursor: 'pointer', borderTop: '1px solid #f6f7f8' },
   miniIco:     { width: 28, height: 28, borderRadius: 7, background: '#f3f4f6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem', flexShrink: 0 },
-  miniAva:     { width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.66rem', fontWeight: '800', flexShrink: 0 },
+  miniAva:     { width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: '800', flexShrink: 0 },
   miniName:    { margin: 0, fontSize: '0.82rem', fontWeight: '700', color: '#333333', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  miniSub:     { margin: 0, fontSize: '0.7rem', color: '#6b7280', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  miniBtn:     { background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 7, padding: '0.3rem 0.6rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', flexShrink: 0 },
-  miniBtnDark: { background: '#333333', color: '#e4f816', border: 'none', borderRadius: 7, padding: '0.3rem 0.6rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', flexShrink: 0 },
-  pill:        { borderRadius: 999, fontSize: '0.68rem', fontWeight: '800', padding: '0.15rem 0.5rem', whiteSpace: 'nowrap', flexShrink: 0 },
+  miniSub:     { margin: 0, fontSize: '0.75rem', color: '#6b7280', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  miniBtn:     { background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 7, padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', flexShrink: 0 },
+  miniBtnDark: { background: '#333333', color: '#e4f816', border: 'none', borderRadius: 7, padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', flexShrink: 0 },
+  pill:        { borderRadius: 999, fontSize: '0.75rem', fontWeight: '800', padding: '0.15rem 0.5rem', whiteSpace: 'nowrap', flexShrink: 0 },
   alertBadge:  { background: '#fef2f2', color: '#b91c1c', padding: '0.3rem 0.75rem', borderRadius: 999, fontSize: '0.78rem', fontWeight: '800', whiteSpace: 'nowrap' },
   btnPrimary:  { background: '#333333', color: '#e4f816', border: 'none', borderRadius: '10px', padding: '0.6rem 1rem', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' },
-  sectionTitle:{ fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
-  chevron:     { color: '#9ca3af', fontSize: '1.25rem' },
+  sectionTitle:{ fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
+  chevron:     { color: '#6b7280', fontSize: '1.25rem' },
 }

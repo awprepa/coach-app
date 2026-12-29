@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import { useState, useEffect, useCallback, Fragment } from 'react'
 import { supabase } from '../supabase'
 import ClientPicker from '../components/ClientPicker'
@@ -531,7 +532,7 @@ export default function Factures() {
                     Ajouter un paiement reçu
                   </button>
                 )}
-                <button onClick={() => { setCaView(null); setCaAjout(null); setCaDate(null) }} style={S.btnClose}>✕</button>
+                <button onClick={() => { setCaView(null); setCaAjout(null); setCaDate(null) }} style={S.btnClose}><Icon name="x" size={14} /></button>
               </div>
             </div>
 

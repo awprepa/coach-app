@@ -2,7 +2,7 @@ import React from 'react'
 
 /* ── Palette de blocs dérivée des couleurs du club ── */
 export function hexToHsl(hex) {
-  const h = (hex || '#2f6f76').replace('#', '')
+  const h = (hex || '#333333').replace('#', '')
   let r = parseInt(h.slice(0,2),16)/255, g = parseInt(h.slice(2,4),16)/255, b = parseInt(h.slice(4,6),16)/255
   const max = Math.max(r,g,b), min = Math.min(r,g,b)
   let hh = 0, s = 0, l = (max+min)/2
@@ -26,9 +26,9 @@ export function hslToHex(h, s, l) {
   }
   return '#' + [r,g,b].map(x => Math.round(x*255).toString(16).padStart(2,'0')).join('')
 }
-export function isLight(hex) { const [,, l] = hexToHsl(hex || '#2f6f76'); return l > 55 }
+export function isLight(hex) { const [,, l] = hexToHsl(hex || '#333333'); return l > 55 }
 export function generateBlocPalette(primary, secondary) {
-  const p = primary || '#2f6f76'
+  const p = primary || '#333333'
   const [ph, ps, pl] = hexToHsl(p)
   const clL = l => Math.min(Math.max(l, 28), 62) // lisibilité : ni trop clair ni trop foncé
   if (secondary && secondary !== primary) {

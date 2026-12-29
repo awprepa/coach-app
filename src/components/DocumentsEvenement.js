@@ -244,7 +244,7 @@ const S = {
   aide: { fontSize: '.78rem', color: '#6b7280', margin: '0 0 1rem' },
   grille: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10, marginBottom: '1rem' },
   page: { position: 'relative', padding: 0, border: '2px solid', borderRadius: 8, overflow: 'hidden', background: '#fff', cursor: 'pointer' },
-  pastille: { position: 'absolute', left: 6, bottom: 6, fontSize: '.65rem', fontWeight: 800, borderRadius: 5, padding: '2px 7px' },
+  pastille: { position: 'absolute', left: 6, bottom: 6, fontSize: '0.75rem', fontWeight: 800, borderRadius: 5, padding: '2px 7px' },
   annuler: { flex: 1, padding: '0.7rem', background: 'none', border: '1.5px solid #e5e7eb', borderRadius: 12, fontSize: '.85rem', fontWeight: 600, color: '#6b7280', cursor: 'pointer' },
   ok: { flex: 2, padding: '0.7rem', background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 12, fontSize: '.85rem', fontWeight: 800, cursor: 'pointer' },
 }

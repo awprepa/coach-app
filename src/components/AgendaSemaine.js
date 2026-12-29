@@ -128,8 +128,8 @@ export default function AgendaSemaine({ jour, setJour, setEvenements, setEtat })
 const S = {
   card: { background: '#fff', borderRadius: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '0.7rem 0.8rem 0.8rem', minWidth: 0 },
   tete: { display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0 0.2rem 0.55rem' },
-  titre: { flex: 1, fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
-  lien: { background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 7, padding: '0.3rem 0.6rem', fontSize: '0.72rem', fontWeight: '700', cursor: 'pointer', fontFamily: 'inherit' },
+  titre: { flex: 1, fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
+  lien: { background: '#f3f4f6', color: '#374151', border: 'none', borderRadius: 7, padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', fontFamily: 'inherit' },
   fleche: { width: 30, height: 30, borderRadius: 7, border: 'none', background: '#f3f4f6', color: '#374151', fontSize: '1rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' },
   jours: { display: 'grid', gridTemplateColumns: 'repeat(7, minmax(92px, 1fr))', gap: '0.35rem', overflowX: 'auto' },
   jour: { border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.45rem 0.5rem 0.5rem', background: '#fff', minHeight: 104, textAlign: 'left', fontFamily: 'inherit', display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: 0, cursor: 'pointer' },

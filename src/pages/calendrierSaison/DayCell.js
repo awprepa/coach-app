@@ -36,14 +36,14 @@ function ContenuJour({ evs, ffr, y, m, d, dISO, groupColor, draggingId, h }) {
             onClick={() => h.weekZoom(iso(y, m, d))}
             style={{
               position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 1,
-              background: bg, color: '#fff', fontWeight: 800, fontSize: '0.55rem',
+              background: bg, color: '#fff', fontWeight: 800, fontSize: '0.75rem',
               display: 'flex', alignItems: 'center', gap: 3,
               padding: '0 4px', overflow: 'hidden', whiteSpace: 'nowrap',
               borderLeft: '3px solid rgba(255,255,255,0.35)', cursor: 'pointer',
             }}>
             {logoAdv && <img loading="lazy" src={logoAdv} alt="" style={{ width: 13, height: 13, objectFit: 'contain', flexShrink: 0, borderRadius: 2 }} onError={e => { e.target.style.display = 'none' }} />}
             <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>vs {adversaire || 'Match'}</span>
-            {scoreAff && <small style={{ fontSize: '0.48rem', opacity: 0.9, flexShrink: 0 }}>{scoreAff}</small>}
+            {scoreAff && <small style={{ fontSize: '0.75rem', opacity: 0.9, flexShrink: 0 }}>{scoreAff}</small>}
           </div>
         )
       })}
@@ -66,9 +66,9 @@ function ContenuJour({ evs, ffr, y, m, d, dISO, groupColor, draggingId, h }) {
           const mc = matchCatColor(e.categorie, groupColor)
           return (
             <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Match${e.categorie ? ' · ' + e.categorie : ''}${origine(e)}`}
-              style={{ background: mc, color: '#fff', fontWeight: 800, fontSize: '0.6rem', padding: '0 5px', lineHeight: '20px', display: 'flex', justifyContent: 'space-between', gap: 4, cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>
+              style={{ background: mc, color: '#fff', fontWeight: 800, fontSize: '0.75rem', padding: '0 5px', lineHeight: '20px', display: 'flex', justifyContent: 'space-between', gap: 4, cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.adversaire || e.titre || 'Match'}</span>
-              {e.domicile != null && <small style={{ fontSize: '0.5rem', fontWeight: 700, opacity: 0.9 }}>{e.domicile ? 'dom' : 'ext'}</small>}
+              {e.domicile != null && <small style={{ fontSize: '0.75rem', fontWeight: 700, opacity: 0.9 }}>{e.domicile ? 'dom' : 'ext'}</small>}
             </div>
           )
         }
@@ -76,7 +76,7 @@ function ContenuJour({ evs, ffr, y, m, d, dISO, groupColor, draggingId, h }) {
           return <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title="Récup" style={{ flex: 1, minHeight: 20, cursor: curseur, opacity: dragOpacity }} />
         }
         if (e.type === 'test') {
-          return <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Tests${origine(e)}`} style={{ background: groupColor, color: '#fff', fontWeight: 800, fontSize: '0.6rem', padding: '0 5px', lineHeight: '20px', cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>{e.titre || T.label}</div>
+          return <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Tests${origine(e)}`} style={{ background: groupColor, color: '#fff', fontWeight: 800, fontSize: '0.75rem', padding: '0 5px', lineHeight: '20px', cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>{e.titre || T.label}</div>
         }
         const neutral = T.neutral
         // la musculation garde sa couleur propre pour se distinguer des entraînements
@@ -86,7 +86,7 @@ function ContenuJour({ evs, ffr, y, m, d, dISO, groupColor, draggingId, h }) {
         return (
           <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`${T.label}${origine(e)}`}
             style={{
-              fontSize: '0.6rem', fontWeight: 700, padding: '0 5px', lineHeight: '20px', cursor: curseur,
+              fontSize: '0.75rem', fontWeight: 700, padding: '0 5px', lineHeight: '20px', cursor: curseur,
               overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', opacity: dragOpacity,
               color: styleColor ? '#fff' : neutral ? '#5b626c' : '#3a4049',
               background: styleColor || (neutral ? '#f0f2f5' : `color-mix(in srgb, ${teinte} 12%, #fff)`),

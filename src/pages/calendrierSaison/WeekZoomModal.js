@@ -364,13 +364,13 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                       <div style={{ display:'flex', alignItems:'center', gap:8, padding:'10px 12px' }}>
                         <span style={{ fontSize:'.88rem', fontWeight:800, color:'#161b22', flex:1 }}>{bloc.nom}</span>
                         {iv && (
-                          <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:'.62rem', fontWeight:800, letterSpacing:'.03em', textTransform:'uppercase', borderRadius:6, padding:'3px 8px', flexShrink:0, background:iv.t, color:iv.c }}>
+                          <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:'0.75rem', fontWeight:800, letterSpacing:'.03em', textTransform:'uppercase', borderRadius:6, padding:'3px 8px', flexShrink:0, background:iv.t, color:iv.c }}>
                             <span style={{ width:6, height:6, borderRadius:'50%', background:iv.c, flexShrink:0 }} />
                             {iv.l}
                           </span>
                         )}
                         {bloc.duree && (
-                          <span style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:'.74rem', fontWeight:900, color:'#1e3a8a', background:'#e8f0fd', border:'1px solid #c7d9f7', borderRadius:6, padding:'3px 9px', flexShrink:0 }}>
+                          <span style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:'0.75rem', fontWeight:900, color:'#1e3a8a', background:'#e8f0fd', border:'1px solid #c7d9f7', borderRadius:6, padding:'3px 9px', flexShrink:0 }}>
                             {bloc.duree} min
                           </span>
                         )}
@@ -384,7 +384,7 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                       {!hasGroups && (bloc.exos||[]).length > 0 && (
                         <div style={{ display:'flex', gap:7, flexWrap:'wrap', padding:'0 12px 10px' }}>
                           {bloc.exos.map(e => (
-                            <span key={e.id} style={{ fontSize:'.74rem', fontWeight:600, color:'#26313f', background:'#eef1f5', border:'1px solid #d7dde4', borderRadius:'4px 7px 7px 4px', padding:'5px 10px 5px 8px' }}>
+                            <span key={e.id} style={{ fontSize:'0.75rem', fontWeight:600, color:'#26313f', background:'#eef1f5', border:'1px solid #d7dde4', borderRadius:'4px 7px 7px 4px', padding:'5px 10px 5px 8px' }}>
                               {e.nom}{e.prescription ? ' · '+e.prescription : ''}
                             </span>
                           ))}
@@ -396,9 +396,9 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                             const gc = GROUP_COLORS[gi % GROUP_COLORS.length]
                             return (
                               <div key={g} style={{ padding:'10px 12px', display:'flex', flexDirection:'column', gap:7, borderLeft: gi > 0 ? '1px solid #edf0f3' : 'none' }}>
-                                {g && <div style={{ fontSize:'.6rem', fontWeight:800, letterSpacing:'.07em', textTransform:'uppercase', color:gc, paddingBottom:6, marginBottom:2, borderBottom:`2px solid ${gc}` }}>{g}</div>}
+                                {g && <div style={{ fontSize:'0.75rem', fontWeight:800, letterSpacing:'.07em', textTransform:'uppercase', color:gc, paddingBottom:6, marginBottom:2, borderBottom:`2px solid ${gc}` }}>{g}</div>}
                                 {byGroup[g].map(e => (
-                                  <span key={e.id} style={{ fontSize:'.74rem', fontWeight:600, color:'#26313f', background:gc+'12', border:`1px solid ${gc}35`, borderRadius:'4px 7px 7px 4px', padding:'5px 10px 5px 8px' }}>
+                                  <span key={e.id} style={{ fontSize:'0.75rem', fontWeight:600, color:'#26313f', background:gc+'12', border:`1px solid ${gc}35`, borderRadius:'4px 7px 7px 4px', padding:'5px 10px 5px 8px' }}>
                                     {e.nom}{e.prescription ? ' · '+e.prescription : ''}
                                   </span>
                                 ))}
@@ -429,11 +429,11 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                   {/* Titre du bloc (bandeau bleu) */}
                   <div style={{ background:'#7ba7d4', padding:'7px 14px', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                     <span style={{ fontSize:'.82rem', fontWeight:900, color:'#fff' }}>{bloc.nom}</span>
-                    {seqHeaderInfo && <span style={{ fontSize:'.65rem', color:'rgba(255,255,255,.8)', fontStyle:'italic' }}>{seqHeaderInfo}</span>}
+                    {seqHeaderInfo && <span style={{ fontSize:'0.75rem', color:'rgba(255,255,255,.8)', fontStyle:'italic' }}>{seqHeaderInfo}</span>}
                   </div>
 
                   {/* Ligne d'en-têtes colonnes */}
-                  <div style={{ display:'flex', background:'#e8f0f8', borderBottom:cellBorder, fontSize:'.6rem', fontWeight:800, color:'#374151', textTransform:'uppercase', letterSpacing:'.05em' }}>
+                  <div style={{ display:'flex', background:'#e8f0f8', borderBottom:cellBorder, fontSize:'0.75rem', fontWeight:800, color:'#374151', textTransform:'uppercase', letterSpacing:'.05em' }}>
                     <div style={{ width:COL_BLOC, flexShrink:0, padding:'5px 6px', borderRight:cellBorder, textAlign:'center' }}>Bloc</div>
                     <div style={{ width:COL_EFF, flexShrink:0, padding:'5px 6px', borderRight:cellBorder }}>Effectif</div>
                     <div style={{ flex:1, padding:'5px 10px', borderRight:cellBorder, textAlign:'center' }}>Temps des séquences</div>
@@ -453,16 +453,16 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                         <div style={{ display:'flex', alignItems:'stretch', borderBottom: (interAfter || si < series.length-1) ? cellBorder : 'none', minHeight:'max(52px, 8vh)' }}>
                           {/* Label Bloc N */}
                           <div style={{ width:COL_BLOC, flexShrink:0, background:'#f6c344', display:'flex', alignItems:'center', justifyContent:'center', borderRight:cellBorder, padding:'6px 4px' }}>
-                            <span style={{ fontSize:'.7rem', fontWeight:900, color:'#78350f', textAlign:'center', lineHeight:1.3 }}>Bloc {num}</span>
+                            <span style={{ fontSize:'0.75rem', fontWeight:900, color:'#78350f', textAlign:'center', lineHeight:1.3 }}>Bloc {num}</span>
                           </div>
                           {/* Effectif */}
                           <div style={{ width:COL_EFF, flexShrink:0, background:'#f0f4f8', display:'flex', alignItems:'center', borderRight:cellBorder, padding:'6px 8px' }}>
-                            <span style={{ fontSize:'.64rem', fontWeight:700, color:'#374151', lineHeight:1.4 }}>{bloc.effectif_desc || ''}</span>
+                            <span style={{ fontSize:'0.75rem', fontWeight:700, color:'#374151', lineHeight:1.4 }}>{bloc.effectif_desc || ''}</span>
                           </div>
                           {/* Séquences jeu + récup intercalées */}
                           <div style={{ flex:1, display:'flex', alignItems:'stretch', borderRight:cellBorder }}>
                             {seqs.length === 0
-                              ? <div style={{ flex:1, background:'#f8fafc', display:'flex', alignItems:'center', justifyContent:'center' }}><span style={{ fontSize:'.65rem', color: '#6b7280', fontStyle:'italic' }}>—</span></div>
+                              ? <div style={{ flex:1, background:'#f8fafc', display:'flex', alignItems:'center', justifyContent:'center' }}><span style={{ fontSize:'0.75rem', color: '#6b7280', fontStyle:'italic' }}>—</span></div>
                               : seqs.map((seq, i) => {
                                 const isJeu = seq.type === 'jeu'
                                 return (
@@ -474,9 +474,9 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                                     borderRight: i < seqs.length-1 ? `1px solid ${isJeu?'#a3d977':'#fde68a'}` : 'none',
                                     textAlign:'center',
                                   }}>
-                                    <span style={{ fontSize: isJeu?'.75rem':'.68rem', fontWeight:900, color: isJeu?'#1a4a0a':'#78350f' }}>{formatSeqDur(seq.duree_sec)}</span>
-                                    {seq.theme && <span style={{ fontSize:'.6rem', fontWeight:800, color: isJeu?'#2d5a16':'#92400e', textTransform:'uppercase', marginTop:1, lineHeight:1.2 }}>{seq.theme}</span>}
-                                    {!isJeu && <span style={{ fontSize:'.52rem', color:'#d97706', fontStyle:'italic' }}>récup</span>}
+                                    <span style={{ fontSize: isJeu?'.75rem':'0.75rem', fontWeight:900, color: isJeu?'#1a4a0a':'#78350f' }}>{formatSeqDur(seq.duree_sec)}</span>
+                                    {seq.theme && <span style={{ fontSize:'0.75rem', fontWeight:800, color: isJeu?'#2d5a16':'#92400e', textTransform:'uppercase', marginTop:1, lineHeight:1.2 }}>{seq.theme}</span>}
+                                    {!isJeu && <span style={{ fontSize:'0.75rem', color:'#d97706', fontStyle:'italic' }}>récup</span>}
                                   </div>
                                 )
                               })
@@ -492,14 +492,14 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                           </div>
                           {/* Conditions */}
                           <div style={{ width:COL_COND, flexShrink:0, display:'flex', alignItems:'center', justifyContent:'center', padding:'4px 6px', textAlign:'center' }}>
-                            <span style={{ fontSize:'.67rem', fontWeight:700, color:'#374151' }}>{bloc.conditions_jeu || '—'}</span>
+                            <span style={{ fontSize:'0.75rem', fontWeight:700, color:'#374151' }}>{bloc.conditions_jeu || '—'}</span>
                           </div>
                         </div>
 
                         {/* Récup inter-série */}
                         {interAfter && (
                           <div style={{ display:'flex', alignItems:'center', background:'#fef9c3', borderBottom:cellBorder, padding:'5px 14px' }}>
-                            <span style={{ fontSize:'.72rem', fontWeight:800, color:'#78350f' }}>Récup {formatSeqDur(interAfter.duree_sec)}</span>
+                            <span style={{ fontSize:'0.75rem', fontWeight:800, color:'#78350f' }}>Récup {formatSeqDur(interAfter.duree_sec)}</span>
                           </div>
                         )}
                       </React.Fragment>
@@ -509,7 +509,7 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
                 {/* Récup entre blocs */}
                 {showRecupAfter && (
                   <div style={{ display:'flex', alignItems:'center', gap:8, background:'#fef9c3', border:cellBorder, borderTop:'none', borderRadius:'0 0 10px 10px', padding:'6px 16px', marginBottom:20 }}>
-                    <span style={{ fontSize:'.65rem', fontWeight:900, color:'#92400e', textTransform:'uppercase', letterSpacing:'.05em' }}>Récup entre blocs</span>
+                    <span style={{ fontSize:'0.75rem', fontWeight:900, color:'#92400e', textTransform:'uppercase', letterSpacing:'.05em' }}>Récup entre blocs</span>
                     <span style={{ fontSize:'.8rem', fontWeight:900, color:'#78350f' }}>· {bloc.recup_apres} min</span>
                   </div>
                 )}
@@ -521,11 +521,11 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
             {serieCounter > 0 && (
               <div style={{ display:'flex', justifyContent:'flex-end', gap:24, paddingTop:8, borderTop:'2px solid #e5e7eb' }}>
                 <div style={{ textAlign:'center' }}>
-                  <div style={{ fontSize:'.58rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'.05em', marginBottom:2 }}>Jeu effectif</div>
+                  <div style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'.05em', marginBottom:2 }}>Jeu effectif</div>
                   <div style={{ fontSize:'.95rem', fontWeight:900, color:'#7c2d12' }}>{formatSeqDur(grandJeu)}</div>
                 </div>
                 <div style={{ textAlign:'center' }}>
-                  <div style={{ fontSize:'.58rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'.05em', marginBottom:2 }}>Temps total</div>
+                  <div style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'.05em', marginBottom:2 }}>Temps total</div>
                   <div style={{ fontSize:'.95rem', fontWeight:900, color:'#1e3a8a' }}>{formatSeqDur(grandTotal)}</div>
                 </div>
               </div>
@@ -546,9 +546,9 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifie
         <div style={{ position:'fixed', top:'4vh', left:'50%', transform:'translateX(-50%)', width:'min(960px, 96vw)', maxHeight:'90vh', zIndex:121, background:'#fff', borderRadius:16, overflow:'hidden', boxShadow:'0 28px 90px rgba(0,0,0,.5)', display:'flex', flexDirection:'column' }}>
 
           {/* ── Header bleu séance ── */}
-          <div style={{ background:'#5b8ab8', padding:'12px 18px', display:'flex', alignItems:'center', gap:12, flexShrink:0 }}>
+          <div style={{ background:'#333333', padding:'12px 18px', display:'flex', alignItems:'center', gap:12, flexShrink:0 }}>
             <div style={{ flex:1 }}>
-              <div style={{ fontSize:'.6rem', fontWeight:700, color:'rgba(255,255,255,.7)', textTransform:'uppercase', letterSpacing:'.07em' }}>{TYPES[evt.type]?.label || evt.type}</div>
+              <div style={{ fontSize:'0.75rem', fontWeight:700, color:'rgba(255,255,255,.7)', textTransform:'uppercase', letterSpacing:'.07em' }}>{TYPES[evt.type]?.label || evt.type}</div>
               <div style={{ fontSize:'1.05rem', fontWeight:900, color:'#fff' }}>{evtLabel}</div>
             </div>
             {evt.heure && <span style={{ fontSize:'.9rem', fontWeight:900, color:'#fff', background:'rgba(0,0,0,.2)', borderRadius:7, padding:'4px 10px' }}>{String(evt.heure).slice(0,5)}</span>}

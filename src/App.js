@@ -143,7 +143,7 @@ function InAppBrowserSheet({ onDismiss }) {
           borderRadius: 12, padding: '12px 14px', marginBottom: 20,
           display: 'flex', flexDirection: 'column', gap: 10,
         }}>
-          <p style={{ fontSize: '0.68rem', fontWeight: 600, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 2 }}>
+          <p style={{ fontSize: '0.75rem', fontWeight: 600, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 2 }}>
             Comment faire
           </p>
           {steps.map((s, i) => (
@@ -258,7 +258,7 @@ function IOSInstallWall() {
             padding: '16px 18px', marginBottom: 32,
             display: 'flex', flexDirection: 'column', gap: 14,
           }}>
-            <p style={{ fontSize: '0.68rem', fontWeight: 700, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.1em', textTransform: 'uppercase', margin: 0 }}>
+            <p style={{ fontSize: '0.75rem', fontWeight: 700, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.1em', textTransform: 'uppercase', margin: 0 }}>
               2 étapes pour installer
             </p>
             {/* Étape 1 — icône partager (carré + flèche vers le haut) */}
@@ -315,7 +315,7 @@ const SW = {
     fontSize: '0.85rem', fontWeight: 800, color: '#e4f816',
   },
   stepTitle: { fontSize: '0.85rem', fontWeight: 600, color: '#fff', margin: '0 0 2px' },
-  stepSub:   { fontSize: '0.72rem', color: 'rgba(255,255,255,0.4)', margin: 0, lineHeight: 1.35 },
+  stepSub:   { fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', margin: 0, lineHeight: 1.35 },
 }
 
 // ── Guide installation PWA — Android uniquement (iOS est géré par IOSInstallWall) ─
@@ -386,7 +386,7 @@ function WithNav({ children }) {
       <div className="coach-shell">
         {children}
       </div>
-      <div style={{ textAlign: 'center', padding: '18px 0 10px', color: '#c0c4cc', fontSize: '0.68rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', letterSpacing: '.03em' }}>
+      <div style={{ textAlign: 'center', padding: '18px 0 10px', color: '#c0c4cc', fontSize: '0.75rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', letterSpacing: '.03em' }}>
         AWprepa v{APP_VERSION}
       </div>
     </>

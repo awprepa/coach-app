@@ -160,7 +160,7 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
                   {separateur && <div style={S.sep}><span style={S.sepLabel}>{libelleJour(m.created_at)}</span></div>}
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                     <div style={{ ...S.bubble, ...(isMe ? S.bubbleMe : S.bubbleOther), opacity: m._temp && !m._failed ? 0.7 : 1 }}>
-                      {m.piece && <PieceJointe piece={m.piece} clair={isMe} />}
+                      {m.piece && <PieceJointe piece={m.piece} apercu={m._temp ? m.piece.apercu : null} clair={isMe} />}
                       {m.corps !== m.piece?.nom && <p style={S.corps}>{m.corps}</p>}
                       <p style={{ ...S.heure, color: isMe ? 'rgb(255 255 255 / .7)' : T.color.muted, textAlign: 'right' }}>
                         {new Date(m.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}

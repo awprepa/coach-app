@@ -179,7 +179,7 @@ const S = {
   btnExport: { border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 700, color: '#374151', background: '#fff', cursor: 'pointer', whiteSpace: 'nowrap' },
   ok: { fontSize: 12.5, color: '#6b7280', fontWeight: 600 },
   erreur: { fontSize: 12.5, color: '#dc2626', fontWeight: 600 },
-  label: { fontSize: 11.5, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', marginBottom: 6 },
+  label: { fontSize: 12, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', marginBottom: 6 },
   desc: { width: '100%', boxSizing: 'border-box', border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '7px 9px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' },
   aide: { fontSize: 12, color: '#6b7280', margin: '10px 0 0', lineHeight: 1.5 },
 }

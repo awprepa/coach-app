@@ -254,7 +254,7 @@ export default function Login() {
 
       {/* Lien CGV */}
       <p style={styles.cgvHint}>
-        En vous connectant, vous acceptez nos{' '}
+        En te connectant, tu acceptes nos{' '}
         <button onClick={() => navigate('/cgv')} style={styles.cgvLink}>
           Conditions Générales de Vente
         </button>

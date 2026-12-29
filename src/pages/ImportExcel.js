@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import { useState, useRef } from 'react'
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
@@ -212,7 +213,7 @@ export default function ImportExcel({ programmeId, semaines, onClose, onImported
             <h2 style={S.title}>Importer depuis Excel</h2>
             {step === 'preview' && <p style={S.sub}>{sessions.length} séance{sessions.length > 1 ? 's' : ''} détectée{sessions.length > 1 ? 's' : ''}</p>}
           </div>
-          <button onClick={onClose} style={S.closeBtn}>✕</button>
+          <button onClick={onClose} style={S.closeBtn}><Icon name="x" size={14} /></button>
         </div>
 
         {error && <p style={S.error}>{error}</p>}
@@ -242,7 +243,7 @@ export default function ImportExcel({ programmeId, semaines, onClose, onImported
                   <div role="button" tabIndex={0} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.6rem', cursor: 'pointer' }}
                     onClick={() => setSelected(prev => { const n = new Set(prev); n.has(i) ? n.delete(i) : n.add(i); return n })}>
                     <div style={{ ...S.checkbox, background: selected.has(i) ? '#333333' : 'white', borderColor: selected.has(i) ? '#333333' : '#d1d5db' }}>
-                      {selected.has(i) && <span style={{ color: '#e4f816', fontSize: '0.7rem', fontWeight: '900' }}>✓</span>}
+                      {selected.has(i) && <span style={{ color: '#e4f816', fontSize: '0.75rem', fontWeight: '900' }}><Icon name="check" size={14} /></span>}
                     </div>
                     <div>
                       <p style={{ fontWeight: '800', fontSize: '0.95rem', color: '#333333', margin: 0 }}>{s.nom}</p>
@@ -295,13 +296,13 @@ const S = {
   error:      { background: '#fef2f2', color: '#dc2626', borderRadius: 10, padding: '0.65rem 0.875rem', fontSize: '0.85rem', marginBottom: '1rem' },
   dropzone:   { border: '2px dashed #d1d5db', borderRadius: 14, padding: '2.5rem 1rem', textAlign: 'center', cursor: 'pointer', marginBottom: '1rem' },
   hint:       { background: '#f9fafb', borderRadius: 10, padding: '0.875rem 1rem' },
-  hintTitle:  { fontSize: '0.72rem', fontWeight: '800', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 0.35rem' },
+  hintTitle:  { fontSize: '0.75rem', fontWeight: '800', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 0.35rem' },
   hintText:   { fontSize: '0.82rem', color: '#6b7280', margin: 0, lineHeight: 1.5 },
   label:      { fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 0.6rem' },
   sessionCard:{ borderRadius: 12, padding: '0.875rem 1rem' },
   checkbox:   { width: 20, height: 20, borderRadius: 6, border: '2px solid', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer' },
-  code:       { background: '#333333', color: '#e4f816', padding: '0.1rem 0.4rem', borderRadius: 5, fontSize: '0.65rem', fontWeight: '800', flexShrink: 0 },
-  chip:       { background: '#f3f4f6', color: '#6b7280', padding: '0.1rem 0.45rem', borderRadius: 999, fontSize: '0.68rem', fontWeight: '600' },
+  code:       { background: '#333333', color: '#e4f816', padding: '0.1rem 0.4rem', borderRadius: 5, fontSize: '0.75rem', fontWeight: '800', flexShrink: 0 },
+  chip:       { background: '#f3f4f6', color: '#6b7280', padding: '0.1rem 0.45rem', borderRadius: 999, fontSize: '0.75rem', fontWeight: '600' },
   btnPrimary: { flex: 1, background: '#333333', color: '#e4f816', border: 'none', borderRadius: 10, padding: '0.75rem', fontSize: '0.9rem', fontWeight: '700', cursor: 'pointer' },
   btnSecondary:{ background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.75rem 1rem', fontSize: '0.9rem', fontWeight: '600', cursor: 'pointer' },
 }

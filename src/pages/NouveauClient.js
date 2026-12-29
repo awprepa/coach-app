@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -66,13 +67,13 @@ export default function NouveauClient() {
   if (succes) return (
     <div style={styles.page}>
       <div style={styles.successCard}>
-        <div style={styles.successIcon}>✓</div>
+        <div style={styles.successIcon}><Icon name="check" size={28} /></div>
         <h2 style={styles.successTitle}>Client ajouté !</h2>
         <p style={styles.successSub}>Le profil a bien été créé.</p>
         {form.email && (
           inviteSent ? (
             <p style={{ color: '#16a34a', fontSize: '0.85rem', marginBottom: '1rem', fontWeight: '600' }}>
-              ✓ Invitation envoyée à {form.email}
+              Invitation envoyée à {form.email}
             </p>
           ) : (
             <button onClick={sendInvite} disabled={inviteSending}

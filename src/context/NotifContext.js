@@ -36,7 +36,7 @@ export function NotifProvider({ children }) {
         .select('*')
         .eq('destinataire_id', userId)
         .order('created_at', { ascending: false })
-        .limit(50)
+        .limit(200)
       if (data) setNotifs(data)
     }
 

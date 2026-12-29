@@ -204,6 +204,13 @@ delete from public.push_subscriptions a using public.push_subscriptions b
 drop index if exists public.push_subscriptions_appareil;
 create unique index push_subscriptions_appareil on public.push_subscriptions (endpoint);
 
+-- Seulement les services de notification des navigateurs : notre serveur leur
+-- écrit, il ne doit pas pouvoir être envoyé vers une autre adresse.
+alter table public.push_subscriptions drop constraint if exists push_subscriptions_service_connu;
+alter table public.push_subscriptions add constraint push_subscriptions_service_connu check (coalesce(
+  subscription ->> 'endpoint' ~ '^https://(fcm[.]googleapis[.]com|jmt17[.]google[.]com|updates[.]push[.]services[.]mozilla[.]com|[a-z0-9-]+[.]push[.]apple[.]com|([a-z0-9-]+[.])+notify[.]windows[.]com)/',
+  false)) not valid;
+
 create or replace function public.enregistrer_appareil(p_subscription jsonb)
 returns void
 language plpgsql
@@ -211,10 +218,11 @@ security definer
 set search_path = public
 as $$
 begin
-  if auth.uid() is null or coalesce(p_subscription ->> 'endpoint', '') !~ '^https://' then
-    raise exception 'Inscription refusée';
-  end if;
+  if auth.uid() is null then raise exception 'Inscription refusée'; end if;
   delete from push_subscriptions where endpoint = p_subscription ->> 'endpoint';
+  if (select count(*) from push_subscriptions where user_id = auth.uid()) >= 20 then
+    raise exception 'Trop d''appareils enregistrés';
+  end if;
   insert into push_subscriptions (user_id, subscription) values (auth.uid(), p_subscription);
 end;
 $$;
@@ -226,11 +234,15 @@ alter table public.messages add column if not exists piece jsonb;
 -- Rien d'autre qu'un fichier rangé dans le dossier de cette conversation
 alter table public.messages drop constraint if exists messages_piece_valide;
 alter table public.messages add constraint messages_piece_valide check (
-  piece is null or (
+  piece is null or coalesce(
     jsonb_typeof(piece) = 'object'
     and piece - '{chemin,nom,type}'::text[] = '{}'::jsonb
-    and coalesce(piece ->> 'chemin', '') like from_id::text || '/' || to_id::text || '/%'
-  ));
+    and jsonb_typeof(piece -> 'chemin') = 'string'
+    and jsonb_typeof(piece -> 'nom') = 'string' and length(piece ->> 'nom') <= 255
+    and jsonb_typeof(piece -> 'type') = 'string'
+    and piece ->> 'type' in ('image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif', 'application/pdf')
+    and piece ->> 'chemin' ~ ('^' || from_id::text || '/' || to_id::text || '/[0-9a-f-]{36}[.][a-z0-9]{2,5}$'),
+  false));
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
   values ('messages', 'messages', false, 10485760, array['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'])
   on conflict (id) do nothing;

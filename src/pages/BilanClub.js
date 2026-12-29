@@ -134,7 +134,7 @@ function Rapport({ b }) {
           </div>
           <div className="chart">
             <h3>Intensité ressentie à l'entraînement et en match</h3>
-            <div className="sub" style={{ fontSize: 11, margin: '1px 0 6px' }}>RPE moyen donné par les joueurs, sur 10</div>
+            <div className="sub" style={{ fontSize: 12, margin: '1px 0 6px' }}>RPE moyen donné par les joueurs, sur 10</div>
             <Courbe points={s.courbeRpe} couleur={id.couleur} couleurMatch={id.couleur2} />
             <div className="legende"><span><i style={{ background: id.couleur }} />Entraînement</span><span><i style={{ background: id.couleur2 }} />Match</span></div>
           </div>
@@ -355,7 +355,7 @@ const S = {
   aide: { fontSize: 13, color: '#6b7280', margin: '0 0 12px' },
   form: { display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', marginBottom: 12 },
   champ: { display: 'flex', flexDirection: 'column', gap: 4 },
-  lib: { fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.05em' },
+  lib: { fontSize: 12, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.05em' },
   input: { padding: '8px 10px', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: 14, background: '#fff', minWidth: 150 },
   btn: { background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 10, padding: '10px 18px', fontSize: 14, fontWeight: 800, cursor: 'pointer' },
   btnClair: { background: '#fff', color: '#1a1a1a', border: '1.5px solid #1a1a1a', borderRadius: 10, padding: '10px 18px', fontSize: 14, fontWeight: 800, cursor: 'pointer' },
@@ -386,11 +386,11 @@ const CSS = `
 .bilan-rapport .chart{border:1px solid var(--line);border-radius:6px;padding:10px 12px}
 .bilan-rapport .chart svg{display:block;width:100%;height:auto}
 .bilan-rapport table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.bilan-rapport th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;text-align:left;padding:0 8px 7px 0}
+.bilan-rapport th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;text-align:left;padding:0 8px 7px 0}
 .bilan-rapport th.r,.bilan-rapport td.r{text-align:right}
 .bilan-rapport th.c,.bilan-rapport td.c{text-align:center;padding-right:0}
-.bilan-rapport .votes{color:var(--ink-3);font-size:11px}
-.bilan-rapport .legende{display:flex;gap:14px;margin-top:4px;font-size:11px;color:var(--ink-2)}
+.bilan-rapport .votes{color:var(--ink-3);font-size:12px}
+.bilan-rapport .legende{display:flex;gap:14px;margin-top:4px;font-size:12px;color:var(--ink-2)}
 .bilan-rapport .legende i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 .bilan-rapport td{padding:5px 8px 5px 0;border-top:1px solid var(--line);vertical-align:top}
 .bilan-rapport .blk{margin-bottom:16px}
@@ -398,14 +398,14 @@ const CSS = `
 .bilan-rapport table.fx{table-layout:fixed}
 .bilan-rapport table.opp td{vertical-align:middle}
 .bilan-rapport tr.tot td{font-weight:700;border-top:1px solid var(--ink-3)}
-.bilan-rapport .foot-note{font-size:11px;color:var(--ink-3);margin:6px 0 0}
+.bilan-rapport .foot-note{font-size:12px;color:var(--ink-3);margin:6px 0 0}
 .bilan-rapport .day{border:1px solid var(--line);border-radius:6px;margin-bottom:8px;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
 .bilan-rapport .dayhead{display:flex;justify-content:space-between;align-items:baseline;padding:6px 12px;background:var(--soft);border-bottom:1px solid var(--line)}
 .bilan-rapport .dayhead b{font-size:12.5px}
-.bilan-rapport .dayhead span{font-size:11px;color:var(--ink-2)}
+.bilan-rapport .dayhead span{font-size:12px;color:var(--ink-2)}
 .bilan-rapport .sec{display:grid;grid-template-columns:84px 1fr;gap:10px;padding:6px 12px;border-top:1px solid var(--line)}
 .bilan-rapport .dayhead + .sec{border-top:none}
-.bilan-rapport .sec .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;padding-top:2px}
+.bilan-rapport .sec .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;padding-top:2px}
 .bilan-rapport .muted{color:var(--ink-3)}
 .bilan-rapport .docimg{display:block;width:100%;max-width:420px;border:1px solid var(--line);border-radius:4px;margin-bottom:6px}
 @media print{
@@ -423,6 +423,6 @@ const CSS = `
   .bilan-rapport .esp-haut{height:12mm}
   .bilan-rapport .esp-bas{height:14mm}
   .bilan-rapport .page{box-shadow:none;margin:0;max-width:none;padding:0}
-  .bilan-rapport .pied-fixe{display:block;position:fixed;left:0;right:0;bottom:5mm;right:12mm;left:12mm;font-size:10px;color:var(--ink-3);text-align:right}
+  .bilan-rapport .pied-fixe{display:block;position:fixed;left:0;right:0;bottom:5mm;right:12mm;left:12mm;font-size:12px;color:var(--ink-3);text-align:right}
 }
 `

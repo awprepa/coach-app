@@ -118,7 +118,7 @@ function Stat({ v, sur, l }) {
       <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#1a1a1a', lineHeight: 1 }}>
         {v ?? '–'}{sur != null && <span style={{ fontSize: '0.9rem', color: '#6b7280' }}> /{sur}</span>}
       </div>
-      <div style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: 600, marginTop: '0.25rem' }}>{l}</div>
+      <div style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, marginTop: '0.25rem' }}>{l}</div>
     </div>
   )
 }
@@ -130,8 +130,8 @@ function dateCourte(iso) {
 
 const S = {
   carte: { background: 'white', borderRadius: 14, border: '1px solid #f3f4f6', padding: '1.25rem', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '1rem', transition: 'border-color .15s' },
-  eyebrow: { margin: '0 0 0.2rem', fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.12em' },
-  puce: { fontSize: '0.72rem', fontWeight: 700, color: '#374151', background: '#f3f4f6', borderRadius: 999, padding: '0.15rem 0.55rem' },
+  eyebrow: { margin: '0 0 0.2rem', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.12em' },
+  puce: { fontSize: '0.75rem', fontWeight: 700, color: '#374151', background: '#f3f4f6', borderRadius: 999, padding: '0.15rem 0.55rem' },
   input: { padding: '0.6rem 0.875rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.9rem', outline: 'none', fontFamily: 'inherit' },
   btnPrimary: { background: '#333', color: '#e4f816', border: 'none', borderRadius: 12, padding: '0.65rem 1.25rem', fontSize: '0.9rem', fontWeight: '700', cursor: 'pointer' },
   btnSecondary: { background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: 12, padding: '0.65rem 1.25rem', fontSize: '0.9rem', fontWeight: '600', cursor: 'pointer' },

@@ -288,7 +288,7 @@ export function BarreClient() {
                 <span style={{
                   position: 'absolute', top: -2, right: 2,
                   background: T.color.danger, color: T.color.card,
-                  borderRadius: T.radius.pill, fontSize: 11, fontWeight: 700,
+                  borderRadius: T.radius.pill, fontSize: 12, fontWeight: 700,
                   minWidth: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   padding: '0 4px', lineHeight: 1,
                 }}>{badge > 9 ? '9+' : badge}</span>

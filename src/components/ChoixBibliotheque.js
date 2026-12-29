@@ -71,10 +71,16 @@ export default function ChoixBibliotheque({ onChoisir, onFermer }) {
 
   return (
     <div style={S.fond} onClick={onFermer}>
-      <div style={S.fenetre} onClick={e => e.stopPropagation()} role="dialog" aria-label="Bibliothèque d'exercices">
-        <div style={S.tete}>
+      <style>{`@media (max-width: 820px){
+        .choix-biblio{grid-template-columns:minmax(0,1fr) !important;grid-template-rows:auto 200px minmax(0,1fr) !important;height:calc(100dvh - 24px) !important;}
+        .choix-tete{flex-wrap:wrap;padding:12px 12px 12px 16px !important;}
+        .choix-recherche{order:3;width:100% !important;max-width:none !important;box-sizing:border-box;}
+        .choix-filtres{padding:14px 16px !important;border-right:none !important;border-bottom:1px solid #e5e7eb;}
+      }`}</style>
+      <div className="choix-biblio" style={S.fenetre} onClick={e => e.stopPropagation()} role="dialog" aria-label="Bibliothèque d'exercices">
+        <div className="choix-tete" style={S.tete}>
           <h2 style={S.titre}>Bibliothèque d'exercices</h2>
-          <label style={S.recherche}>
+          <label className="choix-recherche" style={S.recherche}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <input value={terme} onChange={e => setTerme(e.target.value)} placeholder="Rechercher un exercice" autoFocus style={S.rechercheInput} />
           </label>
@@ -83,7 +89,7 @@ export default function ChoixBibliotheque({ onChoisir, onFermer }) {
           </button>
         </div>
 
-        <div style={S.filtres}>
+        <div className="choix-filtres" style={S.filtres}>
           <div>
             <div style={S.filtreTete}>
               <p style={S.label}>Muscles</p>
@@ -229,7 +235,7 @@ const S = {
   muscles:   { display: 'flex', gap: 4, marginTop: 2, flexWrap: 'wrap' },
   // Muscles en texte discret : principaux en gris foncé, secondaires en gris clair
   mp:        { fontSize: '0.75rem', fontWeight: 600, color: '#4b5563' },
-  ms:        { fontSize: '0.75rem', fontWeight: 500, color: '#9ca3af' },
+  ms:        { fontSize: '0.75rem', fontWeight: 500, color: '#6b7280' },
   cat:       { fontSize: '0.75rem', fontWeight: 600, color: '#6b7280', whiteSpace: 'nowrap' },
   vide:      { padding: '48px 24px', textAlign: 'center', color: '#6b7280', fontSize: '0.875rem', fontWeight: 600, lineHeight: 1.5 },
 }

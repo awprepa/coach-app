@@ -57,7 +57,7 @@ const S = {
   carte: { background: 'white', borderRadius: 14, padding: '1rem 1.1rem 0.6rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: '1.5rem' },
   tete: { display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' },
   titre: { margin: 0, fontSize: '0.75rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em' },
-  compte: { fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', background: '#f3f4f6', borderRadius: 999, padding: '1px 8px' },
+  compte: { fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', background: '#f3f4f6', borderRadius: 999, padding: '1px 8px' },
   ligne: { display: 'flex', flexDirection: 'column', gap: '0.2rem', width: '100%', textAlign: 'left', background: 'none', border: 'none', borderTop: '1px solid #f3f4f6', padding: '0.65rem 0', cursor: 'pointer', fontFamily: 'inherit' },
   meta: { display: 'flex', alignItems: 'baseline', gap: '0.5rem', minWidth: 0 },
   sem: { flexShrink: 0, fontSize: '0.78rem', fontWeight: 800, color: '#333333' },

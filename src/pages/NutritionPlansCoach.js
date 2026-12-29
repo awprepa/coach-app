@@ -231,7 +231,7 @@ export default function NutritionPlansCoach() {
             <button key={t.key} onClick={() => setTab(t.key)} style={{
               flex: 1, padding: '0.65rem 0', border: 'none', background: 'none', cursor: 'pointer',
               fontWeight: 700, fontSize: '0.82rem',
-              color: tab === t.key ? '#1a1a1a' : '#9ca3af',
+              color: tab === t.key ? '#1a1a1a' : '#6b7280',
               borderBottom: tab === t.key ? '2.5px solid #1a1a1a' : '2.5px solid transparent',
               fontFamily: 'inherit',
             }}>{t.label}</button>
@@ -320,8 +320,8 @@ export default function NutritionPlansCoach() {
             <>
               {/* Résumé global */}
               <div style={S.summaryCard}>
-                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>
-                  Résumé — 14 derniers jours · {daysWithLogs.length} jour{daysWithLogs.length > 1 ? 's' : ''} loggué{daysWithLogs.length > 1 ? 's' : ''}
+                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>
+                  Résumé — 14 derniers jours · {daysWithLogs.length} jour{daysWithLogs.length > 1 ? 's' : ''} noté{daysWithLogs.length > 1 ? 's' : ''}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                   {[
@@ -332,7 +332,7 @@ export default function NutritionPlansCoach() {
                   ].map(stat => (
                     <div key={stat.label} style={{ flex: 1, textAlign: 'center', background: stat.bg, borderRadius: 10, padding: '8px 4px' }}>
                       <div style={{ fontSize: '1.25rem', fontWeight: 900, color: stat.color, lineHeight: 1 }}>{stat.val}</div>
-                      <div style={{ fontSize: '0.6rem', fontWeight: 700, color: stat.color, opacity: 0.8, marginTop: 3, textTransform: 'uppercase' }}>{stat.label}</div>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: stat.color, opacity: 0.8, marginTop: 3, textTransform: 'uppercase' }}>{stat.label}</div>
                     </div>
                   ))}
                 </div>
@@ -387,13 +387,13 @@ function DayAdherenceCard({ day }) {
             <span style={{ fontWeight: 500, color: '#6b7280', marginLeft: 6, fontSize: '0.75rem' }}>{label}</span>
           </div>
           {loggued > 0 && (
-            <div style={{ fontSize: '0.68rem', color: '#6b7280', marginTop: 1 }}>
-              {loggued}/{total} repas loggués · {Math.round(kcalMange)} kcal
+            <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 1 }}>
+              {loggued}/{total} repas notés · {Math.round(kcalMange)} kcal
               {kcalPrevu > 0 && ` / ${kcalPrevu} prescrits`}
             </div>
           )}
           {loggued === 0 && (
-            <div style={{ fontSize: '0.68rem', color: '#6b7280', marginTop: 1, fontStyle: 'italic' }}>Aucun log</div>
+            <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 1, fontStyle: 'italic' }}>Aucun log</div>
           )}
         </div>
 
@@ -431,18 +431,18 @@ function DayAdherenceCard({ day }) {
               <div key={meal.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', borderBottom: '1px solid #fafafa' }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: ml.color, display: 'inline-block', flexShrink: 0 }} />
                 <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#374151', flex: 1 }}>{ml.label} — {meal.nom}</span>
-                {meal.kcal > 0 && <span style={{ fontSize: '0.65rem', color: '#6b7280' }}>{meal.kcal} kcal</span>}
-                <span style={{ fontSize: '0.65rem', fontWeight: 700, color: statusColors[statut], background: statusColors[statut] + '18', padding: '2px 7px', borderRadius: 20 }}>
+                {meal.kcal > 0 && <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>{meal.kcal} kcal</span>}
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: statusColors[statut], background: statusColors[statut] + '18', padding: '2px 7px', borderRadius: 20 }}>
                   {statusLabels[statut]}
                 </span>
                 {statut === 'hors_plan' && log?.hors_plan_nom && (
-                  <span style={{ fontSize: '0.62rem', color: '#6b7280', fontStyle: 'italic' }}>({log.hors_plan_nom})</span>
+                  <span style={{ fontSize: '0.75rem', color: '#6b7280', fontStyle: 'italic' }}>({log.hors_plan_nom})</span>
                 )}
               </div>
             )
           })}
           {day.extras > 0 && (
-            <div style={{ fontSize: '0.72rem', color: '#6d28d9', marginTop: 6, fontStyle: 'italic' }}>
+            <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 6, fontStyle: 'italic' }}>
               + {day.extras} repas ajouté{day.extras > 1 ? 's' : ''} hors-plan
             </div>
           )}
@@ -464,7 +464,7 @@ function PlanCard({ plan, navigate, onDelete, onToggle, onCopy }) {
           {plan.description && (
             <div style={{ fontSize: '0.78rem', color: '#6b7280', marginBottom: 6, lineHeight: 1.4 }}>{plan.description}</div>
           )}
-          <div style={{ fontSize: '0.73rem', color: '#6b7280', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ fontSize: '0.75rem', color: '#6b7280', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {plan.date_debut && <span>Du {formatDate(plan.date_debut)}</span>}
             {plan.date_fin   && <span>au {formatDate(plan.date_fin)}</span>}
             {!plan.date_debut && !plan.date_fin && <span>Pas de dates définies</span>}
@@ -500,15 +500,15 @@ const S = {
   tabBar:     { display: 'flex', borderBottom: '1.5px solid #f0f0f0', marginBottom: '1.25rem' },
   empty:      { textAlign: 'center', color: '#6b7280', padding: '3rem 0' },
   emptyCard:  { background: 'white', borderRadius: 18, padding: '2rem', textAlign: 'center', border: '1.5px dashed #e5e7eb' },
-  sectionLabel: { fontSize: '0.7rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.6rem' },
+  sectionLabel: { fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.6rem' },
   summaryCard: { background: 'white', borderRadius: 16, padding: '16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: 12, border: '1.5px solid #f0f0f0' },
   card:       { background: 'white', borderRadius: 16, padding: '14px 16px', marginBottom: 10, border: '1.5px solid #f0f0f0', cursor: 'pointer', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' },
-  badge:      { fontSize: '0.7rem', fontWeight: 700, padding: '4px 10px', borderRadius: 20, border: 'none', cursor: 'pointer' },
+  badge:      { fontSize: '0.75rem', fontWeight: 700, padding: '4px 10px', borderRadius: 20, border: 'none', cursor: 'pointer' },
   copyBtn:    { width: 26, height: 26, borderRadius: '50%', background: '#f3f4f6', border: 'none', color: '#6b7280', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' },
   deleteBtn:  { width: 26, height: 26, borderRadius: '50%', background: '#fee2e2', border: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' },
   overlay:    { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' },
   modal:      { background: 'white', borderRadius: 16, padding: '1.4rem', width: '100%', maxWidth: 420, boxShadow: '0 20px 60px rgba(0,0,0,0.15)' },
-  label:      { display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.35rem' },
+  label:      { display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.35rem' },
   input:      { padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.9rem', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box', color: '#1a1a1a', background: 'white' },
   btnSecondary: { background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.65rem 1rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' },
 }

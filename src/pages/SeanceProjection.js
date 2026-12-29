@@ -328,7 +328,7 @@ export default function SeanceProjection() {
               />
             </div>
             <div>
-              <div style={{ fontSize: '0.7rem', fontWeight: '800', color: LIGHT_COLOR, textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 4 }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: '800', color: LIGHT_COLOR, textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 4 }}>
                 {club?.nom || 'AWprepa'}{seance.programmes?.nom ? ` · ${seance.programmes.nom}` : ''}
               </div>
               <h1 style={{ fontSize: '2.4rem', fontWeight: '900', color: '#fff', margin: 0, lineHeight: 1.05, letterSpacing: '-0.02em' }}>
@@ -376,7 +376,7 @@ export default function SeanceProjection() {
             }}>
               {['', 'Exercice', 'Séries', 'Répétitions', 'Tempo', 'Récup.', 'Intensité'].map((label, i) => (
                 <span key={i} style={{
-                  fontSize: '0.72rem', fontWeight: '800', letterSpacing: '1px',
+                  fontSize: '0.75rem', fontWeight: '800', letterSpacing: '1px',
                   color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase',
                   textAlign: i > 1 ? 'center' : 'left',
                 }}>{label}</span>
@@ -398,7 +398,7 @@ export default function SeanceProjection() {
                   }}>
                     {/* Label bloc — toujours affiché, pas seulement pour les supersets */}
                     <div style={{ padding: '6px 16px', background: blockColor + '1c', borderBottom: `1px solid ${blockColor}33` }}>
-                      <span style={{ fontSize: '0.72rem', fontWeight: '900', letterSpacing: '2px', color: blockColor, textTransform: 'uppercase' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: '900', letterSpacing: '2px', color: blockColor, textTransform: 'uppercase' }}>
                         {g.letter ? (isSuperset ? `Superset · Bloc ${g.letter}` : `Bloc ${g.letter}`) : 'Exercice'}
                       </span>
                     </div>
@@ -442,7 +442,7 @@ export default function SeanceProjection() {
                             {eff.prog?.detail && <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'rgba(255,255,255,0.75)' }}>{eff.prog.detail}</span>}
                           </span>
                           {eff.prog && (
-                            <span style={{ flexShrink: 0, fontSize: '0.62rem', fontWeight: 800, color: blockColor, background: blockColor + '22', border: `1px solid ${blockColor}55`, borderRadius: 5, padding: '1px 6px' }}>
+                            <span style={{ flexShrink: 0, fontSize: '0.75rem', fontWeight: 800, color: blockColor, background: blockColor + '22', border: `1px solid ${blockColor}55`, borderRadius: 5, padding: '1px 6px' }}>
                               {eff.prog.label || `S${eff.prog.semaine_debut}-${eff.prog.semaine_fin}`}
                             </span>
                           )}

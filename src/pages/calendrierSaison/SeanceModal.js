@@ -1,3 +1,4 @@
+import Icon from '../../components/Icon'
 import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../supabase'
 import CalculateurIntensite from '../../components/CalculateurIntensite'
@@ -290,13 +291,13 @@ export function SeanceModal({
         <div style={{ background: 'linear-gradient(135deg, #333333 0%, #1f2937 100%)', padding: '13px 20px', display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0, flexWrap: 'wrap' }}>
           <div>
             <div style={{ color: '#fff', fontSize: '.95rem', fontWeight: 800, textTransform: 'capitalize' }}>{dateLabel}</div>
-            <div style={{ color: 'rgba(255,255,255,.4)', fontSize: '.68rem', marginTop: 1 }}>
+            <div style={{ color: 'rgba(255,255,255,.4)', fontSize: '0.75rem', marginTop: 1 }}>
               {panel.mode === 'create' ? 'Nouvel événement' : 'Modifier l\'événement'}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 5 }}>
             {CREATE_TYPES.map(k => (
-              <button key={k} onClick={() => setForm({ type: k })} style={{ background: form.type === k ? '#e4f816' : 'rgba(255,255,255,.1)', border: 'none', color: form.type === k ? '#333' : 'rgba(255,255,255,.55)', borderRadius: 8, padding: '5px 13px', fontSize: '.7rem', fontWeight: 700, cursor: 'pointer' }}>
+              <button key={k} onClick={() => setForm({ type: k })} style={{ background: form.type === k ? '#e4f816' : 'rgba(255,255,255,.1)', border: 'none', color: form.type === k ? '#333' : 'rgba(255,255,255,.55)', borderRadius: 8, padding: '5px 13px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
                 {TYPES[k].label}
               </button>
             ))}
@@ -337,12 +338,12 @@ export function SeanceModal({
               </div>
               {hasBlocs && usedMin > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-                  <span style={{ fontSize: '.65rem', fontWeight: 700, color: usedMin === totalMin ? '#9aa1ac' : '#b45309' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: usedMin === totalMin ? '#6b7280' : '#b45309' }}>
                     Total des blocs : {usedMin} min{usedMin !== totalMin ? ' (différent de la durée totale)' : ''}
                   </span>
                   {usedMin !== totalMin && (
                     <button onClick={() => setForm({ duree_min: String(usedMin) })}
-                      style={{ background: 'none', border: '1px solid #b45309', color: '#b45309', borderRadius: 6, padding: '1px 7px', fontSize: '.63rem', fontWeight: 700, cursor: 'pointer' }}>
+                      style={{ background: 'none', border: '1px solid #b45309', color: '#b45309', borderRadius: 6, padding: '1px 7px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
                       Utiliser {usedMin} min
                     </button>
                   )}
@@ -411,7 +412,7 @@ export function SeanceModal({
                     <div style={Sm.fLabel}>Thèmes</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center', border: '1.5px solid #e4e7ec', borderRadius: 8, padding: '6px 8px', background: '#f8f9fb' }}>
                       {(form.themes_seance || '').split(',').map(s => s.trim()).filter(Boolean).map(t => (
-                        <span key={t} style={{ background: '#1a1a1a', color: '#e4f816', fontSize: '.66rem', fontWeight: 800, borderRadius: 5, padding: '2px 7px', display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span key={t} style={{ background: '#1a1a1a', color: '#e4f816', fontSize: '0.75rem', fontWeight: 800, borderRadius: 5, padding: '2px 7px', display: 'flex', alignItems: 'center', gap: 5 }}>
                           {t}
                           <span role="button" tabIndex={0} onClick={() => {
                             const cur = (form.themes_seance || '').split(',').map(s => s.trim()).filter(Boolean)
@@ -423,7 +424,7 @@ export function SeanceModal({
                         if (!e.target.value) return
                         const cur = (form.themes_seance || '').split(',').map(s => s.trim()).filter(Boolean)
                         setForm({ themes_seance: [...cur, e.target.value].join(', ') })
-                      }} style={{ border: 'none', background: 'none', outline: 'none', fontSize: '.7rem', color: '#9aa1ac', fontFamily: 'inherit', flex: 1, minWidth: 70 }}>
+                      }} style={{ border: 'none', background: 'none', outline: 'none', fontSize: '0.75rem', color: '#6b7280', fontFamily: 'inherit', flex: 1, minWidth: 70 }}>
                         <option value="">+ ajouter…</option>
                         {THEMES_SEANCE.filter(t => !(form.themes_seance || '').split(',').map(s => s.trim()).includes(t)).map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
@@ -436,7 +437,7 @@ export function SeanceModal({
                         const active = form.style === label
                         return (
                           <button key={label} onClick={() => setForm({ style: active ? '' : label })}
-                            style={{ flex: 1, padding: '5px 0', borderRadius: 7, border: `2px solid ${active ? color : '#e5e7eb'}`, background: active ? color : 'white', color: active ? '#fff' : '#6b7280', fontSize: '.7rem', fontWeight: 800, cursor: 'pointer', outline: 'none', transition: 'all .15s' }}>
+                            style={{ flex: 1, padding: '5px 0', borderRadius: 7, border: `2px solid ${active ? color : '#e5e7eb'}`, background: active ? color : 'white', color: active ? '#fff' : '#6b7280', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer', outline: 'none', transition: 'all .15s' }}>
                             {label}
                           </button>
                         )
@@ -476,13 +477,13 @@ export function SeanceModal({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 6 }}>
                   <div style={Sm.sTitle}>Blocs</div>
                   <div style={{ display:'flex', gap:5 }}>
-                    <button onClick={() => addBloc()} style={{ background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '.68rem', fontWeight: 800, cursor: 'pointer' }}>+ Bloc</button>
-                    <button onClick={addBlocSequences} style={{ background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '.68rem', fontWeight: 800, cursor: 'pointer' }}>+ Déroulé jeu</button>
+                    <button onClick={() => addBloc()} style={{ background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer' }}>+ Bloc</button>
+                    <button onClick={addBlocSequences} style={{ background: '#333333', color: '#fff', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer' }}>+ Déroulé jeu</button>
                   </div>
                 </div>
 
                 {panel.mode === 'create' && panel.blocs.length === 0 && (
-                  <p style={{ fontSize: '.72rem', color: '#9aa1ac', fontStyle: 'italic' }}>Crée la séance, puis ajoute son déroulé ici : la fenêtre reste ouverte.</p>
+                  <p style={{ fontSize: '0.75rem', color: '#6b7280', fontStyle: 'italic' }}>Crée la séance, puis ajoute son déroulé ici : la fenêtre reste ouverte.</p>
                 )}
 
                 {blocsWithPos.map((bloc, idx) => {
@@ -508,10 +509,10 @@ export function SeanceModal({
                           onDrop={e => { e.preventDefault(); reorderBlocs(dragBlocRef.current, bloc.id) }}
                           title="Glisser pour réordonner"
                           style={{ cursor: 'grab', color: 'rgba(255,255,255,.6)', fontSize: '.8rem', lineHeight: 1, flexShrink: 0, letterSpacing: '-1px' }}>⠿⠿</span>
-                        <span style={{ width: 18, height: 18, borderRadius: '50%', background: 'rgba(255,255,255,.25)', color: '#fff', fontSize: '.6rem', fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{idx + 1}</span>
+                        <span style={{ width: 18, height: 18, borderRadius: '50%', background: 'rgba(255,255,255,.25)', color: '#fff', fontSize: '0.75rem', fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{idx + 1}</span>
                         <input value={bloc.nom} onChange={e => updateBloc(bloc.id, { nom: e.target.value }, { local: true })} onBlur={e => updateBloc(bloc.id, { nom: e.target.value })} style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: '.78rem', fontWeight: 800, fontFamily: 'inherit', minWidth: 0 }} placeholder="Nom du bloc…" />
                         {bloc.intervenant && (
-                          <span style={{ background: 'rgba(255,255,255,.28)', color: '#fff', fontSize: '.58rem', fontWeight: 900, borderRadius: 5, padding: '2px 7px', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '.04em' }}>
+                          <span style={{ background: 'rgba(255,255,255,.28)', color: '#fff', fontSize: '0.75rem', fontWeight: 900, borderRadius: 5, padding: '2px 7px', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '.04em' }}>
                             {bloc.intervenant === 'prepa' ? 'Prépa physique' : bloc.intervenant === 'both' ? 'PP + Coachs' : 'Coachs'}
                           </span>
                         )}
@@ -529,15 +530,15 @@ export function SeanceModal({
                             style={{ width: 44, border: 'none', background: 'rgba(0,0,0,.2)', color: '#fff', borderRadius: 5, padding: '2px 5px', fontSize: '.75rem', fontWeight: 900, textAlign: 'center', outline: 'none', fontFamily: 'inherit', flexShrink: 0 }}
                           />
                         )}
-                        <span style={{ color: 'rgba(255,255,255,.65)', fontSize: '.62rem', fontWeight: 700, flexShrink: 0 }}>min</span>
+                        <span style={{ color: 'rgba(255,255,255,.65)', fontSize: '0.75rem', fontWeight: 700, flexShrink: 0 }}>min</span>
                         <button onClick={() => setActiveNiveauBlocId(bloc.id)} title="Voir dans Niveaux & intensité"
-                          style={{ background: activeNiveauBlocId === bloc.id ? '#fff' : 'rgba(255,255,255,.18)', border: 'none', color: activeNiveauBlocId === bloc.id ? color : '#fff', borderRadius: 4, width: 20, height: 18, fontSize: '.7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, lineHeight: 1, fontWeight: 900 }}>▦</button>
+                          style={{ background: activeNiveauBlocId === bloc.id ? '#fff' : 'rgba(255,255,255,.18)', border: 'none', color: activeNiveauBlocId === bloc.id ? color : '#fff', borderRadius: 4, width: 20, height: 18, fontSize: '0.75rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, lineHeight: 1, fontWeight: 900 }}>▦</button>
                         <button onClick={() => deleteBloc(bloc.id)} aria-label="Supprimer le bloc" style={{ background: 'rgba(255,255,255,.18)', border: 'none', color: '#fff', borderRadius: 5, width: 20, height: 20, fontSize: '.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>×</button>
                       </div>
 
                       {/* Intervenant du bloc */}
                       <div style={{ padding: '5px 10px', background: '#f5f6f8', borderBottom: '1px solid #edf0f3', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: '.57rem', fontWeight: 900, color: '#9aa1ac', textTransform: 'uppercase', letterSpacing: '.06em', flexShrink: 0 }}>Géré par</span>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', flexShrink: 0 }}>Géré par</span>
                         {[
                           { key: 'prepa', label: 'Prépa physique', color: '#b45309' },
                           { key: 'coachs', label: 'Coachs', color: '#1d4ed8' },
@@ -556,7 +557,7 @@ export function SeanceModal({
                           return (
                             <button key={opt.key}
                               onClick={toggle}
-                              style={{ background: active ? opt.color : 'white', color: active ? '#fff' : '#6b7280', border: `1.5px solid ${active ? opt.color : '#e5e7eb'}`, borderRadius: 6, padding: '2px 9px', fontSize: '.63rem', fontWeight: 800, cursor: 'pointer', outline: 'none', transition: 'all .1s' }}>
+                              style={{ background: active ? opt.color : 'white', color: active ? '#fff' : '#6b7280', border: `1.5px solid ${active ? opt.color : '#e5e7eb'}`, borderRadius: 6, padding: '2px 9px', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer', outline: 'none', transition: 'all .1s' }}>
                               {opt.label}
                             </button>
                           )
@@ -568,21 +569,21 @@ export function SeanceModal({
                         <div style={{ padding: '8px 10px', background: '#fafbfc', borderBottom: '1px solid #f0f2f5', display: 'flex', flexDirection: 'column', gap: 7 }}>
                           {/* Contact 0-4 */}
                           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                            <span style={{ fontSize: '.57rem', fontWeight: 900, color: '#9aa1ac', textTransform: 'uppercase', letterSpacing: '.06em', width: 54, flexShrink: 0, paddingTop: 3 }}>Contact</span>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', width: 54, flexShrink: 0, paddingTop: 3 }}>Contact</span>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                                 {CONTACT_LEVELS.map((cl, i) => {
                                   const active = bloc.contact_intensite === i
                                   return (
                                     <button key={i} title={cl.desc} onClick={() => updateBloc(bloc.id, { contact_intensite: active ? null : i })}
-                                      style={{ width: 24, height: 24, borderRadius: 6, border: active ? '2px solid #1a1a1a' : '1.5px solid #d1d5db', background: active ? '#1a1a1a' : 'white', color: active ? '#e4f816' : '#374151', fontSize: '.72rem', fontWeight: 900, cursor: 'pointer', outline: 'none', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all .1s' }}>
+                                      style={{ width: 24, height: 24, borderRadius: 6, border: active ? '2px solid #1a1a1a' : '1.5px solid #d1d5db', background: active ? '#1a1a1a' : 'white', color: active ? '#e4f816' : '#374151', fontSize: '0.75rem', fontWeight: 900, cursor: 'pointer', outline: 'none', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all .1s' }}>
                                       {i}
                                     </button>
                                   )
                                 })}
                               </div>
                               {bloc.contact_intensite != null && (
-                                <span style={{ fontSize: '.6rem', color: '#6b7280', fontWeight: 600 }}>
+                                <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>
                                   {CONTACT_LEVELS[bloc.contact_intensite]?.label} — <span style={{ fontWeight: 400, fontStyle: 'italic' }}>{CONTACT_LEVELS[bloc.contact_intensite]?.desc}</span>
                                 </span>
                               )}
@@ -590,11 +591,11 @@ export function SeanceModal({
                           </div>
                           {/* Volume course */}
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: '.57rem', fontWeight: 900, color: '#9aa1ac', textTransform: 'uppercase', letterSpacing: '.06em', width: 54, flexShrink: 0 }}>Volume</span>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', width: 54, flexShrink: 0 }}>Volume</span>
                             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                               {COURSE_VOLUMES.map(v => (
                                 <button key={v} onClick={() => updateBloc(bloc.id, { course_volume: bloc.course_volume === v ? null : v })}
-                                  style={{ ...Sm.chip, padding: '3px 8px', fontSize: '.62rem', ...(bloc.course_volume === v ? { background: '#1a1a1a', color: '#e4f816', borderColor: '#1a1a1a' } : {}) }}>
+                                  style={{ ...Sm.chip, padding: '3px 8px', fontSize: '0.75rem', ...(bloc.course_volume === v ? { background: '#1a1a1a', color: '#e4f816', borderColor: '#1a1a1a' } : {}) }}>
                                   {v}
                                 </button>
                               ))}
@@ -602,11 +603,11 @@ export function SeanceModal({
                           </div>
                           {/* Intensité course */}
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: '.57rem', fontWeight: 900, color: '#9aa1ac', textTransform: 'uppercase', letterSpacing: '.06em', width: 54, flexShrink: 0 }}>Intensité</span>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.06em', width: 54, flexShrink: 0 }}>Intensité</span>
                             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                               {COURSE_INTENSITES.map(v => (
                                 <button key={v} onClick={() => updateBloc(bloc.id, { course_intensite: bloc.course_intensite === v ? null : v })}
-                                  style={{ ...Sm.chip, padding: '3px 8px', fontSize: '.62rem', ...(bloc.course_intensite === v ? { background: '#1a1a1a', color: '#e4f816', borderColor: '#1a1a1a' } : {}) }}>
+                                  style={{ ...Sm.chip, padding: '3px 8px', fontSize: '0.75rem', ...(bloc.course_intensite === v ? { background: '#1a1a1a', color: '#e4f816', borderColor: '#1a1a1a' } : {}) }}>
                                   {v}
                                 </button>
                               ))}
@@ -621,11 +622,11 @@ export function SeanceModal({
                           {/* Stats rapides */}
                           <div style={{ display:'flex', gap:6, marginBottom:8 }}>
                             {[
-                              ['Jeu effectif', calcJeuEffectif(bloc.sequences), '#2f6f76'],
+                              ['Jeu effectif', calcJeuEffectif(bloc.sequences), '#333333'],
                               ['Total', calcDureeBloc(bloc.sequences), '#6b7280'],
                               bloc.conditions_jeu ? ['Conditions', bloc.conditions_jeu, '#92400e'] : null,
                             ].filter(Boolean).map(([lbl,val,color2]) => (
-                              <span key={lbl} style={{ fontSize:'0.68rem', fontWeight:800, color:color2, background: color2+'15', padding:'2px 7px', borderRadius:6 }}>
+                              <span key={lbl} style={{ fontSize:'0.75rem', fontWeight:800, color:color2, background: color2+'15', padding:'2px 7px', borderRadius:6 }}>
                                 {lbl} : {val}
                               </span>
                             ))}
@@ -642,9 +643,9 @@ export function SeanceModal({
                                     </div>
                                   )}
                                   <span style={{ width:7, height:7, borderRadius:'50%', background:o.niveauCouleur, flexShrink:0 }} />
-                                  <span style={{ fontSize:'.63rem', fontWeight:800, color:'#374151' }}>{o.niveauNom}</span>
+                                  <span style={{ fontSize:'0.75rem', fontWeight:800, color:'#374151' }}>{o.niveauNom}</span>
                                   {o.volumeM != null && (
-                                    <span style={{ fontSize:'.6rem', fontWeight:700, color:'#6b7280' }}>· {o.volumeM} m</span>
+                                    <span style={{ fontSize:'0.75rem', fontWeight:700, color:'#6b7280' }}>· {o.volumeM} m</span>
                                   )}
                                 </div>
                               ))}
@@ -690,28 +691,28 @@ export function SeanceModal({
                                               onDrop={e => { e.preventDefault(); reorderSequences(bloc.id, dragSeqId.current, seq.id) }}
                                               onClick={() => setSelectedSeqId(isSelected ? null : seq.id)}
                                               style={chipStyle(isJeu, isSelected)}>
-                                              <span style={{ fontSize:'0.58rem', color:'#c4ccd4', marginBottom:1 }}>⠿</span>
-                                              <span style={{ fontSize:'0.65rem', fontWeight:900, color: isJeu?'#1e3a5f':'#14532d' }}>
+                                              <span style={{ fontSize:'0.75rem', color:'#6b7280', marginBottom:1 }}>⠿</span>
+                                              <span style={{ fontSize:'0.75rem', fontWeight:900, color: isJeu?'#1e3a5f':'#14532d' }}>
                                                 {formatSeqDur(seq.duree_sec)}
                                               </span>
-                                              {seq.theme && <span style={{ fontSize:'0.52rem', fontWeight:800, color: isJeu?'#1d4ed8':'#15803d', textAlign:'center', textTransform:'uppercase', marginTop:1, lineHeight:1.1, maxWidth:72, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                                              {seq.theme && <span style={{ fontSize:'0.75rem', fontWeight:800, color: isJeu?'#1d4ed8':'#15803d', textAlign:'center', textTransform:'uppercase', marginTop:1, lineHeight:1.1, maxWidth:72, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                                                 {seq.theme}
                                               </span>}
                                             </div>
-                                            {si < seqs.length-1 && <span style={{ color: '#9ca3af', fontSize:'0.7rem', padding:'0 1px', flexShrink:0 }}>›</span>}
+                                            {si < seqs.length-1 && <span style={{ color: '#6b7280', fontSize:'0.75rem', padding:'0 1px', flexShrink:0 }}>›</span>}
                                           </React.Fragment>
                                         )
                                       })}
                                       {/* Boutons + pour cette série */}
-                                      {seqs.length > 0 && <span style={{ color: '#9ca3af', fontSize:'0.7rem', padding:'0 3px' }}>›</span>}
+                                      {seqs.length > 0 && <span style={{ color: '#6b7280', fontSize:'0.75rem', padding:'0 3px' }}>›</span>}
                                       <button
                                         onClick={() => interAfter ? addSeqBeforeInterBloc?.(bloc.id,'jeu',interAfter.id) : addSequence(bloc.id,'jeu')}
-                                        style={{ padding:'3px 7px', minHeight:46, borderRadius:7, border:'1.5px dashed #93c5fd', background:'transparent', color:'#60a5fa', fontSize:'0.6rem', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', flexShrink:0 }}>
+                                        style={{ padding:'3px 7px', minHeight:46, borderRadius:7, border:'1.5px dashed #93c5fd', background:'transparent', color:'#60a5fa', fontSize:'0.75rem', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', flexShrink:0 }}>
                                         + Séq.
                                       </button>
                                       <button
                                         onClick={() => interAfter ? addSeqBeforeInterBloc?.(bloc.id,'recup',interAfter.id) : addSequence(bloc.id,'recup')}
-                                        style={{ padding:'3px 7px', minHeight:46, borderRadius:7, border:'1.5px dashed #86efac', background:'transparent', color:'#22c55e', fontSize:'0.6rem', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', flexShrink:0 }}>
+                                        style={{ padding:'3px 7px', minHeight:46, borderRadius:7, border:'1.5px dashed #86efac', background:'transparent', color:'#22c55e', fontSize:'0.75rem', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', flexShrink:0 }}>
                                         + Récup
                                       </button>
                                     </div>
@@ -720,16 +721,16 @@ export function SeanceModal({
                                       <div role="button" tabIndex={0}
                                         onClick={() => setSelectedSeqId(selectedSeqId === interAfter.id ? null : interAfter.id)}
                                         style={{ display:'flex', alignItems:'center', gap:8, background: selectedSeqId===interAfter.id?'#fcd34d':'#fef3c7', border:`1.5px solid ${selectedSeqId===interAfter.id?'#f59e0b':'#fde68a'}`, borderRadius:7, padding:'5px 12px', cursor:'pointer', marginTop:2, userSelect:'none' }}>
-                                        <span style={{ fontSize:'0.68rem', fontWeight:900, color:'#78350f' }}>÷ Récup inter-série</span>
+                                        <span style={{ fontSize:'0.75rem', fontWeight:900, color:'#78350f' }}>÷ Récup inter-série</span>
                                         <span style={{ fontSize:'0.75rem', fontWeight:900, color:'#92400e' }}>{formatSeqDur(interAfter.duree_sec)}</span>
-                                        <span style={{ fontSize:'0.58rem', color:'#d97706', marginLeft:'auto' }}>cliquer pour modifier</span>
+                                        <span style={{ fontSize:'0.75rem', color:'#d97706', marginLeft:'auto' }}>cliquer pour modifier</span>
                                       </div>
                                     )}
                                   </div>
                                 ))}
                                 {/* Bouton nouvelle série */}
                                 <button onClick={() => addNouvelleSerie(bloc.id)}
-                                  style={{ alignSelf:'flex-start', padding:'4px 10px', height:32, borderRadius:7, border:'1.5px dashed #f59e0b', background:'transparent', color:'#d97706', fontSize:'0.62rem', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', marginTop:2 }}>
+                                  style={{ alignSelf:'flex-start', padding:'4px 10px', height:32, borderRadius:7, border:'1.5px dashed #f59e0b', background:'transparent', color:'#d97706', fontSize:'0.75rem', fontWeight:700, cursor:'pointer', whiteSpace:'nowrap', marginTop:2 }}>
                                   ÷ Nouvelle série
                                 </button>
                               </div>
@@ -749,11 +750,11 @@ export function SeanceModal({
                                 {/* Type — masqué pour inter_bloc */}
                                 {!isInterBloc && (
                                 <div style={{ display:'flex', flexDirection:'column', gap:3 }}>
-                                  <span style={{ fontSize:'0.6rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.05em' }}>Type</span>
+                                  <span style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.05em' }}>Type</span>
                                   <div style={{ display:'flex', gap:4 }}>
                                     {[['jeu','Séquence'],['recup','Récup.']].map(([v,l]) => (
                                       <button key={v} onClick={() => updateSequence(seq.id, { type:v })}
-                                        style={{ padding:'4px 8px', borderRadius:6, border:`1.5px solid ${seq.type===v?(v==='jeu'?'#3b82f6':'#22c55e'):'#e5e7eb'}`, fontSize:'0.65rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit',
+                                        style={{ padding:'4px 8px', borderRadius:6, border:`1.5px solid ${seq.type===v?(v==='jeu'?'#3b82f6':'#22c55e'):'#e5e7eb'}`, fontSize:'0.75rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit',
                                           background: seq.type===v ? (v==='jeu'?'#dbeafe':'#dcfce7') : '#fff',
                                           color: seq.type===v ? (v==='jeu'?'#1d4ed8':'#15803d') : '#6b7280' }}>
                                         {l}
@@ -763,12 +764,12 @@ export function SeanceModal({
                                 </div>
                                 )}
                                 {isInterBloc && (
-                                  <span style={{ fontSize:'0.72rem', fontWeight:800, color:'#92400e', alignSelf:'center' }}>÷ Récup inter-série</span>
+                                  <span style={{ fontSize:'0.75rem', fontWeight:800, color:'#92400e', alignSelf:'center' }}>÷ Récup inter-série</span>
                                 )}
                                 {/* Thème — masqué pour inter_bloc */}
                                 {!isInterBloc && (
                                 <div style={{ display:'flex', flexDirection:'column', gap:3, flex:1, minWidth:100 }}>
-                                  <span style={{ fontSize:'0.6rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.05em' }}>Thème</span>
+                                  <span style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.05em' }}>Thème</span>
                                   <input
                                     style={seqInpStyle}
                                     defaultValue={seq.theme || ''}
@@ -779,15 +780,15 @@ export function SeanceModal({
                                 )}
                                 {/* Durée */}
                                 <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
-                                  <span style={{ fontSize:'0.6rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.05em' }}>Durée — {formatSeqDur(seq.duree_sec)}</span>
+                                  <span style={{ fontSize:'0.75rem', fontWeight:700, color: '#6b7280', textTransform:'uppercase', letterSpacing:'0.05em' }}>Durée — {formatSeqDur(seq.duree_sec)}</span>
                                   {/* Presets rapides */}
                                   <div style={{ display:'flex', gap:3, flexWrap:'wrap' }}>
                                     {[30,45,60,75,90,105,120,150,180,240,300].map(sec => (
                                       <button key={sec} onClick={() => updateSequence(seq.id, { duree_sec: sec })}
-                                        style={{ padding:'3px 6px', borderRadius:6, fontSize:'0.62rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit',
-                                          border: seq.duree_sec===sec ? '2px solid #6366f1' : '1.5px solid #e5e7eb',
-                                          background: seq.duree_sec===sec ? '#eef2ff' : '#fff',
-                                          color: seq.duree_sec===sec ? '#4338ca' : '#6b7280' }}>
+                                        style={{ padding:'3px 6px', borderRadius:6, fontSize:'0.75rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit',
+                                          border: seq.duree_sec===sec ? '2px solid #333333' : '1.5px solid #e5e7eb',
+                                          background: seq.duree_sec===sec ? '#f3f4f6' : '#fff',
+                                          color: seq.duree_sec===sec ? '#1a1a1a' : '#6b7280' }}>
                                         {formatSeqDur(sec)}
                                       </button>
                                     ))}
@@ -801,16 +802,16 @@ export function SeanceModal({
                                       defaultValue={seq.duree_sec || ''}
                                       onBlur={e => { const v = parseInt(e.target.value); if (v >= 5) updateSequence(seq.id, { duree_sec: v }) }}
                                     />
-                                    <span style={{ fontSize:'0.65rem', color: '#6b7280' }}>secondes</span>
+                                    <span style={{ fontSize:'0.75rem', color: '#6b7280' }}>secondes</span>
                                   </div>
                                 </div>
                                 {/* Supprimer */}
                                 <button onClick={() => deleteSequence(bloc.id, seq.id)}
-                                  style={{ padding:'5px 10px', borderRadius:7, border:'1.5px solid #fecaca', background:'#fef2f2', color:'#dc2626', fontSize:'0.68rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit', alignSelf:'flex-end' }}>
+                                  style={{ padding:'5px 10px', borderRadius:7, border:'1.5px solid #fecaca', background:'#fef2f2', color:'#dc2626', fontSize:'0.75rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit', alignSelf:'flex-end' }}>
                                   Supprimer
                                 </button>
                                 <button onClick={() => setSelectedSeqId(null)}
-                                  style={{ padding:'5px 8px', borderRadius:7, border:'1.5px solid #e5e7eb', background:'#fff', color:'#6b7280', fontSize:'0.68rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit', alignSelf:'flex-end' }}>
+                                  style={{ padding:'5px 8px', borderRadius:7, border:'1.5px solid #e5e7eb', background:'#fff', color:'#6b7280', fontSize:'0.75rem', fontWeight:800, cursor:'pointer', fontFamily:'inherit', alignSelf:'flex-end' }}>
                                   Fermer
                                 </button>
                               </div>
@@ -818,27 +819,27 @@ export function SeanceModal({
                           })()}
 
                           {/* Footer infos bloc */}
-                          <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginTop:8, fontSize:'0.7rem', alignItems:'center' }}>
+                          <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginTop:8, fontSize:'0.75rem', alignItems:'center' }}>
                             <span style={{ color: '#6b7280' }}>Conditions :</span>
                             <input
                               defaultValue={bloc.conditions_jeu || ''}
                               onBlur={e => updateBloc(bloc.id, { conditions_jeu: e.target.value })}
                               placeholder="Plaqué / Touché…"
-                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.7rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:140 }}
+                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.75rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:140 }}
                             />
                             <span style={{ color: '#6b7280', marginLeft:6 }}>Effectif :</span>
                             <input
                               defaultValue={bloc.effectif_desc || ''}
                               onBlur={e => updateBloc(bloc.id, { effectif_desc: e.target.value })}
                               placeholder="8c8, 7c7…"
-                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.7rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:120 }}
+                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.75rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:120 }}
                             />
                             <span style={{ color: '#6b7280', marginLeft:6 }}>Récup entre séquences :</span>
                             <input
                               defaultValue={bloc.recup_inter_seq || ''}
                               onBlur={e => updateBloc(bloc.id, { recup_inter_seq: e.target.value || null })}
                               placeholder="30 à 45 s"
-                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.7rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:100 }}
+                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.75rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:100 }}
                             />
                           </div>
                         </div>
@@ -855,9 +856,9 @@ export function SeanceModal({
                                 </div>
                               )}
                               <span style={{ width:7, height:7, borderRadius:'50%', background:o.niveauCouleur, flexShrink:0 }} />
-                              <span style={{ fontSize:'.63rem', fontWeight:800, color:'#374151' }}>{o.niveauNom}</span>
+                              <span style={{ fontSize:'0.75rem', fontWeight:800, color:'#374151' }}>{o.niveauNom}</span>
                               {o.volumeM != null && (
-                                <span style={{ fontSize:'.6rem', fontWeight:700, color:'#6b7280' }}>· {o.volumeM} m</span>
+                                <span style={{ fontSize:'0.75rem', fontWeight:700, color:'#6b7280' }}>· {o.volumeM} m</span>
                               )}
                             </div>
                           ))}
@@ -870,14 +871,14 @@ export function SeanceModal({
                           <div style={{ display: 'flex', gap: 6, marginBottom: 5 }}>
                             {gKeys.map(gk => (
                               <div key={gk} style={{ flex: 1, borderRadius: 7, overflow: 'hidden', border: `1px solid ${color}25` }}>
-                                {gk && <div style={{ fontSize: '.55rem', fontWeight: 900, textTransform: 'uppercase', color: '#fff', background: color + 'cc', padding: '2px 7px', textAlign: 'center' }}>{gk}</div>}
+                                {gk && <div style={{ fontSize: '0.75rem', fontWeight: 900, textTransform: 'uppercase', color: '#fff', background: color + 'cc', padding: '2px 7px', textAlign: 'center' }}>{gk}</div>}
                                 <div style={{ padding: '3px 5px', display: 'flex', flexDirection: 'column', gap: 3 }}>
                                   {groups[gk].map(exo => (
                                     <div key={exo.id} style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#fff', borderRadius: 5, padding: '3px 6px', border: `1px solid ${color}18` }}>
-                                      <input key={`nom-${exo.id}`} defaultValue={exo.nom} onBlur={e => updateExo(bloc.id, exo.id, { nom: e.target.value })} placeholder="Exercice…" style={{ flex: 1, border: 'none', background: 'transparent', fontSize: '.68rem', fontWeight: 700, color: '#1a1a1a', outline: 'none', fontFamily: 'inherit', minWidth: 0 }} />
-                                      <input key={`pres-${exo.id}`} defaultValue={exo.prescription || ''} onBlur={e => updateExo(bloc.id, exo.id, { prescription: e.target.value })} placeholder="Charge…" style={{ width: 58, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '.63rem', color: '#1a1a1a', padding: '1px 4px', outline: 'none', fontFamily: 'inherit' }} />
-                                      <input key={`grp-${exo.id}`} defaultValue={exo.groupe_label || ''} onBlur={e => updateExo(bloc.id, exo.id, { groupe_label: e.target.value })} placeholder="Grp…" title="Groupe (ex: Avants, Arrières…)" style={{ width: 44, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '.6rem', color: '#6b7280', padding: '1px 3px', outline: 'none', fontFamily: 'inherit' }} />
-                                      <button onClick={() => deleteExo(bloc.id, exo.id)} style={{ background: 'none', border: 'none', color: '#c4c8d0', fontSize: '.85rem', cursor: 'pointer', padding: 0, lineHeight: 1 }}>×</button>
+                                      <input key={`nom-${exo.id}`} defaultValue={exo.nom} onBlur={e => updateExo(bloc.id, exo.id, { nom: e.target.value })} placeholder="Exercice…" style={{ flex: 1, border: 'none', background: 'transparent', fontSize: '0.75rem', fontWeight: 700, color: '#1a1a1a', outline: 'none', fontFamily: 'inherit', minWidth: 0 }} />
+                                      <input key={`pres-${exo.id}`} defaultValue={exo.prescription || ''} onBlur={e => updateExo(bloc.id, exo.id, { prescription: e.target.value })} placeholder="Charge…" style={{ width: 58, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '0.75rem', color: '#1a1a1a', padding: '1px 4px', outline: 'none', fontFamily: 'inherit' }} />
+                                      <input key={`grp-${exo.id}`} defaultValue={exo.groupe_label || ''} onBlur={e => updateExo(bloc.id, exo.id, { groupe_label: e.target.value })} placeholder="Grp…" title="Groupe (ex: Avants, Arrières…)" style={{ width: 44, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '0.75rem', color: '#6b7280', padding: '1px 3px', outline: 'none', fontFamily: 'inherit' }} />
+                                      <button onClick={() => deleteExo(bloc.id, exo.id)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '.85rem', cursor: 'pointer', padding: 0, lineHeight: 1 }}>×</button>
                                     </div>
                                   ))}
                                 </div>
@@ -888,15 +889,15 @@ export function SeanceModal({
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginBottom: 5 }}>
                             {(bloc.exos || []).map(exo => (
                               <div key={exo.id} style={{ display: 'flex', alignItems: 'center', gap: 5, background: '#fff', borderRadius: 6, padding: '4px 8px', border: `1px solid ${color}20` }}>
-                                <input key={`nom-${exo.id}`} defaultValue={exo.nom} onBlur={e => updateExo(bloc.id, exo.id, { nom: e.target.value })} placeholder="Exercice…" style={{ flex: 1, border: 'none', background: 'transparent', fontSize: '.7rem', fontWeight: 600, color: '#1a1a1a', outline: 'none', fontFamily: 'inherit', minWidth: 0 }} />
-                                <input key={`pres-${exo.id}`} defaultValue={exo.prescription || ''} onBlur={e => updateExo(bloc.id, exo.id, { prescription: e.target.value })} placeholder="Charge…" style={{ width: 66, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '.65rem', color: '#1a1a1a', padding: '2px 5px', outline: 'none', fontFamily: 'inherit' }} />
-                                <input key={`grp-${exo.id}`} defaultValue={exo.groupe_label || ''} onBlur={e => updateExo(bloc.id, exo.id, { groupe_label: e.target.value })} placeholder="Groupe…" title="Groupe (ex: Avants, Arrières…)" style={{ width: 58, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '.62rem', color: '#6b7280', padding: '2px 5px', outline: 'none', fontFamily: 'inherit' }} />
-                                <button onClick={() => deleteExo(bloc.id, exo.id)} style={{ background: 'none', border: 'none', color: '#c4c8d0', fontSize: '.85rem', cursor: 'pointer', padding: 0, lineHeight: 1 }}>×</button>
+                                <input key={`nom-${exo.id}`} defaultValue={exo.nom} onBlur={e => updateExo(bloc.id, exo.id, { nom: e.target.value })} placeholder="Exercice…" style={{ flex: 1, border: 'none', background: 'transparent', fontSize: '0.75rem', fontWeight: 600, color: '#1a1a1a', outline: 'none', fontFamily: 'inherit', minWidth: 0 }} />
+                                <input key={`pres-${exo.id}`} defaultValue={exo.prescription || ''} onBlur={e => updateExo(bloc.id, exo.id, { prescription: e.target.value })} placeholder="Charge…" style={{ width: 66, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '0.75rem', color: '#1a1a1a', padding: '2px 5px', outline: 'none', fontFamily: 'inherit' }} />
+                                <input key={`grp-${exo.id}`} defaultValue={exo.groupe_label || ''} onBlur={e => updateExo(bloc.id, exo.id, { groupe_label: e.target.value })} placeholder="Groupe…" title="Groupe (ex: Avants, Arrières…)" style={{ width: 58, border: '1px solid #e4e7ec', borderRadius: 4, fontSize: '0.75rem', color: '#6b7280', padding: '2px 5px', outline: 'none', fontFamily: 'inherit' }} />
+                                <button onClick={() => deleteExo(bloc.id, exo.id)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '.85rem', cursor: 'pointer', padding: 0, lineHeight: 1 }}>×</button>
                               </div>
                             ))}
                           </div>
                         )}
-                        <button onClick={() => addExo(bloc.id)} style={{ width: '100%', background: 'none', border: `1.5px dashed ${color}50`, borderRadius: 6, color: color, fontSize: '.65rem', fontWeight: 700, padding: '4px', cursor: 'pointer', textAlign: 'center' }}>+ Exercice</button>
+                        <button onClick={() => addExo(bloc.id)} style={{ width: '100%', background: 'none', border: `1.5px dashed ${color}50`, borderRadius: 6, color: color, fontSize: '0.75rem', fontWeight: 700, padding: '4px', cursor: 'pointer', textAlign: 'center' }}>+ Exercice</button>
                       </div>}
                     </div>
                     {!isLast && (
@@ -904,19 +905,19 @@ export function SeanceModal({
                         <div style={{ flex: 1, height: 1, background: '#e0e3e8' }} />
                         {editingRecup ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <input autoFocus type="number" min={1} max={60} value={recupDraft} onChange={e => setRecupDraft(e.target.value)} style={{ width: 38, border: '1.5px solid #1a1a1a', borderRadius: 5, padding: '2px 5px', fontSize: '.68rem', fontWeight: 700, textAlign: 'center', outline: 'none', fontFamily: 'inherit' }} placeholder="min" />
-                            <span style={{ fontSize: '.62rem', color: '#6b7280', fontWeight: 600 }}>min récup</span>
-                            <button onClick={async () => { const v = parseInt(recupDraft); if (v > 0) { await updateBloc(bloc.id, { recup_apres: v }) } setRecupEditBloc(null); setRecupDraft('') }} style={{ background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 5, padding: '2px 8px', fontSize: '.65rem', fontWeight: 800, cursor: 'pointer' }}>OK</button>
-                            <button onClick={() => { setRecupEditBloc(null); setRecupDraft('') }} style={{ background: 'none', border: '1px solid #d1d5db', borderRadius: 5, padding: '2px 8px', fontSize: '.65rem', fontWeight: 700, cursor: 'pointer', color: '#6b7280' }}>Annuler</button>
+                            <input autoFocus type="number" min={1} max={60} value={recupDraft} onChange={e => setRecupDraft(e.target.value)} style={{ width: 38, border: '1.5px solid #1a1a1a', borderRadius: 5, padding: '2px 5px', fontSize: '0.75rem', fontWeight: 700, textAlign: 'center', outline: 'none', fontFamily: 'inherit' }} placeholder="min" />
+                            <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>min récup</span>
+                            <button onClick={async () => { const v = parseInt(recupDraft); if (v > 0) { await updateBloc(bloc.id, { recup_apres: v }) } setRecupEditBloc(null); setRecupDraft('') }} style={{ background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 5, padding: '2px 8px', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer' }}>OK</button>
+                            <button onClick={() => { setRecupEditBloc(null); setRecupDraft('') }} style={{ background: 'none', border: '1px solid #d1d5db', borderRadius: 5, padding: '2px 8px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', color: '#6b7280' }}>Annuler</button>
                           </div>
                         ) : bloc.recup_apres ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <span style={{ fontSize: '.62rem', color: '#374151', fontWeight: 700, background: '#e5e7eb', borderRadius: 5, padding: '2px 8px' }}>{bloc.recup_apres} min</span>
-                            <button onClick={() => { setRecupEditBloc(bloc.id); setRecupDraft(String(bloc.recup_apres)) }} style={{ background: 'none', border: 'none', fontSize: '.6rem', color: '#6b7280', cursor: 'pointer', padding: 0 }}>Modifier</button>
-                            <button onClick={async () => { await updateBloc(bloc.id, { recup_apres: null }) }} style={{ background: 'none', border: 'none', fontSize: '.65rem', color: '#ef4444', cursor: 'pointer', padding: 0 }}>✕</button>
+                            <span style={{ fontSize: '0.75rem', color: '#374151', fontWeight: 700, background: '#e5e7eb', borderRadius: 5, padding: '2px 8px' }}>{bloc.recup_apres} min</span>
+                            <button onClick={() => { setRecupEditBloc(bloc.id); setRecupDraft(String(bloc.recup_apres)) }} style={{ background: 'none', border: 'none', fontSize: '0.75rem', color: '#6b7280', cursor: 'pointer', padding: 0 }}>Modifier</button>
+                            <button onClick={async () => { await updateBloc(bloc.id, { recup_apres: null }) }} style={{ background: 'none', border: 'none', fontSize: '0.75rem', color: '#ef4444', cursor: 'pointer', padding: 0 }}><Icon name="x" size={14} /></button>
                           </div>
                         ) : (
-                          <button onClick={() => { setRecupEditBloc(bloc.id); setRecupDraft('') }} style={{ background: 'none', border: '1.5px dashed #d1d5db', borderRadius: 6, padding: '2px 10px', fontSize: '.62rem', fontWeight: 700, color: '#9aa1ac', cursor: 'pointer' }}>+ Récup</button>
+                          <button onClick={() => { setRecupEditBloc(bloc.id); setRecupDraft('') }} style={{ background: 'none', border: '1.5px dashed #d1d5db', borderRadius: 6, padding: '2px 10px', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', cursor: 'pointer' }}>+ Récup</button>
                         )}
                         <div style={{ flex: 1, height: 1, background: '#e0e3e8' }} />
                       </div>
@@ -934,12 +935,12 @@ export function SeanceModal({
               <div style={Sm.sTitle}>Niveaux & intensité</div>
 
               {!activeNiveauBloc ? (
-                <p style={{ fontSize: '.72rem', color: '#9aa1ac', fontStyle: 'italic' }}>
+                <p style={{ fontSize: '0.75rem', color: '#6b7280', fontStyle: 'italic' }}>
                   Ajoute un bloc pour lui rattacher des schémas et un calcul d'intensité par groupe de niveau.
                 </p>
               ) : (
                 <>
-                  <div style={{ fontSize: '.68rem', color: '#9aa1ac', fontWeight: 700, marginBottom: 12 }}>
+                  <div style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, marginBottom: 12 }}>
                     Bloc sélectionné : <b style={{ color: '#1a1a1a' }}>{activeNiveauBloc.nom}</b>
                   </div>
 
@@ -947,7 +948,7 @@ export function SeanceModal({
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 12 }}>
                       {seqBlocsList.map(b => (
                         <button key={b.id} onClick={() => setActiveNiveauBlocId(b.id)}
-                          style={{ ...Sm.chip, padding: '3px 9px', fontSize: '.64rem', ...(b.id === activeNiveauBlocId ? { background: '#1a1a1a', color: '#e4f816', borderColor: '#1a1a1a' } : {}) }}>
+                          style={{ ...Sm.chip, padding: '3px 9px', fontSize: '0.75rem', ...(b.id === activeNiveauBlocId ? { background: '#1a1a1a', color: '#e4f816', borderColor: '#1a1a1a' } : {}) }}>
                           {b.nom}
                         </button>
                       ))}
@@ -955,7 +956,7 @@ export function SeanceModal({
                   )}
 
                   {niveauxRail.loading ? (
-                    <p style={{ fontSize: '.72rem', color: '#9aa1ac' }}>Chargement…</p>
+                    <p style={{ fontSize: '0.75rem', color: '#6b7280' }}>Chargement…</p>
                   ) : (
                     [{ id: null, nom: 'Tous les niveaux', couleur: '#9ca3af' }, ...niveauxRail.niveaux].map(niveau => {
                       const a = niveauAttachmentFor(niveau.id)
@@ -965,7 +966,7 @@ export function SeanceModal({
                           <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8 }}>
                             <span style={{ width: 10, height: 10, borderRadius: '50%', background: niveau.couleur, flexShrink: 0 }} />
                             <span style={{ fontWeight: 800, fontSize: '.8rem', color: '#1f2937' }}>{niveau.nom}</span>
-                            {niveau.valeur_ref != null && <span style={{ fontSize: '.66rem', color: '#9aa1ac', marginLeft: 'auto' }}>{niveau.valeur_ref} km/h</span>}
+                            {niveau.valeur_ref != null && <span style={{ fontSize: '0.75rem', color: '#6b7280', marginLeft: 'auto' }}>{niveau.valeur_ref} km/h</span>}
                           </div>
                           <div style={{ display: 'flex', gap: 9, alignItems: 'flex-start' }}>
                             {schema && (
@@ -975,24 +976,24 @@ export function SeanceModal({
                             )}
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <select value={a?.schema_id || ''} onChange={e => setNiveauSchema(niveau.id, e.target.value)}
-                                style={{ width: '100%', border: '1.5px solid #e5e7eb', borderRadius: 7, padding: '5px 7px', fontSize: '.72rem', outline: 'none', fontFamily: 'inherit', background: '#fff' }}>
+                                style={{ width: '100%', border: '1.5px solid #e5e7eb', borderRadius: 7, padding: '5px 7px', fontSize: '0.75rem', outline: 'none', fontFamily: 'inherit', background: '#fff' }}>
                                 <option value="">Aucun schéma</option>
                                 {niveauxRail.schemas.map(s => <option key={s.id} value={s.id}>{s.nom}</option>)}
                               </select>
                               {niveau.id != null && (
                                 a?.resultat ? (
-                                  <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: '.66rem', color: '#374151', background: '#f9fafb', borderRadius: 7, padding: '6px 8px', fontWeight: 700, flexWrap: 'wrap' }}>
+                                  <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: '0.75rem', color: '#374151', background: '#f9fafb', borderRadius: 7, padding: '6px 8px', fontWeight: 700, flexWrap: 'wrap' }}>
                                     <span>{a.resultat.distance} m · {a.resultat.temps} s · {a.resultat.repsTotal} rép. · {a.resultat.volumeM} m total</span>
-                                    <button onClick={() => setCalcNiveau(niveau)} style={{ background: 'none', border: 'none', color: '#4338ca', fontSize: '.66rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Modifier</button>
+                                    <button onClick={() => setCalcNiveau(niveau)} style={{ background: 'none', border: 'none', color: '#1a1a1a', fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Modifier</button>
                                   </div>
                                 ) : niveau.valeur_ref != null ? (
-                                  <button onClick={() => setCalcNiveau(niveau)} style={{ marginTop: 6, padding: '5px 9px', borderRadius: 7, border: '1.5px dashed #d1d5db', background: 'none', color: '#374151', fontSize: '.68rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Calculer l'intensité</button>
+                                  <button onClick={() => setCalcNiveau(niveau)} style={{ marginTop: 6, padding: '5px 9px', borderRadius: 7, border: '1.5px dashed #d1d5db', background: 'none', color: '#374151', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Calculer l'intensité</button>
                                 ) : (
-                                  <p style={{ fontSize: '.66rem', color: '#9aa1ac', margin: '6px 0 0' }}>Pas de VMI/VMA de référence</p>
+                                  <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '6px 0 0' }}>Pas de VMI/VMA de référence</p>
                                 )
                               )}
                             </div>
-                            {a && <button onClick={() => retirerNiveauAttachment(niveau.id)} style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '.66rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Retirer</button>}
+                            {a && <button onClick={() => retirerNiveauAttachment(niveau.id)} style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>Retirer</button>}
                           </div>
                         </div>
                       )

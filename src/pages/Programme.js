@@ -530,7 +530,7 @@ export default function Programme() {
                               <p style={{ margin: 0, fontWeight: '700', fontSize: '0.9rem', color: '#333333' }}>{t.nom}</p>
                               <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: '#6b7280' }}>{t.exercices?.length || 0} exercice{(t.exercices?.length || 0) > 1 ? 's' : ''}</p>
                             </div>
-                            <Icon name="chevron-right" size={18} style={{ color: '#9ca3af' }} />
+                            <Icon name="chevron-right" size={18} style={{ color: '#6b7280' }} />
                           </div>
                         ))
                       )}

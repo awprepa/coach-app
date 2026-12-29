@@ -518,7 +518,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
             <div role="button" tabIndex={0} style={{ ...S.statLine, cursor: saisonStats.recidives > 0 ? 'pointer' : 'default' }} onClick={() => saisonStats.recidives > 0 && setShowRecidives(v => !v)}>
               <span style={S.statLbl}>Blessures avec récidive</span>
               <span style={{ ...S.statVal, color: saisonStats.recidives > 0 ? accent : undefined, textDecoration: saisonStats.recidives > 0 ? 'underline' : 'none' }}>
-                {saisonStats.recidives}{saisonStats.recidives > 0 ? (showRecidives ? ' ▲' : ' ▾') : ''}
+                {saisonStats.recidives}{saisonStats.recidives > 0 && <Icon name={showRecidives ? 'chevron-up' : 'chevron-right'} size={14} style={{ marginLeft: 4, transform: showRecidives ? 'none' : 'rotate(90deg)' }} />}
               </span>
             </div>
             {showRecidives && saisonStats.groupesRecidive.length > 0 && (
@@ -527,7 +527,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
                   <div key={i} style={{ background: '#f9fafb', borderRadius: 10, padding: '0.6rem 0.75rem' }}>
                     <p style={{ margin: '0 0 0.3rem', fontSize: '0.8rem', fontWeight: 800 }}>{g.joueur.prenom} {g.joueur.nom} <span style={{ fontWeight: 600, color: '#6b7280' }}>· {g.zone}</span></p>
                     {g.episodes.map(ep => (
-                      <div role="button" tabIndex={0} key={ep.id} onClick={() => openEdit(g.joueur, ep)} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', color: '#6b7280', padding: '0.15rem 0', cursor: 'pointer' }}>
+                      <div role="button" tabIndex={0} key={ep.id} onClick={() => openEdit(g.joueur, ep)} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#6b7280', padding: '0.15rem 0', cursor: 'pointer' }}>
                         <span>{formatDateFull(ep.date_debut)}{finEpisode(ep) ? ` – ${formatDateFull(finEpisode(ep))}` : ' – en cours'}</span>
                         <span>{dureeEpisode(ep)} j</span>
                       </div>
@@ -557,7 +557,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.4rem' }}>
               <div style={S.histAvatar}>{initiales(joueur.prenom, joueur.nom)}</div>
               <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>{joueur.prenom} {joueur.nom}</span>
-              <span style={{ fontSize: '0.74rem', color: '#6b7280' }}>{episodes.length} blessure{episodes.length > 1 ? 's' : ''}</span>
+              <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>{episodes.length} blessure{episodes.length > 1 ? 's' : ''}</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', paddingLeft: '2.5rem' }}>
               {episodes.map(ep => (
@@ -600,7 +600,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
           <div style={S.overlay} onClick={() => setDetailPalier(null)}>
             <div style={S.modal} onClick={e => e.stopPropagation()}>
               <p style={S.modalTitle}>Étape {idx + 1}/{allSteps.length} — {st?.titre}</p>
-              {tl.proto && <p style={{ fontSize: '0.74rem', color: '#6b7280', fontWeight: 700, margin: '0 0 0.9rem' }}>Protocole : {tl.proto.nom}</p>}
+              {tl.proto && <p style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, margin: '0 0 0.9rem' }}>Protocole : {tl.proto.nom}</p>}
               {isApte ? (
                 <p style={{ fontSize: '0.85rem', color: '#374151', lineHeight: 1.5, margin: 0 }}>
                   Retour à la compétition : toutes les étapes précédentes validées + aval médical.
@@ -685,7 +685,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
                 <div key={p.id} style={S.protoListRow}>
                   <div style={{ minWidth: 0 }}>
                     <p style={{ margin: 0, fontWeight: 800, fontSize: '0.84rem' }}>{p.nom}</p>
-                    {p.description && <p style={{ margin: '0.15rem 0 0', fontSize: '0.72rem', color: '#6b7280' }}>{p.description}</p>}
+                    {p.description && <p style={{ margin: '0.15rem 0 0', fontSize: '0.75rem', color: '#6b7280' }}>{p.description}</p>}
                   </div>
                   <button onClick={() => setProtoModal({ mode: 'edit', id: p.id, nom: p.nom, paliers: JSON.parse(JSON.stringify(p.paliers || {})), depart: JSON.stringify({ nom: p.nom, etapes: p.paliers?.etapes || [] }) })} style={S.btnGhost}>Modifier</button>
                   <button onClick={() => supprimerProtocole(p)} aria-label={`Supprimer ${p.nom}`} style={{ ...S.btnGhost, color: '#dc2626' }}>Supprimer</button>
@@ -729,7 +729,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
                       <button onClick={() => moveEtape(ei, -1)} disabled={ei === 0} style={S.protoTestBtn} title="Monter l'étape">↑</button>
                       <button onClick={() => moveEtape(ei, 1)} disabled={ei === etapes.length - 1} style={S.protoTestBtn} title="Descendre l'étape">↓</button>
-                      <button onClick={() => removeEtape(ei)} style={{ ...S.protoTestBtn, color: '#dc2626' }} title="Supprimer l'étape">✕</button>
+                      <button onClick={() => removeEtape(ei)} style={{ ...S.protoTestBtn, color: '#dc2626' }} title="Supprimer l'étape"><Icon name="x" size={14} /></button>
                     </div>
                   </div>
                   <input value={et.titre || ''} onChange={e => updateEtape(ei, { titre: e.target.value })} placeholder="Titre de l'étape (ex : Travail de force excentrique)"
@@ -741,7 +741,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
                       <div key={t.id || ti} style={S.protoTestRow}>
                         <input value={t.nom} onChange={e => updateTest(ti, { nom: e.target.value })} placeholder="Nom du test" style={{ ...S.input, flex: '1 1 40%', fontSize: '0.76rem' }} />
                         <input value={t.critere} onChange={e => updateTest(ti, { critere: e.target.value })} placeholder="Critère de réussite" style={{ ...S.input, flex: '1 1 40%', fontSize: '0.76rem' }} />
-                        <button onClick={() => removeTest(ti)} style={{ ...S.protoTestBtn, color: '#dc2626' }} title="Supprimer le test">✕</button>
+                        <button onClick={() => removeTest(ti)} style={{ ...S.protoTestBtn, color: '#dc2626' }} title="Supprimer le test"><Icon name="x" size={14} /></button>
                       </div>
                     ))}
                   </div>
@@ -842,8 +842,8 @@ function GanttHistorique({ roster, seasonRange, sortMode, setSortMode, filterMod
       <div style={zoomPx ? { width: Math.max(zoomPx, 700) } : { width: '100%' }}>
         <div style={S.gHead}>
           <div style={S.gNameCol}>
-            <button onClick={() => setSortMode('nom')} style={{ ...S.gColSort, ...(sortMode === 'nom' ? { color: '#1a1a1a' } : {}) }}>Joueur <span style={S.gSortArrow}>▾</span></button>
-            <button onClick={() => setSortMode('poste')} style={{ ...S.gColSort, marginLeft: 'auto', ...(sortMode === 'poste' ? { color: '#1a1a1a' } : {}) }}>Poste <span style={S.gSortArrow}>▾</span></button>
+            <button onClick={() => setSortMode('nom')} style={{ ...S.gColSort, ...(sortMode === 'nom' ? { color: '#1a1a1a' } : {}) }}>Joueur <Icon name="arrow-down" size={12} /></button>
+            <button onClick={() => setSortMode('poste')} style={{ ...S.gColSort, marginLeft: 'auto', ...(sortMode === 'poste' ? { color: '#1a1a1a' } : {}) }}>Poste <Icon name="arrow-down" size={12} /></button>
           </div>
           <div style={S.gTimeCol}>
             {weekTicks.map((l, i) => <div key={i} style={{ ...S.gWeekTick, left: `${l}%` }} />)}
@@ -867,7 +867,7 @@ function GanttHistorique({ roster, seasonRange, sortMode, setSortMode, filterMod
         ))}
       </div>
 
-      <p style={{ fontSize: '0.68rem', color: '#6b7280', fontWeight: 600, margin: '0.4rem 0 0' }}>
+      <p style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, margin: '0.4rem 0 0' }}>
         Barre foncée = blessure en cours · barre grise = guérie · clique sur une barre pour la modifier
       </p>
     </div>
@@ -887,77 +887,77 @@ const S = {
   btnGhost: { minHeight: 36, border: '1.5px solid #e5e7eb', background: 'white', color: '#374151', borderRadius: 8, padding: '0 0.75rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
   btnSecondaryPill: { minHeight: 40, border: '1.5px solid #e5e7eb', background: 'white', color: '#374151', borderRadius: 10, padding: '0 1rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
 
-  protoTag: { fontSize: '0.68rem', color: '#6b7280', fontWeight: 700, margin: '0.35rem 0 0' },
+  protoTag: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, margin: '0.35rem 0 0' },
   testCheckRow: { display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.8rem', cursor: 'pointer' },
   testCheckNom: { display: 'block', fontWeight: 700 },
-  testCheckCritere: { display: 'block', fontSize: '0.72rem', color: '#6b7280', marginTop: 2 },
+  testCheckCritere: { display: 'block', fontSize: '0.75rem', color: '#6b7280', marginTop: 2 },
   protoListRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', border: '1px solid #f3f4f6', borderRadius: 10, padding: '0.6rem 0.8rem' },
   protoPalierBlock: { borderTop: '1px solid #f3f4f6', paddingTop: '0.8rem', marginTop: '0.8rem' },
-  protoPalierTitle: { fontSize: '0.68rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.4rem' },
+  protoPalierTitle: { fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.4rem' },
   protoTestRow: { display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' },
-  protoTestBtn: { border: '1px solid #e5e7eb', background: 'white', borderRadius: 6, width: 26, height: 26, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', color: '#374151' },
+  protoTestBtn: { border: '1px solid #e5e7eb', background: 'white', borderRadius: 6, width: 26, height: 26, fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', color: '#374151' },
 
   panel: { background: 'white', borderRadius: 14, border: '1px solid #f3f4f6', overflow: 'hidden' },
   panelHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.9rem 1.1rem 0.7rem' },
-  panelLabel: { fontSize: '0.65rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
-  panelCount: { fontSize: '0.72rem', fontWeight: 700, color: '#6b7280' },
+  panelLabel: { fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
+  panelCount: { fontSize: '0.75rem', fontWeight: 700, color: '#6b7280' },
   empty: { fontSize: '0.82rem', color: '#6b7280', padding: '0.5rem 1.1rem 1.1rem', margin: 0 },
 
   caseGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.8rem', padding: '0 1.1rem 1.1rem' },
   case: { border: '1px solid #f3f4f6', borderRadius: 12, padding: '0.85rem 0.9rem 0.9rem' },
   caseTop: { display: 'flex', alignItems: 'flex-start', gap: '0.65rem' },
-  avatar: { width: 36, height: 36, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 800, flexShrink: 0, background: '#333333', color: '#e4f816' },
+  avatar: { width: 36, height: 36, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 800, flexShrink: 0, background: '#333333', color: '#e4f816' },
   caseName: { fontSize: '0.92rem', fontWeight: 800, margin: 0, color: '#1a1a1a' },
   caseMeta: { fontSize: '0.76rem', color: '#6b7280', margin: '0.15rem 0 0' },
-  caseDesc: { fontSize: '0.72rem', color: '#6b7280', margin: '0.35rem 0 0', lineHeight: 1.4 },
-  sevBadge: { fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.03em', padding: '0.12rem 0.45rem', borderRadius: 999, border: '1px solid', marginLeft: '0.35rem', whiteSpace: 'nowrap' },
+  caseDesc: { fontSize: '0.75rem', color: '#6b7280', margin: '0.35rem 0 0', lineHeight: 1.4 },
+  sevBadge: { fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.03em', padding: '0.12rem 0.45rem', borderRadius: 999, border: '1px solid', marginLeft: '0.35rem', whiteSpace: 'nowrap' },
   daysOutNum: { fontSize: '1.4rem', fontWeight: 900, lineHeight: 1, color: '#1a1a1a' },
-  daysOutLbl: { fontSize: '0.68rem', color: '#6b7280', fontWeight: 600 },
+  daysOutLbl: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 },
 
   paliers: { display: 'flex', alignItems: 'flex-start', gap: 0, marginTop: '0.6rem' },
   pal: { display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, position: 'relative', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' },
-  palierDesc: { fontSize: '0.72rem', color: '#6b7280', lineHeight: 1.4, margin: '0.6rem 0 0', cursor: 'pointer' },
-  palDot: { width: 22, height: 22, borderRadius: '50%', border: '2px solid #e5e7eb', background: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.68rem', fontWeight: 900, zIndex: 1, color: '#6b7280' },
+  palierDesc: { fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.4, margin: '0.6rem 0 0', cursor: 'pointer' },
+  palDot: { width: 22, height: 22, borderRadius: '50%', border: '2px solid #e5e7eb', background: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 900, zIndex: 1, color: '#6b7280' },
   palLine: { position: 'absolute', top: 10, left: '50%', width: '100%', height: 2, background: '#e5e7eb', zIndex: 0 },
-  palLbl: { fontSize: '0.68rem', color: '#6b7280', fontWeight: 600, marginTop: 5, textAlign: 'center', lineHeight: 1.2, maxWidth: 70 },
+  palLbl: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, marginTop: 5, textAlign: 'center', lineHeight: 1.2, maxWidth: 70 },
 
   caseFoot: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.9rem', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6', flexWrap: 'wrap', gap: '0.5rem' },
   caseReturn: { display: 'inline-flex', alignItems: 'center', fontSize: '0.82rem' },
 
   indispoList: { display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0 1.1rem 1.1rem' },
   indispoRow: { display: 'flex', alignItems: 'center', gap: '0.65rem', border: '1px solid #f3f4f6', borderRadius: 10, padding: '0.55rem 0.7rem', cursor: 'pointer' },
-  avatarSmall: { width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 800, flexShrink: 0, background: '#fee2e2', color: '#dc2626' },
+  avatarSmall: { width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 800, flexShrink: 0, background: '#fee2e2', color: '#dc2626' },
   indispoName: { fontSize: '0.8rem', fontWeight: 800, margin: 0 },
-  indispoZone: { fontSize: '0.72rem', color: '#6b7280', fontWeight: 600, margin: '0.1rem 0 0' },
+  indispoZone: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, margin: '0.1rem 0 0' },
   indispoDaysNum: { fontSize: '1.02rem', fontWeight: 900, color: '#dc2626', lineHeight: 1 },
-  indispoDaysLbl: { fontSize: '0.58rem', color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' },
-  indispoRetour: { fontSize: '0.64rem', color: '#059669', fontWeight: 700, margin: '0.15rem 0 0' },
+  indispoDaysLbl: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' },
+  indispoRetour: { fontSize: '0.75rem', color: '#059669', fontWeight: 700, margin: '0.15rem 0 0' },
 
   filterBtns: { display: 'flex', gap: 0, border: '1.5px solid #e5e7eb', borderRadius: 8, overflowX: 'auto', maxWidth: '100%' },
   filterBtn: { background: 'white', color: '#374151', border: 'none', borderRight: '1.5px solid #e5e7eb', font: 'inherit', fontSize: '0.76rem', fontWeight: 700, padding: '0 0.7rem', minHeight: 34, cursor: 'pointer', whiteSpace: 'nowrap' },
   zoomCtrl: { display: 'flex', alignItems: 'center', gap: 8 },
   zoomBtn: { width: 24, height: 24, border: '1.5px solid #e5e7eb', borderRadius: 6, background: 'white', color: '#1a1a1a', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' },
-  zoomLbl: { fontSize: '0.66rem', color: '#6b7280', fontWeight: 700, minWidth: 64, textAlign: 'center' },
+  zoomLbl: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, minWidth: 64, textAlign: 'center' },
 
   gWrap: { overflowX: 'auto', border: '1px solid #f3f4f6', borderRadius: 6 },
   gHead: { display: 'flex', borderBottom: '1px solid #f3f4f6', background: '#fafafa' },
   gNameCol: { flex: '0 0 190px', display: 'flex', alignItems: 'center', borderRight: '1px solid #f3f4f6', padding: '0 0.6rem' },
-  gColSort: { background: 'none', border: 'none', font: 'inherit', fontSize: '0.62rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.03em', cursor: 'pointer', padding: '0.4rem 0', display: 'flex', alignItems: 'center', gap: 3 },
-  gSortArrow: { fontSize: '0.56rem', opacity: 0.6 },
+  gColSort: { background: 'none', border: 'none', font: 'inherit', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.03em', cursor: 'pointer', padding: '0.4rem 0', display: 'flex', alignItems: 'center', gap: 3 },
+  gSortArrow: { fontSize: '0.75rem', opacity: 0.6 },
   gTimeCol: { flex: 1, position: 'relative', height: 28 },
   gMonthTick: { position: 'absolute', top: 0, bottom: 0, borderLeft: '1px solid #e5e7eb' },
-  gMonthLbl: { position: 'absolute', top: 6, fontSize: '0.62rem', fontWeight: 800, color: '#6b7280', whiteSpace: 'nowrap' },
+  gMonthLbl: { position: 'absolute', top: 6, fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', whiteSpace: 'nowrap' },
   gWeekTick: { position: 'absolute', top: 17, bottom: 0, borderLeft: '1px dashed #f3f4f6' },
   gTodayLine: { position: 'absolute', top: 0, bottom: 0, borderLeft: '2px solid', zIndex: 2 },
-  gPosGroupLbl: { padding: '0.28rem 0.6rem', fontSize: '0.6rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', background: '#fafafa', borderBottom: '1px solid #f3f4f6' },
+  gPosGroupLbl: { padding: '0.28rem 0.6rem', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', background: '#fafafa', borderBottom: '1px solid #f3f4f6' },
   gRow: { display: 'flex', alignItems: 'center', height: 30, borderBottom: '1px solid #f3f4f6' },
   gName: { flex: '0 0 190px', padding: '0 0.6rem', borderRight: '1px solid #f3f4f6', height: '100%', display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' },
-  gNameTxt: { fontWeight: 700, fontSize: '0.74rem', color: '#1a1a1a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  gPoste: { fontSize: '0.6rem', color: '#6b7280', fontWeight: 700, flexShrink: 0, marginLeft: 'auto', paddingLeft: 4 },
+  gNameTxt: { fontWeight: 700, fontSize: '0.75rem', color: '#1a1a1a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  gPoste: { fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, flexShrink: 0, marginLeft: 'auto', paddingLeft: 4 },
   gTrack: { flex: 1, position: 'relative', height: '100%' },
   gGridline: { position: 'absolute', top: 0, bottom: 0, borderLeft: '1px solid #f3f4f6' },
   gBar: { position: 'absolute', height: 16, top: 7, borderRadius: 2, border: '1px solid rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', overflow: 'hidden', cursor: 'pointer' },
-  gBarLbl: { fontSize: '0.58rem', fontWeight: 800, color: 'white', padding: '0 5px', whiteSpace: 'nowrap' },
+  gBarLbl: { fontSize: '0.75rem', fontWeight: 800, color: 'white', padding: '0 5px', whiteSpace: 'nowrap' },
 
   zoneRow: { display: 'flex', alignItems: 'center', gap: '0.7rem', padding: '0.5rem 1.2rem' },
   zoneLbl: { width: 96, flexShrink: 0, fontSize: '0.78rem', fontWeight: 700 },
@@ -970,12 +970,12 @@ const S = {
   statVal: { fontSize: '0.86rem', fontWeight: 800 },
 
   histSummary: { listStyle: 'none', cursor: 'pointer', padding: '0.9rem 1.1rem 0.7rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
-  histAvatar: { width: 30, height: 30, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 800, background: '#f3f4f6', color: '#6b7280', flexShrink: 0 },
+  histAvatar: { width: 30, height: 30, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 800, background: '#f3f4f6', color: '#6b7280', flexShrink: 0 },
   searchInput: { width: '100%', boxSizing: 'border-box', padding: '0.55rem 0.8rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.82rem', outline: 'none', fontFamily: 'inherit' },
 
   overlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' },
   modal: { background: 'white', borderRadius: 16, padding: '1.5rem', width: '100%', maxWidth: 460, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' },
   modalTitle: { fontSize: '1.05rem', fontWeight: 800, color: '#1a1a1a', margin: '0 0 1.1rem' },
-  label: { display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.35rem' },
+  label: { display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.35rem' },
   input: { padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.9rem', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box', color: '#1a1a1a', background: 'white' },
 }

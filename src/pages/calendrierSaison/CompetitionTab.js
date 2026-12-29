@@ -56,7 +56,7 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
       {/* ── Header sync ── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, padding: '10px 0' }}>
         <div style={{ flex: 1 }}>
-          <p style={{ margin: 0, fontSize: '0.7rem', color: '#6b7280' }}>
+          <p style={{ margin: 0, fontSize: '0.75rem', color: '#6b7280' }}>
             {lastSync ? `Mis à jour le ${new Date(lastSync).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Pas encore mis à jour'}
           </p>
         </div>
@@ -79,7 +79,7 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
         {prochain && (
           <div style={{ background: groupColor,
             borderRadius: 14, padding: '16px 18px', marginBottom: 20, color: texteClub }}>
-            <p style={{ margin: '0 0 8px', fontSize: '0.62rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.1em', opacity: 0.85 }}>
+            <p style={{ margin: '0 0 8px', fontSize: '0.75rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.1em', opacity: 0.85 }}>
               Prochain match{prochain.journee ? ` · J${prochain.journee}` : ''}
             </p>
             <p style={{ margin: '0 0 4px', fontSize: '1.1rem', fontWeight: 900 }}>{opponent(prochain)}</p>
@@ -100,7 +100,7 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
                   <tr style={{ background: '#f9fafb' }}>
                     {['#','','Équipe','Pts','J','G','N','P','+/-','BO','BD'].map(h => (
                       <th key={h} style={{ padding: '6px 8px', textAlign: h === 'Équipe' ? 'left' : 'center',
-                        fontWeight: 700, color: '#6b7280', fontSize: '0.65rem', textTransform: 'uppercase',
+                        fontWeight: 700, color: '#6b7280', fontSize: '0.75rem', textTransform: 'uppercase',
                         letterSpacing: '.05em', whiteSpace: 'nowrap', borderBottom: '2px solid #e5e7eb' }}>{h}</th>
                     ))}
                   </tr>
@@ -145,7 +145,7 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
         {/* ── Résultats récents ── */}
         {resultats.length > 0 && (
           <div style={{ marginBottom: 20 }}>
-            <p style={{ margin: '0 0 10px', fontSize: '0.72rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Derniers résultats</p>
+            <p style={{ margin: '0 0 10px', fontSize: '0.75rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Derniers résultats</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {resultats.map(m => {
                 const g = gagné(m); const score = fmtScore(m)
@@ -153,10 +153,10 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
                   <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
                     borderRadius: 10, background: g === true ? '#f0fdf4' : g === false ? '#fef2f2' : '#f9fafb',
                     border: `1px solid ${g === true ? '#bbf7d0' : g === false ? '#fecaca' : '#e5e7eb'}` }}>
-                    <span style={{ fontSize: '0.7rem', color: '#6b7280', minWidth: 60 }}>{fmtDate(m.date_match)}</span>
+                    <span style={{ fontSize: '0.75rem', color: '#6b7280', minWidth: 60 }}>{fmtDate(m.date_match)}</span>
                     <span style={{ flex: 1, fontWeight: 700, fontSize: '0.78rem', color: '#1f2937' }}>{opponent(m)}</span>
                     {score && <span style={{ fontWeight: 800, fontSize: '0.82rem', color: g === true ? '#16a34a' : g === false ? '#dc2626' : '#374151' }}>{score}</span>}
-                    <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280' }}>{m.est_domicile ? 'dom' : m.est_domicile === false ? 'ext' : ''}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280' }}>{m.est_domicile ? 'dom' : m.est_domicile === false ? 'ext' : ''}</span>
                   </div>
                 )
               })}
@@ -167,15 +167,15 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
         {/* ── Prochains matchs ── */}
         {prochains.length > 1 && (
           <div>
-            <p style={{ margin: '0 0 10px', fontSize: '0.72rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Prochains matchs</p>
+            <p style={{ margin: '0 0 10px', fontSize: '0.75rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Prochains matchs</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {prochains.slice(1).map(m => (
                 <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
                   borderRadius: 10, background: '#f9fafb', border: '1px solid #e5e7eb' }}>
-                  <span style={{ fontSize: '0.7rem', color: '#6b7280', minWidth: 60 }}>{fmtDate(m.date_match)}</span>
+                  <span style={{ fontSize: '0.75rem', color: '#6b7280', minWidth: 60 }}>{fmtDate(m.date_match)}</span>
                   <span style={{ flex: 1, fontWeight: 700, fontSize: '0.78rem', color: '#1f2937' }}>{opponent(m)}</span>
-                  {m.heure && <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>{m.heure}</span>}
-                  <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280' }}>{m.est_domicile ? 'Dom.' : m.est_domicile === false ? 'Ext.' : ''}</span>
+                  {m.heure && <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>{m.heure}</span>}
+                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280' }}>{m.est_domicile ? 'Dom.' : m.est_domicile === false ? 'Ext.' : ''}</span>
                 </div>
               ))}
             </div>

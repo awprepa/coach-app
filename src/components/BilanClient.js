@@ -143,12 +143,12 @@ function LigneNote({ lundi, date, texte, edition, onEdit, onClose, onSave }) {
       <span style={S.date}>{quand(date)}</span>
       <span style={S.cat}>Note</span>
       <span style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: '0.68rem', color: '#6b7280', marginBottom: 3 }}>Semaine du {libelleSemaine(lundi)}</div>
+        <div style={{ fontSize: '0.75rem', color: '#6b7280', marginBottom: 3 }}>Semaine du {libelleSemaine(lundi)}</div>
         {edition ? (
           <>
             <textarea ref={ref} value={valeur} onChange={e => setValeur(e.target.value)} onBlur={fermer} rows={3}
               placeholder="Ce qu'on a fait, ce que j'ai observé, ce que je prévois ensuite…" style={S.zone} />
-            {erreur && <div style={{ fontSize: '0.7rem', color: '#b42318', marginTop: 3 }}>Enregistrement impossible</div>}
+            {erreur && <div style={{ fontSize: '0.75rem', color: '#b42318', marginTop: 3 }}>Enregistrement impossible</div>}
           </>
         ) : (
           <div role="button" tabIndex={0} onClick={onEdit} style={{ whiteSpace: 'pre-wrap', cursor: 'text', lineHeight: 1.5 }}>{texte}</div>
@@ -163,9 +163,9 @@ const S = {
   vide: { fontSize: '0.8rem', color: '#6b7280', fontStyle: 'italic', margin: '4px 0' },
   carte: { background: 'white', borderRadius: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: '0.75rem', overflow: 'hidden' },
   btnNote: { flexShrink: 0, background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 10, padding: '8px 14px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' },
-  date: { flexShrink: 0, width: 128, fontSize: '0.72rem', color: '#6b7280', fontVariantNumeric: 'tabular-nums' },
+  date: { flexShrink: 0, width: 128, fontSize: '0.75rem', color: '#6b7280', fontVariantNumeric: 'tabular-nums' },
   zone: { width: '100%', boxSizing: 'border-box', padding: '0.7rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.88rem', lineHeight: 1.6, outline: 'none', resize: 'vertical', fontFamily: 'inherit', color: '#333' },
   ligne: { display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', fontSize: '0.82rem', padding: '8px 14px', borderTop: '1px solid #f3f4f6', color: '#1a1a1a' },
-  cat: { flexShrink: 0, width: 72, fontSize: '0.64rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' },
+  cat: { flexShrink: 0, width: 72, fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' },
   plus: { width: '100%', padding: '0.7rem', background: 'none', border: '1.5px solid #e5e7eb', borderRadius: 12, fontSize: '0.82rem', fontWeight: 600, color: '#6b7280', cursor: 'pointer' },
 }

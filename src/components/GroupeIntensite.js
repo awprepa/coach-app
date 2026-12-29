@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import {
@@ -8,7 +9,7 @@ import { isoLocal } from '../utils/dates'
 
 // Couleur d'une note 0-10 (vert → rouge)
 function noteColor(n) {
-  if (n == null) return '#9ca3af'
+  if (n == null) return '#6b7280'
   if (n <= 2) return '#22c55e'
   if (n <= 4) return '#84cc16'
   if (n <= 6) return '#eab308'
@@ -189,9 +190,9 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
         <ComposedChart data={sessions} margin={{ top: 6, right: 8, left: -14, bottom: 0 }}
           onClick={e => { const p = sessions[Number(e?.activeTooltipIndex)]; if (e?.activeTooltipIndex != null && p) setSelected(p.evId) }}>
           <CartesianGrid vertical={false} stroke="#eef0f3" />
-          <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fontSize: 11, fill: '#6b7280' }} tickLine={false}
+          <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false}
             axisLine={{ stroke: '#e5e7eb' }} minTickGap={24} />
-          <YAxis domain={[0, 10]} ticks={[0, 2, 4, 6, 8, 10]} tick={{ fontSize: 11, fill: '#6b7280' }} tickLine={false} axisLine={false} width={40} />
+          <YAxis domain={[0, 10]} ticks={[0, 2, 4, 6, 8, 10]} tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} width={40} />
           <Tooltip content={<InfoBulle mode={mode} dims={dims} />} cursor={{ stroke: '#cbd5e1', strokeWidth: 1 }} />
           {mode === 'moyenne' ? (
             <>
@@ -225,7 +226,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
       </ResponsiveContainer>
 
       {/* Légende */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.9rem', margin: '0.35rem 0 0', fontSize: '0.72rem', color: '#6b7280', fontWeight: 600 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.9rem', margin: '0.35rem 0 0', fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>
         {mode === 'moyenne' ? (
           <>
             <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 6, height: 6, borderRadius: '50%', background: '#333333' }} />Entraînement</span>
@@ -253,7 +254,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
                 flexShrink: 0, cursor: 'pointer', borderRadius: 9, padding: '5px 10px',
                 border: `1.5px solid ${on ? '#1a1a1a' : '#e5e7eb'}`,
                 background: on ? '#1a1a1a' : 'white', color: on ? 'white' : '#374151',
-                fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', fontFamily: 'inherit',
+                fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap', fontFamily: 'inherit',
               }}>
               {fmtDate(s.date)}
               <span style={{ opacity: 0.65, fontWeight: 600 }}> · {s.nbNotes}{attendus(s).length ? `/${attendus(s).length}` : ''}</span>
@@ -268,13 +269,13 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
             <div>
               <p style={{ margin: 0, fontWeight: 800, fontSize: '0.9rem', color: '#1a1a1a' }}>{selectedSession.titre}</p>
-              <p style={{ margin: '0.1rem 0 0', fontSize: '0.72rem', color: '#6b7280' }}>
+              <p style={{ margin: '0.1rem 0 0', fontSize: '0.75rem', color: '#6b7280' }}>
                 {fmtDate(selectedSession.date)} · {selectedSession.nbNotes} noté{selectedSession.nbNotes > 1 ? 's' : ''}
                 {selectedSession.moyenne != null && ` · moyenne ${selectedSession.moyenne}/10`}
                 {selectedSession.nbAbsents > 0 && ` · ${selectedSession.nbAbsents} absent${selectedSession.nbAbsents > 1 ? 's' : ''}`}
               </p>
             </div>
-            <button onClick={() => setSelected(null)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '1rem', cursor: 'pointer' }}>✕</button>
+            <button onClick={() => setSelected(null)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '1rem', cursor: 'pointer' }}><Icon name="x" size={14} /></button>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -285,13 +286,13 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontWeight: 700, fontSize: '0.83rem', color: n.absent ? '#b91c1c' : '#374151' }}>{nom}</span>
                     {n.absent ? (
-                      <span style={{ background: '#fee2e2', color: '#b91c1c', borderRadius: 6, padding: '2px 8px', fontSize: '0.68rem', fontWeight: 800 }}>Absent</span>
+                      <span style={{ background: '#fee2e2', color: '#b91c1c', borderRadius: 6, padding: '2px 8px', fontSize: '0.75rem', fontWeight: 800 }}>Absent</span>
                     ) : (
                       <div style={{ display: 'flex', gap: 5 }}>
                         {DIM_META.map(d => {
                           const val = n[`rpe_${d.key}`]
                           return (
-                            <span key={d.key} title={d.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, background: noteColor(val) + '1a', color: noteColor(val), borderRadius: 6, padding: '1px 6px', fontSize: '0.7rem', fontWeight: 800 }}>
+                            <span key={d.key} title={d.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, background: noteColor(val) + '1a', color: noteColor(val), borderRadius: 6, padding: '1px 6px', fontSize: '0.75rem', fontWeight: 800 }}>
                               {d.court} {val ?? '—'}
                             </span>
                           )
@@ -316,7 +317,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
             if (!membres.length || !manquants.length) return null
             return (
               <div style={{ marginTop: '0.7rem', borderTop: '1px dashed #e5e7eb', paddingTop: '0.6rem' }}>
-                <p style={{ margin: 0, fontSize: '0.72rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Pas encore répondu ({manquants.length})
                 </p>
                 <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem', color: '#6b7280', lineHeight: 1.5 }}>

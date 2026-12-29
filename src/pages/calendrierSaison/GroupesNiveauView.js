@@ -1,3 +1,4 @@
+import Icon from '../../components/Icon'
 import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../supabase'
 import { assurerFiche, chargerJoueurs } from '../../utils/effectif'
@@ -170,11 +171,11 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
                 </div>
                 <span style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
                   <button onClick={() => setModif({ id: niveau.id, nom: niveau.nom, couleur: niveau.couleur })} style={{ background: 'none', border: 'none', color: '#374151', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, textDecoration: 'underline', padding: 0 }}>Modifier</button>
-                  <button onClick={() => supprimerNiveau(niveau.id)} aria-label={`Supprimer ${niveau.nom}`} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', lineHeight: 1 }}>✕</button>
+                  <button onClick={() => supprimerNiveau(niveau.id)} aria-label={`Supprimer ${niveau.nom}`} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', lineHeight: 1 }}><Icon name="x" size={14} /></button>
                 </span>
               </div>
               )}
-              <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
                 {niveau.critere.toUpperCase()} de référence
               </div>
               {editingRef === niveau.id ? (
@@ -188,7 +189,7 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
                   <span style={{ fontSize: '1.3rem', fontWeight: 900, color: '#1f2937' }}>
                     {niveau.valeur_ref != null ? String(niveau.valeur_ref).replace('.', ',') : '—'}
                   </span>
-                  <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>km/h</span>
+                  <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>km/h</span>
                   <button onClick={() => { setEditingRef(niveau.id); setRefInput(niveau.valeur_ref || '') }}
                     style={{ background: 'none', border: 'none', color: '#374151', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', marginLeft: 'auto', textDecoration: 'underline' }}>
                     Ajuster
@@ -196,22 +197,22 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
                 </div>
               )}
               {!niveau.valeur_ref_auto && (
-                <button onClick={() => reactiverAuto(niveau)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '0.65rem', cursor: 'pointer', padding: 0, marginBottom: 8, textDecoration: 'underline' }}>
+                <button onClick={() => reactiverAuto(niveau)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '0.75rem', cursor: 'pointer', padding: 0, marginBottom: 8, textDecoration: 'underline' }}>
                   Ajusté à la main · revenir à la moyenne des tests
                 </button>
               )}
-              <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
                 {membres.length} joueur{membres.length > 1 ? 's' : ''}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
                 {membres.slice(0, 6).map(id => {
                   const j = joueurDe(id)
-                  return j ? <span key={id} style={{ fontSize: '0.68rem', background: '#f3f4f6', borderRadius: 6, padding: '2px 6px', color: '#374151' }}>{j.prenom}</span> : null
+                  return j ? <span key={id} style={{ fontSize: '0.75rem', background: '#f3f4f6', borderRadius: 6, padding: '2px 6px', color: '#374151' }}>{j.prenom}</span> : null
                 })}
-                {membres.length > 6 && <span style={{ fontSize: '0.68rem', color: '#6b7280' }}>+{membres.length - 6}</span>}
+                {membres.length > 6 && <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>+{membres.length - 6}</span>}
               </div>
               <button onClick={() => setPickerNiveau(niveau)}
-                style={{ width: '100%', padding: '6px', borderRadius: 8, border: '1.5px dashed #d1d5db', background: 'none', color: '#6b7280', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}>
+                style={{ width: '100%', padding: '6px', borderRadius: 8, border: '1.5px dashed #d1d5db', background: 'none', color: '#6b7280', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}>
                 Gérer les joueurs
               </button>
             </div>
@@ -229,7 +230,7 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
                   <button key={c} onClick={() => setNewCritere(c)}
                     style={{ flex: 1, padding: '6px', borderRadius: 8, border: `1.5px solid ${newCritere === c ? groupColor : '#e5e7eb'}`,
                       background: newCritere === c ? groupColor : '#fff', color: newCritere === c ? '#fff' : '#6b7280',
-                      fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer' }}>
+                      fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}>
                     {c.toUpperCase()}
                   </button>
                 ))}
@@ -266,8 +267,8 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
                   <span style={{ fontSize: '0.85rem', fontWeight: dans ? 800 : 600, color: dans ? '#1a1a1a' : '#374151' }}>
                     {j.prenom} {j.nom}
                   </span>
-                  <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>
-                    {val != null ? `${val} km/h` : '—'} {dans && '✓'}
+                  <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                    {val != null ? `${val} km/h` : '—'} {dans && <Icon name="check" size={12} />}
                   </span>
                 </div>
               )

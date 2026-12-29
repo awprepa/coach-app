@@ -122,7 +122,7 @@ export default function TestsClient() {
                   <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem' }}>
                     <div style={S.statCard}>
                       <p style={S.statLabel}>Dernier</p>
-                      <p style={S.statVal}>{last?.valeur}<span style={{ fontSize: '0.72rem', color: '#6b7280', marginLeft: 2 }}>{selectedType.unite}</span></p>
+                      <p style={S.statVal}>{String(last?.valeur ?? '—').replace('.', ',')}<span style={{ fontSize: '0.72rem', color: '#6b7280', marginLeft: 2 }}>{selectedType.unite}</span></p>
                     </div>
                     <div style={S.statCard}>
                       <p style={S.statLabel}>Meilleur</p>
@@ -189,7 +189,7 @@ export default function TestsClient() {
                     {[...currentResults].reverse().map((r, i) => (
                       <div key={r.id} style={{ ...S.listRow, borderTop: i > 0 ? '1px solid #f3f4f6' : 'none' }}>
                         <div>
-                          <p style={S.rowVal}>{r.valeur} <span style={{ fontSize: '0.78rem', color: '#6b7280', fontWeight: '600' }}>{selectedType.unite}</span></p>
+                          <p style={S.rowVal}>{String(r.valeur).replace('.', ',')} <span style={{ fontSize: '0.78rem', color: '#6b7280', fontWeight: '600' }}>{selectedType.unite}</span></p>
                           <p style={S.rowDate}>
                             {new Date(r.date + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
                             {r.notes && <span style={{ color: '#6b7280' }}> · {r.notes}</span>}

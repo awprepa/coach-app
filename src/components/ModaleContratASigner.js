@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import AppLogo from './AppLogo'
 import { useState } from 'react'
 import { supabase } from '../supabase'
@@ -164,7 +165,7 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
           <label style={S.checkLabel}>
             <div role="button" tabIndex={0} style={{ ...S.checkbox, ...(checkedCgv ? S.checkboxOn : {}) }}
               onClick={() => setCheckedCgv(v => !v)}>
-              {checkedCgv && <span style={S.checkmark}>✓</span>}
+              {checkedCgv && <span style={S.checkmark}><Icon name="check" size={14} /></span>}
             </div>
             <span style={S.checkText}>
               J'ai lu et j'accepte les Conditions Générales de Vente et ce contrat de prestation de services AWPrepa.
@@ -174,7 +175,7 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
           <label style={{ ...S.checkLabel, marginBottom: '1.1rem' }}>
             <div role="button" tabIndex={0} style={{ ...S.checkbox, ...(checkedRetro ? S.checkboxOn : {}) }}
               onClick={() => setCheckedRetro(v => !v)}>
-              {checkedRetro && <span style={S.checkmark}>✓</span>}
+              {checkedRetro && <span style={S.checkmark}><Icon name="check" size={14} /></span>}
             </div>
             <span style={S.checkText}>
               Je demande expressément le début immédiat de la prestation et reconnais renoncer à mon droit de rétractation conformément à l'article L221-25 du Code de la consommation.
@@ -221,7 +222,7 @@ const S = {
   header:       { textAlign: 'center', marginBottom: '1.25rem' },
   headerSub:    { fontSize: '0.82rem', color: '#6b7280', margin: '0.25rem 0 0' },
   formuleBadge: { background: '#f3f4f6', borderRadius: 10, padding: '0.6rem 1rem', marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-  formuleLabel: { fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' },
+  formuleLabel: { fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' },
   formuleValue: { fontSize: '0.88rem', fontWeight: 800, color: '#1a1a1a' },
   recapRow:     { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.3rem 0.2rem' },
   recapLabel:   { fontSize: '0.78rem', color: '#6b7280', fontWeight: 600 },
@@ -237,7 +238,7 @@ const S = {
   checkmark:    { color: 'var(--accent)', fontWeight: 900, fontSize: '0.8rem' },
   checkText:    { fontSize: '0.83rem', color: '#374151', lineHeight: 1.55 },
   mentionWrap:  { marginBottom: '1.25rem' },
-  mentionLabel: { display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
+  mentionLabel: { display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
   mentionInput: { width: '100%', padding: '0.7rem 0.875rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.9rem', color: '#333333', outline: 'none', boxSizing: 'border-box' },
   mentionInputError: { borderColor: '#fca5a5', background: '#fff5f5' },
   mentionInputOk:    { borderColor: '#86efac', background: '#f0fdf4' },

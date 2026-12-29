@@ -1032,7 +1032,7 @@ export default function Seance() {
     const url = ex.bibliotheque_exercices?.image_url || (ex.media_url && !/youtube|youtu\.be/i.test(ex.media_url) ? ex.media_url : null)
     return url
       ? <img loading="lazy" src={url} alt="" style={styles.vignette} />
-      : <div aria-hidden="true" style={{ ...styles.vignette, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af' }}><Icon name="image" size={18} /></div>
+      : <div aria-hidden="true" style={{ ...styles.vignette, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280' }}><Icon name="image" size={18} /></div>
   }
   // Consigne sur une ligne : « 4 × 6 · RPE 8 · tempo 3-1-1 · récup 2 min »
   const consigne = ex => [
@@ -1066,7 +1066,7 @@ export default function Seance() {
             <p style={{ fontWeight: 900, fontSize: '1rem', color: '#1a1a1a', margin: '0 0 0.5rem' }}>Lier à la bibliothèque ?</p>
             <p style={{ fontSize: '0.82rem', color: '#6b7280', margin: '0 0 1.25rem', lineHeight: 1.5 }}>
               <strong style={{ color: '#374151' }}>{pendingAutoLink.exerciceNom}</strong> ressemble à{' '}
-              <strong style={{ color: '#1d4ed8' }}>{pendingAutoLink.biblioNom}</strong> dans ta bibliothèque.
+              <strong style={{ color: '#1a1a1a' }}>{pendingAutoLink.biblioNom}</strong> dans ta bibliothèque.
               Veux-tu les lier ?
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
@@ -1168,7 +1168,7 @@ export default function Seance() {
         {showEchauffPaste && (
         <div style={{ marginBottom: '1rem' }}>
             <div style={{ background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 12, padding: '0.875rem' }}>
-              <p style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', color: '#6b7280', lineHeight: 1.5 }}>
+              <p style={{ margin: '0 0 0.5rem', fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.5 }}>
                 Colle directement depuis Excel (une ligne par exercice).<br />
                 Les lignes <span style={{ fontFamily: 'monospace', background: '#e5e7eb', padding: '1px 4px', borderRadius: 3 }}>2 tours</span> en fin de groupe seront détectées automatiquement.
               </p>
@@ -1189,7 +1189,7 @@ export default function Seance() {
               </div>
               {echauffParsed && echauffParsed.length > 0 && (
                 <div style={{ marginTop: '0.75rem' }}>
-                  <p style={{ margin: '0 0 0.4rem', fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Aperçu</p>
+                  <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Aperçu</p>
                   <div style={{ background: 'white', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.625rem 0.875rem' }}>
                     {(() => {
                       const groups = []
@@ -1468,7 +1468,7 @@ export default function Seance() {
                         border: `1.5px solid ${sem === s ? '#333333' : hasDef ? '#9ca3af' : '#e5e7eb'}`,
                         fontSize: '0.75rem', fontWeight: '800', cursor: 'pointer', fontFamily: 'inherit',
                         background: sem === s ? '#333333' : hasDef ? '#f3f4f6' : 'white',
-                        color: sem === s ? '#e4f816' : hasDef ? '#333333' : '#9ca3af',
+                        color: sem === s ? '#e4f816' : hasDef ? '#333333' : '#6b7280',
                       }}>S{s}</button>
                     )
                   })}
@@ -1634,7 +1634,7 @@ export default function Seance() {
               return (
                 <div key={ex.id} style={{ background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 14, padding: '1rem 1.25rem', ...blocStyle(ex.code) }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#6b7280' }}>#{idx + 1}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#6b7280' }}>#{idx + 1}</span>
                     <span style={styles.codeTag}>{f.code || ex.code}</span>
                     <span style={{ fontWeight: '700', color: '#333', fontSize: '0.9rem' }}>{f.nom || ex.nom}</span>
                   </div>
@@ -2110,8 +2110,8 @@ export default function Seance() {
                                       <td style={{ ...styles.panLibelle, color: '#333333' }}>{i + 1}</td>
                                       {trackSemaines.map(s => {
                                         const row = exData[s]?.[i]
-                                        if (!row) return <td key={s} style={{ padding: '6px 14px', textAlign: 'center', color: '#9ca3af' }}>—</td>
-                                        const kg = row.poids ? `${row.poids} kg` : null
+                                        if (!row) return <td key={s} style={{ padding: '6px 14px', textAlign: 'center', color: '#6b7280' }}>—</td>
+                                        const kg = row.poids ? `${String(row.poids).replace('.', ',')} kg` : null
                                         const reps = row.reps_reelles != null ? `× ${row.reps_reelles}` : null
                                         const ok = row.valide
                                         return (
@@ -2226,7 +2226,7 @@ export default function Seance() {
                       style={{ ...styles.resultat, border: choisi ? '2px solid #333333' : '1px solid #e5e7eb' }}>
                       {ex.image_url
                         ? <img loading="lazy" src={ex.image_url} alt="" style={styles.resultatImg} />
-                        : <span aria-hidden="true" style={{ ...styles.resultatImg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af' }}><Icon name="image" size={20} /></span>}
+                        : <span aria-hidden="true" style={{ ...styles.resultatImg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280' }}><Icon name="image" size={20} /></span>}
                       <span style={styles.resultatNom}>{ex.nom}</span>
                     </button>
                   )
@@ -2239,13 +2239,17 @@ export default function Seance() {
           </div>
 
           {/* Fiche de l'exercice */}
-          <div style={styles.fiche}>
+          <style>{`@media (max-width: 820px){
+            .seance-fiche{grid-template-columns:minmax(0,1fr) !important;flex-basis:100% !important;}
+            .seance-fiche .ligne-reglages{grid-template-columns:1fr 1fr !important;}
+          }`}</style>
+          <div className="seance-fiche" style={styles.fiche}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
               {(() => {
                 const url = apercu || (form.media_url && !/youtube|youtu\.be/i.test(form.media_url) ? form.media_url : null)
                 return url
                   ? <img src={url} alt="" style={styles.ficheGif} />
-                  : <div aria-hidden="true" style={{ ...styles.ficheGif, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af' }}><Icon name="image" size={28} /></div>
+                  : <div aria-hidden="true" style={{ ...styles.ficheGif, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280' }}><Icon name="image" size={28} /></div>
               })()}
               {form.bibliotheque_id && (
                 <span style={styles.lie}>
@@ -2261,7 +2265,7 @@ export default function Seance() {
               <p style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: form.nom.trim() ? '#1a1a1a' : '#6b7280' }}>
                 {form.nom.trim() || 'Choisis ou tape un exercice'}
               </p>
-              <div style={{ ...styles.ficheLigne, gridTemplateColumns: '72px repeat(4, minmax(0, 1fr))' }}>
+              <div className="ligne-reglages" style={{ ...styles.ficheLigne, gridTemplateColumns: '72px repeat(4, minmax(0, 1fr))' }}>
                 <div style={styles.champ}>
                   <label style={styles.champLabel} htmlFor="aj-code">Code</label>
                   <input id="aj-code" name="code" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="A1" style={styles.champInput} />
@@ -2273,7 +2277,7 @@ export default function Seance() {
                   </div>
                 ))}
               </div>
-              <div style={{ ...styles.ficheLigne, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr)' }}>
+              <div className="ligne-reglages" style={{ ...styles.ficheLigne, gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr)' }}>
                 <div style={styles.champ}>
                   <label style={styles.champLabel} htmlFor="aj-intensite">Intensité</label>
                   <select id="aj-intensite" name="type_intensite" value={form.type_intensite} onChange={e => setForm({ ...form, type_intensite: e.target.value })} style={styles.champInput}>
@@ -2338,7 +2342,7 @@ export default function Seance() {
           <div style={{ background:'white', borderRadius:20, width:'100%', maxWidth:560, maxHeight:'85vh', display:'flex', flexDirection:'column', overflow:'hidden' }}>
             <div style={{ padding:'1rem 1.25rem 0.75rem', borderBottom:'1px solid #f3f4f6', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
               <p style={{ fontWeight:800, fontSize:'0.9rem', margin:0 }}>GIF échauffement — WorkoutX</p>
-              <button onClick={() => setGifEchauffOpen(false)} style={{ background:'none', border:'none', fontSize:'1rem', cursor:'pointer', color: '#6b7280' }}>✕</button>
+              <button onClick={() => setGifEchauffOpen(false)} style={{ background:'none', border:'none', fontSize:'1rem', cursor:'pointer', color: '#6b7280' }}><Icon name="x" size={14} /></button>
             </div>
             <div style={{ padding:'0.75rem 1.25rem', borderBottom:'1px solid #f3f4f6' }}>
               <div style={{ display:'flex', gap:'0.5rem' }}>
@@ -2356,7 +2360,7 @@ export default function Seance() {
               </div>
               {gifTranslated && gifTranslated !== gifQuery && (
                 <p style={{ fontSize:'0.75rem', color:'#6b7280', margin:'0.4rem 0 0' }}>
-                  Recherche en anglais : <strong style={{ color:'#6366f1' }}>{gifTranslated}</strong>
+                  Recherche en anglais : <strong style={{ color:'#1a1a1a' }}>{gifTranslated}</strong>
                 </p>
               )}
             </div>
@@ -2374,17 +2378,17 @@ export default function Seance() {
                         ? <img loading="lazy" src={r.imageUrl} alt={r.name} style={{ width:'100%', aspectRatio:'1', objectFit:'cover', display:'block' }} />
                         : <AuthGif url={r.gifUrl} apiKey={wxKey} alt={r.name} style={{ width:'100%', aspectRatio:'1' }} />
                       }
-                      <span style={{ color:'white', fontSize:'0.6rem', padding:'0.3rem 0.4rem', textAlign:'center', lineHeight:1.2 }}>{r.name}</span>
+                      <span style={{ color:'white', fontSize:'0.75rem', padding:'0.3rem 0.4rem', textAlign:'center', lineHeight:1.2 }}>{r.name}</span>
                     </button>
                   ))}
                 </div>
               )}
             </div>
             <div style={{ padding:'0.6rem 1.25rem 1rem', borderTop:'1px solid #f3f4f6', display:'flex', alignItems:'center', gap:'0.5rem' }}>
-              <span style={{ fontSize:'0.7rem', color: '#6b7280', flex:1 }}>GIF par <a href="https://workoutxapp.com" target="_blank" rel="noreferrer" style={{ color:'#b45309' }}>WorkoutX</a></span>
+              <span style={{ fontSize:'0.75rem', color: '#6b7280', flex:1 }}>GIF par <a href="https://workoutxapp.com" target="_blank" rel="noreferrer" style={{ color:'#b45309' }}>WorkoutX</a></span>
               {!showWxKeyInput ? (
                 <button onClick={() => setShowWxKeyInput(true)}
-                  style={{ fontSize:'0.72rem', color: wxKey ? '#16a34a' : '#92400e', background: wxKey ? '#f0fdf4' : '#fffbeb', border:`1.5px solid ${wxKey ? '#bbf7d0':'#fde68a'}`, borderRadius:8, padding:'0.3rem 0.6rem', cursor:'pointer' }}>
+                  style={{ fontSize:'0.75rem', color: wxKey ? '#16a34a' : '#92400e', background: wxKey ? '#f0fdf4' : '#fffbeb', border:`1.5px solid ${wxKey ? '#bbf7d0':'#fde68a'}`, borderRadius:8, padding:'0.3rem 0.6rem', cursor:'pointer' }}>
                   {wxKey ? 'Clé OK' : 'Configurer clé'}
                 </button>
               ) : (
@@ -2446,7 +2450,7 @@ const styles = {
   rpeInput: { width: '100%', maxWidth: 56, boxSizing: 'border-box', textAlign: 'center', border: '1.5px solid #e5e7eb', borderRadius: '8px', padding: '0.3rem', fontSize: '0.85rem', outline: 'none' },
   table: { width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' },
   thead: { background: '#f9fafb' },
-  th: { padding: '0.6rem 0.75rem', textAlign: 'left', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' },
+  th: { padding: '0.6rem 0.75rem', textAlign: 'left', fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' },
   tr: { borderBottom: '1px solid #f3f4f6' },
   td: { padding: '0.6rem 0.75rem', color: '#374151' },
   tdCenter: { padding: '0.6rem 0.5rem', textAlign: 'center', color: '#374151' },
@@ -2511,6 +2515,6 @@ const styles = {
   suggItem: { padding: '0.45rem 0.75rem', cursor: 'pointer', borderBottom: '1px solid #f3f4f6', fontSize: '0.85rem', color: '#333333', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.6rem', background: 'white' },
   suggImg: { width: 32, height: 32, objectFit: 'cover', borderRadius: 6, flexShrink: 0 },
   editField: { display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 80, flex: 1 },
-  editLabel: { fontSize: '0.65rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' },
+  editLabel: { fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' },
   editInput: { padding: '0.45rem 0.6rem', border: '1.5px solid #e5e7eb', borderRadius: 8, fontSize: '0.85rem', color: '#333', outline: 'none', background: 'white', width: '100%', boxSizing: 'border-box' },
 }

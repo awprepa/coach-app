@@ -176,7 +176,7 @@ export default function BlessureButton({ clientId, prenom, nom, compact, visible
       } : {
         display: 'flex', alignItems: 'center', gap: 5,
         border: 'none', borderRadius: 999, cursor: 'pointer',
-        padding: compact ? '5px 11px' : '7px 13px', fontSize: compact ? '0.7rem' : '0.76rem', fontWeight: 800,
+        padding: compact ? '5px 11px' : '7px 13px', fontSize: compact ? '0.75rem' : '0.76rem', fontWeight: 800,
         background: statutActif ? '#fee2e2' : '#f3f4f6',
         color: statutActif ? '#dc2626' : '#6b7280',
       }}>
@@ -226,7 +226,7 @@ export default function BlessureButton({ clientId, prenom, nom, compact, visible
                           padding: '6px 11px', borderRadius: 999, border: 'none', cursor: 'pointer',
                           background: zone === z.v ? '#1a1a1a' : '#f3f4f6',
                           color: zone === z.v ? 'var(--accent-fg-dark)' : '#6b7280',
-                          fontSize: '0.72rem', fontWeight: 700,
+                          fontSize: '0.75rem', fontWeight: 700,
                         }}>{z.label}</button>
                       ))}
                     </div>
@@ -251,7 +251,7 @@ export default function BlessureButton({ clientId, prenom, nom, compact, visible
                     <FieldLabel>Durée d'indisponibilité estimée</FieldLabel>
                     <input value={duree} onChange={e => setDuree(e.target.value)}
                       placeholder="Ex : 2 semaines, 10 jours, 3 mois…" style={{ ...inputStyle, marginBottom: 4 }} />
-                    <p style={{ fontSize: '0.68rem', color: '#6b7280', margin: '0 0 12px' }}>
+                    <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '0 0 12px' }}>
                       {parseDureeToDate(duree)
                         ? `→ retour estimé le ${new Date(parseDureeToDate(duree) + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}. Modifiable à tout moment si ça évolue.`
                         : 'Écris par exemple "2 semaines" ou "10 jours" — la date de retour se calcule automatiquement.'}

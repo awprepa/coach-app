@@ -150,7 +150,7 @@ export default function ResetPassword() {
                     }} />
                   ))}
                 </div>
-                <p style={{ fontSize: '0.68rem', color: strengthColor(newPassword), fontWeight: 600, margin: 0 }}>
+                <p style={{ fontSize: '0.75rem', color: strengthColor(newPassword), fontWeight: 600, margin: 0 }}>
                   {strengthLabel(newPassword)}
                 </p>
               </div>
@@ -159,7 +159,7 @@ export default function ResetPassword() {
             {error && <p style={S.error}>{error}</p>}
 
             <button type="submit" disabled={saving} style={{ ...S.btn, opacity: saving ? 0.7 : 1 }}>
-              {saving ? 'Mise à jour…' : '✓ Enregistrer le mot de passe'}
+              {saving ? 'Mise à jour…' : 'Enregistrer le mot de passe'}
             </button>
           </form>
         )}

@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { assurerFiche, chargerJoueurs } from '../utils/effectif'
@@ -185,7 +186,7 @@ export default function GroupeTestsView({ groupeId, accent }) {
                 style={{
                   ...S.chip,
                   background: active ? accent : has ? 'white' : '#f9fafb',
-                  color: active ? surAccent : has ? '#374151' : '#d1d5db',
+                  color: active ? surAccent : has ? '#374151' : '#6b7280',
                   borderColor: active ? accent : '#e5e7eb',
                   cursor: has ? 'pointer' : 'default',
                 }}>
@@ -226,7 +227,7 @@ export default function GroupeTestsView({ groupeId, accent }) {
                   <thead>
                     <tr>
                       {['Joueur', 'Dernier résultat', 'Évolution', 'Date', ''].map((h, i) => (
-                        <th key={i} style={{ textAlign: (i === 1 || i === 2) ? 'center' : 'left', padding: '0.5rem 1rem', fontSize: '0.65rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid #f3f4f6' }}>{h}</th>
+                        <th key={i} style={{ textAlign: (i === 1 || i === 2) ? 'center' : 'left', padding: '0.5rem 1rem', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid #f3f4f6' }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -243,14 +244,14 @@ export default function GroupeTestsView({ groupeId, accent }) {
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: accent === '#e4f816' ? '#727a0b' : accent }}>
                               {nb(r.latest.valeur)}{unit ? ` ${unit}` : ''}
                             </td>
-                            <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: r.amelioration === null ? '#d1d5db' : r.amelioration > 0 ? '#16a34a' : r.amelioration < 0 ? '#dc2626' : '#9ca3af' }}>
+                            <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: r.amelioration === null ? '#6b7280' : r.amelioration > 0 ? '#16a34a' : r.amelioration < 0 ? '#dc2626' : '#6b7280' }}>
                               {r.amelioration === null ? '—' : `${r.rawDelta > 0 ? '+' : r.rawDelta < 0 ? '−' : ''}${nb(Math.abs(r.rawDelta).toFixed(2))}${unit ? ` ${unit}` : ''}${r.amelioration > 0 ? ' · mieux' : r.amelioration < 0 ? ' · moins bien' : ''}`}
                             </td>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', color: '#6b7280' }}>
                               {formatDateFull(r.latest.date)}
                             </td>
                             <td style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #f3f4f6', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                              <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, marginRight: '0.6rem' }}>{r.tests.length > 1 ? `${r.tests.length} résultats` : 'Détail'} {isOpen ? '▲' : '▼'}</span>
+                              <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, marginRight: '0.6rem' }}>{r.tests.length > 1 ? `${r.tests.length} résultats` : 'Détail'} <Icon name={isOpen ? 'chevron-up' : 'chevron-right'} size={12} style={{ transform: isOpen ? 'none' : 'rotate(90deg)' }} /></span>
                               <button onClick={e => { e.stopPropagation(); openAdd(r.joueur.id) }} style={S.btnMini}>+ Résultat</button>
                             </td>
                           </tr>
@@ -287,8 +288,8 @@ export default function GroupeTestsView({ groupeId, accent }) {
                   <ResponsiveContainer width="100%" height={220}>
                     <LineChart data={groupChartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" />
-                      <XAxis dataKey="date" tickFormatter={formatDateShort} tick={{ fontSize: 10, fill: '#9ca3af' }} tickLine={false} axisLine={false} />
-                      <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} tickLine={false} axisLine={false} width={40} domain={['dataMin - 1', 'dataMax + 1']} />
+                      <XAxis dataKey="date" tickFormatter={formatDateShort} tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} />
+                      <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} width={40} domain={['dataMin - 1', 'dataMax + 1']} />
                       <Tooltip
                         formatter={(v, k, p) => [`${v}${unit ? ' ' + unit : ''} (moy. sur ${p.payload.n})`, 'Moyenne']}
                         labelFormatter={formatDateFull}
@@ -315,8 +316,8 @@ export default function GroupeTestsView({ groupeId, accent }) {
                   <ResponsiveContainer width="100%" height={220}>
                     <LineChart data={playerChartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" />
-                      <XAxis dataKey="date" tickFormatter={formatDateShort} tick={{ fontSize: 10, fill: '#9ca3af' }} tickLine={false} axisLine={false} />
-                      <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} tickLine={false} axisLine={false} width={40} domain={['dataMin - 1', 'dataMax + 1']} />
+                      <XAxis dataKey="date" tickFormatter={formatDateShort} tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} />
+                      <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} tickLine={false} axisLine={false} width={40} domain={['dataMin - 1', 'dataMax + 1']} />
                       <Tooltip
                         formatter={v => [`${v}${unit ? ' ' + unit : ''}`, TYPE_LABELS[selectedType]]}
                         labelFormatter={formatDateFull}
@@ -381,17 +382,17 @@ const S = {
   head: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1.1rem' },
   chip: { border: '1.5px solid #e5e7eb', borderRadius: 999, padding: '0.4rem 0.9rem', fontSize: '0.82rem', fontWeight: 700 },
   btnAdd: { border: '1.5px solid transparent', color: '#1a1a1a', borderRadius: 10, padding: '0.55rem 1rem', fontSize: '0.82rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' },
-  btnMini: { border: '1.5px solid #e5e7eb', background: 'white', color: '#374151', borderRadius: 8, padding: '0.3rem 0.6rem', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' },
-  btnDeleteMini: { border: 'none', background: 'transparent', color: '#dc2626', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' },
+  btnMini: { border: '1.5px solid #e5e7eb', background: 'white', color: '#374151', borderRadius: 8, padding: '0.3rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' },
+  btnDeleteMini: { border: 'none', background: 'transparent', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' },
   panel: { background: 'white', borderRadius: 14, border: '1px solid #f3f4f6', overflow: 'hidden' },
   panelHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.9rem 1.1rem 0.7rem' },
-  panelLabel: { fontSize: '0.65rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
+  panelLabel: { fontSize: '0.75rem', fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
   selectSmall: { border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '0.3rem 0.5rem', fontSize: '0.76rem', fontWeight: 700, color: '#374151', background: 'white', outline: 'none' },
   empty: { fontSize: '0.82rem', color: '#6b7280', padding: '1rem 1.1rem', margin: 0, textAlign: 'center' },
   overlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' },
   modal: { background: 'white', borderRadius: 16, padding: '1.5rem', width: '100%', maxWidth: 420, boxShadow: '0 20px 60px rgba(0,0,0,0.15)' },
   modalTitle: { fontSize: '1.05rem', fontWeight: 800, color: '#1a1a1a', margin: '0 0 1.1rem' },
-  label: { display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.35rem' },
+  label: { display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.35rem' },
   input: { padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 10, fontSize: '0.9rem', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box', color: '#1a1a1a' },
   btnSecondary: { flex: 1, background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.65rem', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' },
   btnPrimary: { flex: 1, color: '#1a1a1a', border: 'none', borderRadius: 10, padding: '0.65rem', fontSize: '0.85rem', fontWeight: 800, cursor: 'pointer' },

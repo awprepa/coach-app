@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import { Fragment, useState, useEffect, useCallback } from 'react'
 import { supabase } from '../supabase'
 import { ecrire, pasEnregistre } from '../utils/ecrire'
@@ -486,11 +487,11 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     if (val === undefined || val === null) return '—'
     const v = parseFloat(val)
     if (isNaN(v)) return '—'
-    const formatted = v >= 1000 ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) : v % 1 === 0 ? v.toString() : v.toFixed(1)
+    const formatted = v >= 1000 ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) : v % 1 === 0 ? v.toString() : v.toFixed(1).replace('.', ',')
     return unit ? `${formatted} ${unit}` : formatted
   }
   function acwrColor(ratio) {
-    if (!ratio) return '#9ca3af'
+    if (!ratio) return '#6b7280'
     const r = parseFloat(ratio)
     if (r < 0.8) return '#3b82f6'
     if (r <= 1.3) return '#22c55e'
@@ -506,7 +507,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     return 'Surcharge'
   }
   function monotonyColor(m) {
-    if (m === null || m === undefined) return '#9ca3af'
+    if (m === null || m === undefined) return '#6b7280'
     if (m < 1.5) return '#22c55e'
     if (m < 2.0) return '#f59e0b'
     return '#ef4444'
@@ -518,7 +519,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     return 'Monotone'
   }
   function strainColor(r) {
-    if (r == null) return '#9ca3af'
+    if (r == null) return '#6b7280'
     if (r <= 1.3) return '#22c55e'
     if (r <= 1.6) return '#f59e0b'
     return '#ef4444'
@@ -530,7 +531,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     return 'Très élevé pour lui'
   }
   function wellnessColor(score) {
-    if (score === null || score === undefined) return '#9ca3af'
+    if (score === null || score === undefined) return '#6b7280'
     if (score >= 3) return '#22c55e'   // 4 = en pleine forme, 1 = épuisé
     if (score >= 2) return '#f59e0b'
     return '#ef4444'
@@ -551,7 +552,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       {/* ── Sélecteur de cycle ── */}
       {allProgs.length > 1 && (
         <div style={{ marginBottom: '1rem' }}>
-          <p style={{ fontSize: '0.68rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '0.45rem' }}>Cycle</p>
+          <p style={{ fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '0.45rem' }}>Cycle</p>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
             {allProgs.map(p => {
               const activePid = selectedProgId || exWeightData?.progId
@@ -591,7 +592,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
         }).length
         const chargesLastWeek = exercises.filter(e => !e.pdc && e.weeks[lastWeek]).map(e => e.weeks[lastWeek].poids)
         const chargeMaxMoy = chargesLastWeek.length
-          ? (chargesLastWeek.reduce((s, v) => s + v, 0) / chargesLastWeek.length).toFixed(1)
+          ? (chargesLastWeek.reduce((s, v) => s + v, 0) / chargesLastWeek.length).toFixed(1).replace('.', ',')
           : null
         const tonnageSemaine = tonnages[lastWeek] || 0
 
@@ -628,7 +629,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                   </div>
                   {exo.image
                     ? <img loading="lazy" src={exo.image} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', background: '#eef0f2', flexShrink: 0 }} />
-                    : <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: 10, background: '#eef0f2', color: '#9ca3af', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    : <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: 10, background: '#eef0f2', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                       </div>}
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3, minWidth: 0, flex: 1 }}>
@@ -651,30 +652,30 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                     <div style={{ ...S.casePleine, color: mesure === 'rpe' ? '#16a34a' : '#1a1a1a', ...(isCellPRFirst ? { border: `1.5px solid ${PR_COLOR}` } : {}) }}
                       title={isCellPRFirst ? 'Record' : undefined}>
                       {val}
-                      {isCellPRFirst && <span style={{ position: 'absolute', top: 2, right: 4, fontSize: 9, color: PR_COLOR }}>★</span>}
+                      {isCellPRFirst && <span style={{ position: 'absolute', top: -5, right: -5, color: PR_COLOR, background: '#fff', borderRadius: '50%', display: 'grid' }}><Icon name="star" size={10} /></span>}
                     </div>
                   </td>
                 )
               })}
-              <td style={{ padding: '0.4rem 0.3rem', textAlign: 'center', fontWeight: 700, color: '#111827', whiteSpace: 'nowrap' }}>{exo.pdc ? (exo.allTimeMax ? `×${exo.allTimeMax}` : '—') : `${exo.allTimeMax} kg`}</td>
+              <td style={{ padding: '0.4rem 0.3rem', textAlign: 'center', fontWeight: 700, color: '#111827', whiteSpace: 'nowrap' }}>{exo.pdc ? (exo.allTimeMax ? `×${exo.allTimeMax}` : '—') : `${String(exo.allTimeMax).replace('.', ',')} kg`}</td>
               <td style={{ padding: '0.4rem 0.3rem', textAlign: 'center', color: '#6b7280', whiteSpace: 'nowrap' }}>{exo.pdc ? 'PDC' : currentW?.reps ? `×${currentW.reps}` : '—'}</td>
               <td style={{ padding: '0.4rem 0.3rem', textAlign: 'center' }}>
-                {evo === null ? <span style={{ color: '#6b7280', fontSize: '0.7rem' }}>—</span>
-                  : evo > 0 ? <span style={{ background: '#dcfce7', color: '#15803d', borderRadius: 6, padding: '2px 7px', fontWeight: 700, fontSize: '0.75rem' }}>+{evo}{unite}</span>
-                  : evo < 0 ? <span style={{ background: '#fee2e2', color: '#991b1b', borderRadius: 6, padding: '2px 7px', fontWeight: 700, fontSize: '0.75rem' }}>{evo}{unite}</span>
-                  : <span style={{ background: '#f5f5f5', color: '#aaa', borderRadius: 6, padding: '2px 7px', fontWeight: 700, fontSize: '0.75rem' }}>= 0</span>}
+                {evo === null ? <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>—</span>
+                  : evo > 0 ? <span style={{ background: '#dcfce7', color: '#15803d', borderRadius: 6, padding: '2px 7px', fontWeight: 700, fontSize: '0.75rem' }}>+{String(evo).replace('.', ',')}{unite}</span>
+                  : evo < 0 ? <span style={{ background: '#fee2e2', color: '#991b1b', borderRadius: 6, padding: '2px 7px', fontWeight: 700, fontSize: '0.75rem' }}>{String(evo).replace('.', ',')}{unite}</span>
+                  : <span style={{ background: '#f5f5f5', color: '#6b7280', borderRadius: 6, padding: '2px 7px', fontWeight: 700, fontSize: '0.75rem' }}>= 0</span>}
               </td>
               <td style={{ padding: '0.4rem 0.3rem', textAlign: 'center' }}>
                 {progPct !== null
-                  ? <span style={{ fontWeight: 700, color: parseFloat(progPct) >= 0 ? '#15803d' : '#991b1b', fontSize: '0.78rem' }}>{parseFloat(progPct) >= 0 ? '+' : ''}{progPct}%</span>
-                  : <span style={{ color: '#6b7280', fontSize: '0.7rem' }}>—</span>}
+                  ? <span style={{ fontWeight: 700, color: parseFloat(progPct) >= 0 ? '#15803d' : '#991b1b', fontSize: '0.78rem' }}>{parseFloat(progPct) >= 0 ? '+' : ''}{progPct.replace('.', ',')} %</span>
+                  : <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>—</span>}
               </td>
               <td style={{ padding: '0.4rem 0.3rem', textAlign: 'center' }}>
                 {isPR
                   ? myLastWeek === prWeek
-                    ? <span style={{ background: PR_COLOR, color: '#fff', borderRadius: 6, padding: '2px 8px', fontWeight: 700, fontSize: '0.72rem' }}>PR</span>
-                    : <span style={{ background: PR_COLOR, color: '#fff', borderRadius: 6, padding: '2px 8px', fontWeight: 700, fontSize: '0.72rem' }}>PR</span>
-                  : <span style={{ color: '#6b7280', fontSize: '0.7rem' }}>—</span>}
+                    ? <span style={{ background: PR_COLOR, color: '#fff', borderRadius: 6, padding: '2px 8px', fontWeight: 700, fontSize: '0.75rem' }}>PR</span>
+                    : <span style={{ background: PR_COLOR, color: '#fff', borderRadius: 6, padding: '2px 8px', fontWeight: 700, fontSize: '0.75rem' }}>PR</span>
+                  : <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>—</span>}
               </td>
             </tr>,
             isHistoOpen && (
@@ -696,11 +697,11 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                           const groupes = Object.entries(parPoids).sort((a, b) => (parseFloat(b[0]) || 0) - (parseFloat(a[0]) || 0))
                           return (
                             <div key={sem} style={{ minWidth: 150, background: 'white', border: '1px solid #e5e7eb', borderRadius: 10, padding: '0.6rem 0.75rem' }}>
-                              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#333333', marginBottom: '0.4rem' }}>Semaine {sem}</div>
+                              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#333333', marginBottom: '0.4rem' }}>Semaine {sem}</div>
                               {groupes.map(([poids, rs]) => (
                                 <div key={poids} style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', marginBottom: '0.2rem', whiteSpace: 'nowrap' }}>
                                   <span style={{ fontWeight: 800, color: '#1a1a1a', fontSize: '0.85rem', fontVariantNumeric: 'tabular-nums' }}>{rs.length} × {poids ? `${String(poids).replace('.', ',')} kg` : 'sans charge'}</span>
-                                  <span style={{ color: '#6b7280', fontSize: '0.72rem' }}>{rs.some(r => r.reps_reelles) ? `(${rs.map(r => r.reps_reelles || '?').join(', ')} reps)` : ''}</span>
+                                  <span style={{ color: '#6b7280', fontSize: '0.75rem' }}>{rs.some(r => r.reps_reelles) ? `(${rs.map(r => r.reps_reelles || '?').join(', ')} reps)` : ''}</span>
                                 </div>
                               ))}
                             </div>
@@ -721,9 +722,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <div>
                 <div style={{ fontWeight: '700', color: '#111827', fontSize: '0.95rem' }}>Suivi des charges par exercice</div>
-                <div style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: '0.1rem' }}>{progNom}</div>
+                <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.1rem' }}>{progNom}</div>
               </div>
-              <div style={{ padding: '3px 10px', borderRadius: 999, background: '#eff6ff', color: '#3b82f6', fontSize: '0.68rem', fontWeight: 700, border: '1px solid #bfdbfe', whiteSpace: 'nowrap' }}>
+              <div style={{ padding: '3px 10px', borderRadius: 999, background: '#f3f4f6', color: '#333333', fontSize: '0.75rem', fontWeight: 700, border: '1px solid #e5e7eb', whiteSpace: 'nowrap' }}>
                 Semaine {semActive} / {totalSemaines}
               </div>
             </div>
@@ -731,14 +732,14 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
             {/* KPIs */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '0.625rem', marginBottom: '1.25rem' }}>
               {[
-                { label: 'Exercices trackés', value: exosCetteSemaine, color: '#3b82f6' },
+                { label: 'Exercices suivis', value: exosCetteSemaine, color: '#3b82f6' },
                 { label: `Records en S${lastWeek}`, value: prCount, color: '#15803d' },
                 { label: 'Charge max moy.', value: chargeMaxMoy ? `${chargeMaxMoy} kg` : '—', color: '#f97316' },
                 { label: `Tonnage S${lastWeek}`, value: tonnageSemaine > 0 ? `${Math.round(tonnageSemaine).toLocaleString('fr-FR')} kg` : '—', color: '#7c3aed' },
-                { label: 'RPE moyen', value: rpeMoyen || '—', color: '#ef4444' },
+                { label: 'RPE moyen', value: rpeMoyen?.replace('.', ',') || '—', color: '#ef4444' },
               ].map(kpi => (
                 <div key={kpi.label} style={{ background: '#f9fafb', borderRadius: 10, padding: '0.75rem', border: '1px solid #f3f4f6' }}>
-                  <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.3rem' }}>{kpi.label}</div>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '0.3rem' }}>{kpi.label}</div>
                   <div style={{ fontSize: '1.3rem', fontWeight: 800, color: kpi.color, lineHeight: 1 }}>{kpi.value}</div>
                 </div>
               ))}
@@ -761,17 +762,17 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                 <thead>
                   <tr style={{ background: '#fafafa' }}>
-                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Exercice</th>
+                    <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', fontSize: '0.75rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Exercice</th>
                     {allWeeks.map(w => (
                       <th key={w} style={{ padding: '0.55rem 0.3rem', textAlign: 'center', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>
-                        <span style={{ display: 'inline-block', minWidth: 40, padding: '3px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 800, ...(w === semActive ? { background: '#333333', color: '#e4f816' } : { color: '#333333' }) }}>S{w}</span>
+                        <span style={{ display: 'inline-block', minWidth: 40, padding: '3px 6px', borderRadius: 6, fontSize: '0.75rem', fontWeight: 800, ...(w === semActive ? { background: '#333333', color: '#e4f816' } : { color: '#333333' }) }}>S{w}</span>
                       </th>
                     ))}
-                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Max</th>
-                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Reps</th>
-                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Évolution S1</th>
-                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Prog. %</th>
-                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>PR</th>
+                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Max</th>
+                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Reps</th>
+                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Évolution S1</th>
+                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>Prog. %</th>
+                    <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#888', borderBottom: '1px solid #e8e8f0', whiteSpace: 'nowrap', background: '#fafafa' }}>PR</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -781,8 +782,8 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                       {seance.nom && (
                         <tr key={`seance-header-${seance.id ?? si}`}>
                           <td colSpan={1 + allWeeks.length + nbExtraCols}
-                            style={{ padding: '0.45rem 0.75rem', background: '#f0f4ff', borderTop: si > 0 ? '2px solid #dde3f4' : undefined, borderBottom: '1px solid #dde3f4' }}>
-                            <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#3b5bdb', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                            style={{ padding: '0.45rem 0.75rem', background: '#f3f4f6', borderTop: si > 0 ? '2px solid #e5e7eb' : undefined, borderBottom: '1px solid #e5e7eb' }}>
+                            <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#333333', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                               {seance.nom}
                             </span>
                           </td>
@@ -792,12 +793,12 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                       {seance.exercises.map(exo => renderExoRow(exo))}
                       {/* Mini récap par séance */}
                       <tr key={`recap-${seance.id ?? si}`} style={{ background: '#fafbff' }}>
-                        <td style={{ padding: '0.4rem 0.75rem', fontSize: '0.68rem', fontWeight: 700, color: '#6b7280', background: '#fafbff' }}>moy.</td>
+                        <td style={{ padding: '0.4rem 0.75rem', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', background: '#fafbff' }}>moy.</td>
                         {allWeeks.map(w => {
                           const vals = seance.exercises.filter(e => !e.pdc).map(e => e.weeks[w]?.poids).filter(Boolean)
-                          if (!vals.length) return <td key={w} style={{ padding: '0.3rem 0.3rem', textAlign: 'center', color: '#6b7280', fontSize: '0.68rem' }}>—</td>
+                          if (!vals.length) return <td key={w} style={{ padding: '0.3rem 0.3rem', textAlign: 'center', color: '#6b7280', fontSize: '0.75rem' }}>—</td>
                           const moy = (vals.reduce((s, v) => s + parseFloat(v), 0) / vals.length).toFixed(1)
-                          return <td key={w} style={{ padding: '0.3rem 0.3rem', textAlign: 'center', fontSize: '0.68rem', color: '#6b7280', fontWeight: 600 }}>{moy}</td>
+                          return <td key={w} style={{ padding: '0.3rem 0.3rem', textAlign: 'center', fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>{moy.replace('.', ',')}</td>
                         })}
                         <td colSpan={nbExtraCols} />
                       </tr>
@@ -807,7 +808,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               </table>
             </div>
 
-            <p style={{ margin: '0.875rem 0 0', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6', fontSize: '0.7rem', color: '#6b7280' }}>
+            <p style={{ margin: '0.875rem 0 0', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6', fontSize: '0.75rem', color: '#6b7280' }}>
               Case entourée de vert avec une étoile : record de l'exercice.
             </p>
           </div>
@@ -833,9 +834,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.875rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <div>
                   <div style={S.indicateursTitle}>GPS — Analyse individuelle · {gpsZData.clientName}</div>
-                  <div style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: '0.1rem' }}>Dernière séance : {gpsZData.lastNom || gpsZData.lastDate} · {gpsZData.nbSessions} séances analysées</div>
+                  <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.1rem' }}>Dernière séance : {gpsZData.lastNom || gpsZData.lastDate} · {gpsZData.nbSessions} séances analysées</div>
                 </div>
-                <div style={{ padding: '3px 10px', borderRadius: 999, background: '#f0fdf4', color: '#22c55e', fontSize: '0.68rem', fontWeight: 700, border: '1px solid #bbf7d0', whiteSpace: 'nowrap' }}>Z-score individuel</div>
+                <div style={{ padding: '3px 10px', borderRadius: 999, background: '#f0fdf4', color: '#22c55e', fontSize: '0.75rem', fontWeight: 700, border: '1px solid #bbf7d0', whiteSpace: 'nowrap' }}>Z-score individuel</div>
               </div>
               <div style={S.indicateursGrid}>
                 {GPS_Z_METRICS.map(({ key, label, unit }) => {
@@ -845,7 +846,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                     <div key={key} style={{ ...S.indCard, opacity: 0.65 }}>
                       <div style={S.indLabel}>{label}</div>
                       <div style={{ fontSize: '0.75rem', color: '#6b7280', fontStyle: 'italic', marginTop: '0.25rem' }}>Données insuffisantes</div>
-                      <div style={{ fontSize: '0.62rem', color: '#6b7280', marginTop: '0.3rem' }}>{d.n} séance{d.n > 1 ? 's' : ''} · min. 5 requises</div>
+                      <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.3rem' }}>{d.n} séance{d.n > 1 ? 's' : ''} · min. 5 requises</div>
                     </div>
                   )
                   if (d.z === null) return (
@@ -858,9 +859,9 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                   return (
                     <div key={key} style={{ ...S.indCard, background: zone.bg, border: `1px solid ${zone.border}` }}>
                       <div style={{ ...S.indLabel, color: '#6b7280' }}>{label}</div>
-                      <div style={{ ...S.indValue, color: zone.color }}>{d.z > 0 ? '+' : ''}{d.z}<span style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}> SD</span></div>
+                      <div style={{ ...S.indValue, color: zone.color }}>{d.z > 0 ? '+' : ''}{d.z}<span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 500 }}> SD</span></div>
                       <div style={{ ...S.indBadge, background: zone.color + '20', color: zone.color }}>{zone.label}</div>
-                      <div style={{ fontSize: '0.65rem', color: '#6b7280', marginTop: '0.3rem', lineHeight: 1.4 }}>{formatVal(d.current, unit)} · moy. {formatVal(d.mean, unit)}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.3rem', lineHeight: 1.4 }}>{formatVal(d.current, unit)} · moy. {formatVal(d.mean, unit)}</div>
                       <div style={S.indRef}>{d.n} séances · ±1SD = {formatVal(d.sd, unit)}</div>
                     </div>
                   )
@@ -868,10 +869,10 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
               </div>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.875rem', paddingTop: '0.75rem', borderTop: '1px solid #f3f4f6' }}>
                 {[{label:'Normal (±1 SD)',color:'#22c55e'},{label:'Progression (+1→+2 SD)',color:'#3b82f6'},{label:'Attention (−2→−1 SD)',color:'#f59e0b'},{label:'Alarme (> ±2 SD)',color:'#ef4444'}].map(z=>(
-                  <div key={z.label} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.68rem', color: '#6b7280' }}><span style={{ width: 8, height: 8, borderRadius: '50%', background: z.color, flexShrink: 0 }} /><span style={{ color: z.color, fontWeight: 600 }}>{z.label}</span></div>
+                  <div key={z.label} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: '#6b7280' }}><span style={{ width: 8, height: 8, borderRadius: '50%', background: z.color, flexShrink: 0 }} /><span style={{ color: z.color, fontWeight: 600 }}>{z.label}</span></div>
                 ))}
               </div>
-              <div style={{ fontSize: '0.65rem', color: '#6b7280', marginTop: '0.4rem' }}>Batterham &amp; Hopkins (2006) · Comparaison du joueur à lui-même sur l'ensemble de ses séances GPS</div>
+              <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.4rem' }}>Batterham &amp; Hopkins (2006) · Comparaison du joueur à lui-même sur l'ensemble de ses séances GPS</div>
             </div>
           )}
         </>
@@ -903,10 +904,10 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
                 const h = Math.round((d.charge / maxCharge) * 160)
                 const acwr = d.acwr
                 const color = acwrColor(acwr)
-                return (<div key={d.key} style={S.barGroup}><div style={S.barValue}>{d.charge.toFixed(0)}</div><div style={{ ...S.bar, height: `${h}px`, background: color }} title={`ACWR : ${dec(acwr, 2)} — ${acwrLabel(acwr)}`} /><div style={S.barLabel}>S{d.semaine}</div><div style={{ fontSize: '0.6rem', color: '#6b7280', maxWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>{d.prog_nom.substring(0, 8)}</div></div>)
+                return (<div key={d.key} style={S.barGroup}><div style={S.barValue}>{d.charge.toFixed(0)}</div><div style={{ ...S.bar, height: `${h}px`, background: color }} title={`ACWR : ${dec(acwr, 2)} — ${acwrLabel(acwr)}`} /><div style={S.barLabel}>S{d.semaine}</div><div style={{ fontSize: '0.75rem', color: '#6b7280', maxWidth: '40px', textAlign: 'center', lineHeight: 1.2 }}>{d.prog_nom.substring(0, 8)}</div></div>)
               })}
             </div>
-            <div style={S.legend}>{[{color:'#3b82f6',label:'Sous-charge (< 0,8)'},{color:'#22c55e',label:'Optimal (0,8–1,3)'},{color:'#f59e0b',label:'Attention (1,3–1,5)'},{color:'#ef4444',label:'Surcharge (> 1,5)'},{color:'#9ca3af',label:'Pas assez de recul'}].map(l=>(<div key={l.label} style={S.legendItem}><div style={{...S.legendDot,background:l.color}}/><span>{l.label}</span></div>))}</div>
+            <div style={S.legend}>{[{color:'#3b82f6',label:'Sous-charge (< 0,8)'},{color:'#22c55e',label:'Optimal (0,8–1,3)'},{color:'#f59e0b',label:'Attention (1,3–1,5)'},{color:'#ef4444',label:'Surcharge (> 1,5)'},{color:'#6b7280',label:'Pas assez de recul'}].map(l=>(<div key={l.label} style={S.legendItem}><div style={{...S.legendDot,background:l.color}}/><span>{l.label}</span></div>))}</div>
           </div>
           <div style={S.tableCard}>
             <div style={{ overflowX: 'auto' }}>
@@ -943,13 +944,13 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
 
 const S = {
   // Tableau des charges (vue « une mesure à la fois »)
-  iconBtn: { width: 28, height: 28, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 7, fontSize: '0.66rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' },
-  histoLien: { background: 'none', border: 'none', padding: 0, color: '#1a1a1a', fontSize: '0.72rem', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: 2, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
+  iconBtn: { width: 28, height: 28, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'white', border: '1px solid #e5e7eb', color: '#374151', borderRadius: 7, fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' },
+  histoLien: { background: 'none', border: 'none', padding: 0, color: '#1a1a1a', fontSize: '0.75rem', fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: 2, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' },
   exoBtnOn: { background: '#333333', borderColor: '#333333', color: '#e4f816' },
   exoBtnAttente: { background: '#fffbeb', borderColor: '#fde68a', color: '#b45309' },
   caseTd: { padding: '0.3rem 0.1rem', textAlign: 'center' },
   casePleine: { position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 32, margin: '0 auto', boxSizing: 'border-box', border: '1px solid transparent', borderRadius: 8, background: '#f5f6f8', fontWeight: 700, fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' },
-  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 32, margin: '0 auto', color: '#d1d5db', fontSize: '0.88rem' },
+  caseVide: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 32, margin: '0 auto', color: '#6b7280', fontSize: '0.88rem' },
   page: { padding: '2rem', maxWidth: '1100px', margin: '0 auto', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   header: { marginBottom: '1.25rem' },
   title: { fontSize: '1.4rem', fontWeight: '700', color: '#111827' },
@@ -965,19 +966,19 @@ const S = {
   indicateursTitle: { fontWeight: '700', color: '#111827', fontSize: '0.9rem', marginBottom: '0.875rem' },
   indicateursGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(155px, 1fr))', gap: '0.75rem' },
   indCard: { background: '#f9fafb', borderRadius: '10px', padding: '0.875rem', border: '1px solid #f3f4f6' },
-  indLabel: { fontSize: '0.7rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
+  indLabel: { fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
   indValue: { fontSize: '1.6rem', fontWeight: '800', color: '#111827', marginBottom: '0.35rem', lineHeight: 1 },
-  indBadge: { display: 'inline-block', padding: '0.15rem 0.5rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '600', marginBottom: '0.4rem' },
-  indRef: { fontSize: '0.67rem', color: '#6b7280', lineHeight: 1.4 },
+  indBadge: { display: 'inline-block', padding: '0.15rem 0.5rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '600', marginBottom: '0.4rem' },
+  indRef: { fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.4 },
 
   // Graphe
   chartCard: { background: 'white', border: '1px solid #e5e7eb', borderRadius: '12px', padding: '1.5rem', marginBottom: '1rem', overflow: 'hidden' },
   chartTitle: { fontWeight: '700', color: '#111827', marginBottom: '1.25rem', fontSize: '0.95rem' },
   chartArea: { display: 'flex', alignItems: 'flex-end', gap: '0.5rem', height: '240px', overflowX: 'auto', overflowY: 'visible', paddingBottom: '0.5rem', paddingTop: '1.5rem' },
   barGroup: { display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '40px' },
-  barValue: { fontSize: '0.65rem', color: '#6b7280', marginBottom: '2px' },
+  barValue: { fontSize: '0.75rem', color: '#6b7280', marginBottom: '2px' },
   bar: { width: '28px', borderRadius: '4px 4px 0 0', minHeight: '4px', transition: 'height 0.3s' },
-  barLabel: { fontSize: '0.7rem', color: '#374151', marginTop: '4px', fontWeight: '600' },
+  barLabel: { fontSize: '0.75rem', color: '#374151', marginTop: '4px', fontWeight: '600' },
   legend: { display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #f3f4f6' },
   legendItem: { display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', color: '#6b7280' },
   legendDot: { width: '10px', height: '10px', borderRadius: '50%' },
@@ -986,7 +987,7 @@ const S = {
   tableCard: { background: 'white', border: '1px solid #e5e7eb', borderRadius: '12px', overflow: 'hidden', marginBottom: '1rem' },
   table: { width: '100%', borderCollapse: 'collapse' },
   thead: { background: '#f9fafb' },
-  th: { padding: '0.65rem 0.875rem', textAlign: 'left', fontSize: '0.72rem', fontWeight: '600', color: '#6b7280', borderBottom: '1px solid #e5e7eb', whiteSpace: 'nowrap' },
+  th: { padding: '0.65rem 0.875rem', textAlign: 'left', fontSize: '0.75rem', fontWeight: '600', color: '#6b7280', borderBottom: '1px solid #e5e7eb', whiteSpace: 'nowrap' },
   tr: { borderBottom: '1px solid #f3f4f6' },
   td: { padding: '0.7rem 0.875rem', fontSize: '0.83rem', color: '#374151' },
   pill: { padding: '0.2rem 0.6rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '600' },

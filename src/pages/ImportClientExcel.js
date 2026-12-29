@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import { useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import * as XLSX from 'xlsx'
@@ -286,7 +287,7 @@ export default function ImportClientExcel() {
                     <div role="button" tabIndex={0} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem', cursor: 'pointer' }}
                       onClick={() => setSelected(prev => { const n = new Set(prev); n.has(i) ? n.delete(i) : n.add(i); return n })}>
                       <div style={{ ...S.checkbox, background: isSelected ? '#111827' : 'white', borderColor: isSelected ? '#111827' : '#d1d5db' }}>
-                        {isSelected && <span style={{ color: '#e4f816', fontSize: '0.65rem', fontWeight: '900' }}>✓</span>}
+                        {isSelected && <span style={{ color: '#e4f816', fontSize: '0.75rem', fontWeight: '900' }}><Icon name="check" size={14} /></span>}
                       </div>
                       <div style={{ flex: 1 }}>
                         <p style={{ fontWeight: '800', fontSize: '1rem', color: '#111827', margin: 0 }}>{prog.sheetName}</p>
@@ -323,10 +324,10 @@ export default function ImportClientExcel() {
                       {prog.sessions.map((s, j) => (
                         <div key={j} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0.6rem', background: '#f9fafb', borderRadius: 8 }}>
                           <div style={{ width: 20, height: 20, background: '#e4f816', borderRadius: 5, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                            <span style={{ fontSize: '0.6rem', fontWeight: '900', color: '#111827' }}>{j + 1}</span>
+                            <span style={{ fontSize: '0.75rem', fontWeight: '900', color: '#111827' }}>{j + 1}</span>
                           </div>
                           <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#374151', flex: 1 }}>{s.nom}</span>
-                          <span style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: '600' }}>{s.exercices.length} ex.</span>
+                          <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: '600' }}>{s.exercices.length} ex.</span>
                         </div>
                       ))}
                     </div>
@@ -389,12 +390,12 @@ const S = {
   error:     { background: '#fef2f2', color: '#dc2626', borderRadius: 12, padding: '0.75rem 1rem', fontSize: '0.85rem', marginBottom: '1rem', fontWeight: '600' },
   dropzone:  { border: '2.5px dashed #d1d5db', borderRadius: 16, padding: '3rem 1.5rem', textAlign: 'center', cursor: 'pointer', marginBottom: '1.25rem', transition: 'border-color 0.15s', background: 'white' },
   hint:      { background: '#f3f4f6', borderRadius: 12, padding: '1rem 1.125rem' },
-  hintTitle: { fontSize: '0.7rem', fontWeight: '900', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.4rem' },
+  hintTitle: { fontSize: '0.75rem', fontWeight: '900', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.4rem' },
   hintText:  { fontSize: '0.82rem', color: '#6b7280', margin: 0, lineHeight: 1.55 },
   label:     { fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.07em', margin: '0 0 0.75rem', display: 'block' },
   card:      { borderRadius: 14, padding: '1rem', background: 'white', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },
   checkbox:  { width: 22, height: 22, borderRadius: 7, border: '2px solid', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  fieldLabel:{ fontSize: '0.68rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.07em', display: 'block', marginBottom: '0.3rem' },
+  fieldLabel:{ fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.07em', display: 'block', marginBottom: '0.3rem' },
   input:     { width: '100%', border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '0.45rem 0.65rem', fontSize: '0.9rem', fontWeight: '600', color: '#111827', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', background: '#fafafa' },
   summary:   { background: '#f3f4f6', borderRadius: 10, padding: '0.65rem 0.875rem', display: 'flex', gap: '0.6rem', alignItems: 'center', fontSize: '0.85rem' },
   btnPrimary:   { flex: 1, background: '#111827', color: '#e4f816', border: 'none', borderRadius: 12, padding: '0.85rem', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer', fontFamily: 'inherit' },

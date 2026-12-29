@@ -24,7 +24,7 @@ const PALETTE_SG = ['#6366f1','#ec4899','#f59e0b','#10b981','#3b82f6','#ef4444',
 
 // Couleur du wellness (moyenne /4) — mêmes seuils que la page client
 function wellnessColor(v) {
-  if (!v) return '#9ca3af'
+  if (!v) return '#6b7280'
   if (v <= 1) return '#ef4444'  // rouge
   if (v <= 2) return '#f97316'  // orange
   if (v <= 3) return '#eab308'  // jaune
@@ -997,7 +997,7 @@ export default function FicheGroupe() {
               </div>
           }
           <div>
-            <p style={{ margin: '0 0 0.25rem', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
+            <p style={{ margin: '0 0 0.25rem', fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
               {estClub ? 'Club' : estSG ? `Sous-groupe · ${parent.nom}` : parent ? `Équipe · ${parent.nom}` : 'Équipe'}
             </p>
             <h1 style={{ margin: 0, fontSize: '2rem', fontWeight: '900', color: '#1a1a1a', letterSpacing: '-0.02em', lineHeight: 1.1 }}>{groupe.nom}</h1>
@@ -1013,7 +1013,7 @@ export default function FicheGroupe() {
             )}
           </div>
         </div>
-        <div className="fg-actions" style={{ display: 'flex', gap: '0.5rem', position: 'relative' }}>
+        <div className="fg-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', position: 'relative' }}>
           {!estClub && <>
           <button onClick={() => setTab('calendrier')} style={S.btnSecondary}>
             <IcoCalendar /> Calendrier
@@ -1062,8 +1062,8 @@ export default function FicheGroupe() {
           ].map(o => (
             <button key={o.key} onClick={() => !o.actif && o.go()} aria-current={o.actif ? 'page' : undefined} className="fg-onglet"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 40, padding: '0 1rem', border: 'none', borderRadius: '10px 10px 0 0', font: 'inherit', fontSize: '0.88rem', fontWeight: 700, cursor: o.actif ? 'default' : 'pointer',
-                background: o.actif ? '#333333' : 'transparent', color: o.actif ? '#fff' : o.discret ? '#9ca3af' : '#5b626c', transition: 'background .15s, color .15s' }}>
-              {o.nom}<span style={{ fontSize: '0.75rem', fontWeight: 700, color: o.actif ? '#e4f816' : '#9ca3af' }}>{o.n}</span>
+                background: o.actif ? '#333333' : 'transparent', color: o.actif ? '#fff' : o.discret ? '#6b7280' : '#5b626c', transition: 'background .15s, color .15s' }}>
+              {o.nom}<span style={{ fontSize: '0.75rem', fontWeight: 700, color: o.actif ? '#e4f816' : '#6b7280' }}>{o.n}</span>
             </button>
           ))}
           {!estSG && (
@@ -1083,7 +1083,7 @@ export default function FicheGroupe() {
           />
           <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button onClick={() => setNewSGCouleur('')}
-              style={{ width: 22, height: 22, borderRadius: '50%', background: 'white', border: !newSGCouleur ? '2.5px solid #1a1a1a' : '2px solid #d1d5db', cursor: 'pointer', padding: 0, fontSize: '0.7rem', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+              style={{ width: 22, height: 22, borderRadius: '50%', background: 'white', border: !newSGCouleur ? '2.5px solid #1a1a1a' : '2px solid #d1d5db', cursor: 'pointer', padding: 0, fontSize: '0.75rem', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={14} /></button>
             {PALETTE_SG.map(c => (
               <button key={c} onClick={() => setNewSGCouleur(c)}
                 style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: newSGCouleur === c ? '2.5px solid #1a1a1a' : '2px solid transparent', cursor: 'pointer', padding: 0 }} />
@@ -1162,7 +1162,7 @@ export default function FicheGroupe() {
             </div>
             {[['tous', 'Tous'], ['surveiller', 'À surveiller']].map(([k, l]) => (
               <button key={k} onClick={() => setMembreFiltre(k)}
-                style={{ font: 'inherit', fontSize: '0.74rem', fontWeight: 700, color: membreFiltre === k ? '#fff' : '#6b7280', background: membreFiltre === k ? '#333' : '#f3f4f6', border: 'none', borderRadius: 8, padding: '0.4rem 0.7rem', cursor: 'pointer' }}>
+                style={{ font: 'inherit', fontSize: '0.75rem', fontWeight: 700, color: membreFiltre === k ? '#fff' : '#6b7280', background: membreFiltre === k ? '#333' : '#f3f4f6', border: 'none', borderRadius: 8, padding: '0.4rem 0.7rem', cursor: 'pointer' }}>
                 {l}
               </button>
             ))}
@@ -1173,11 +1173,11 @@ export default function FicheGroupe() {
                 <tr>
                   {[['nom', 'Nom'], ['poste', 'Poste'], ['wellness', 'Wellness']].map(([k, l]) => (
                     <th key={k} onClick={() => toggleMembreSort(k)}
-                      style={{ textAlign: 'left', fontSize: '0.62rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0.4rem 0.55rem', background: '#f9fafb', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
+                      style={{ textAlign: 'left', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0.4rem 0.55rem', background: '#f9fafb', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
                       {l} <span style={{ opacity: membreSort.key === k ? 1 : 0.3, color: membreSort.key === k ? accent : 'inherit' }}>{membreSort.key === k && membreSort.dir === -1 ? '↑' : '↓'}</span>
                     </th>
                   ))}
-                  {onglets?.sgs.length > 0 && <th style={{ textAlign: 'left', fontSize: '0.62rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0.4rem 0.55rem', background: '#f9fafb', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6', whiteSpace: 'nowrap' }}>Sous-groupes</th>}
+                  {onglets?.sgs.length > 0 && <th style={{ textAlign: 'left', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0.4rem 0.55rem', background: '#f9fafb', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6', whiteSpace: 'nowrap' }}>Sous-groupes</th>}
                   <th style={{ padding: '0.4rem 0.5rem', background: '#f9fafb', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6', width: 34, position: 'sticky', right: 0 }} />
                 </tr>
               </thead>
@@ -1193,19 +1193,19 @@ export default function FicheGroupe() {
                       onMouseEnter={e => e.currentTarget.style.background = '#fafafa'} onMouseLeave={e => e.currentTarget.style.background = ''}>
                       <td style={{ padding: '0.32rem 0.55rem', borderBottom: '1px solid #f3f4f6' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <span style={{ width: 20, height: 20, borderRadius: '50%', background: accent + '18', color: accent, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.56rem', fontWeight: 800, flexShrink: 0 }}>
+                          <span style={{ width: 20, height: 20, borderRadius: '50%', background: accent + '18', color: accent, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 800, flexShrink: 0 }}>
                             {(m.prenom?.[0] || '') + (m.nom?.[0] || '')}
                           </span>
                           <span style={{ fontWeight: 700, color: '#333' }}>{m.nom} {m.prenom}</span>
                           {blessesParClient[m.id] && (
-                            <span title={blessesParClient[m.id].description || 'Blessé'} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.68rem', fontWeight: 700, color: '#b91c1c', whiteSpace: 'nowrap' }}>
+                            <span title={blessesParClient[m.id].description || 'Blessé'} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', fontWeight: 700, color: '#b91c1c', whiteSpace: 'nowrap' }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#dc2626' }} />
                               {formatRetour(blessesParClient[m.id].date_retour_prevue) || 'Blessé'}
                             </span>
                           )}
                         </div>
                       </td>
-                      <td style={{ padding: '0.32rem 0.55rem', borderBottom: '1px solid #f3f4f6', color: poste ? '#374151' : '#c4ccd4', fontSize: '0.74rem' }}>
+                      <td style={{ padding: '0.32rem 0.55rem', borderBottom: '1px solid #f3f4f6', color: poste ? '#374151' : '#6b7280', fontSize: '0.75rem' }}>
                         {poste || '—'}
                       </td>
                       <td style={{ padding: '0.32rem 0.55rem', borderBottom: '1px solid #f3f4f6' }}>
@@ -1213,22 +1213,22 @@ export default function FicheGroupe() {
                           <div title={`Som. ${w.sommeil} · Fat. ${w.fatigue} · Doul. ${w.douleurs} · Stress ${w.stress}`}>
                             <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 800, color: col }}>
                               <span style={{ width: 6, height: 6, borderRadius: '50%', background: col }} />{avg.toFixed(1).replace('.', ',')}
-                              {alerte && <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#ef4444', background: '#fee2e2', borderRadius: 999, padding: '0.05rem 0.4rem' }}>à surveiller</span>}
-                              {w.date !== todayISOW && <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#6b7280' }}>le {new Date(w.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>}
+                              {alerte && <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#ef4444', background: '#fee2e2', borderRadius: 999, padding: '0.05rem 0.4rem' }}>à surveiller</span>}
+                              {w.date !== todayISOW && <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6b7280' }}>le {new Date(w.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>}
                             </span>
                             <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
                               {WELLNESS_DIMS.map(([k, l]) => (
-                                <span key={k} style={{ fontSize: '0.62rem', fontWeight: 700, color: w[k] <= 2 ? '#ef4444' : '#9ca3af' }}>{l}{w[k]}</span>
+                                <span key={k} style={{ fontSize: '0.75rem', fontWeight: 700, color: w[k] <= 2 ? '#ef4444' : '#6b7280' }}>{l}{w[k]}</span>
                               ))}
                             </div>
                           </div>
-                        ) : <span style={{ color: '#c4ccd4' }}>—</span>}
+                        ) : <span style={{ color: '#6b7280' }}>—</span>}
                       </td>
                       {onglets?.sgs.length > 0 && (
                         <td style={{ padding: '0.32rem 0.55rem', borderBottom: '1px solid #f3f4f6' }}>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {(sgParClient[m.id] || []).map(n => (
-                              <span key={n} style={{ fontSize: '0.66rem', fontWeight: 700, borderRadius: 6, padding: '0.1rem 0.45rem', background: n === groupe.nom && estSG ? '#333' : '#f3f4f6', color: n === groupe.nom && estSG ? '#fff' : '#374151' }}>{n}</span>
+                              <span key={n} style={{ fontSize: '0.75rem', fontWeight: 700, borderRadius: 6, padding: '0.1rem 0.45rem', background: n === groupe.nom && estSG ? '#333' : '#f3f4f6', color: n === groupe.nom && estSG ? '#fff' : '#374151' }}>{n}</span>
                             ))}
                           </div>
                         </td>
@@ -1266,7 +1266,7 @@ export default function FicheGroupe() {
             <p style={{ fontSize: '0.76rem', color: '#6b7280', padding: '0 1.1rem 1.1rem' }}>Aucun entraînement à venir de planifié.</p>
           ) : (
             <>
-              <p style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 600, padding: '0 1.1rem 0.6rem', margin: 0 }}>
+              <p style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, padding: '0 1.1rem 0.6rem', margin: 0 }}>
                 {new Date(prochain.evenement.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}
                 {prochain.evenement.heure ? ` · ${prochain.evenement.heure.slice(0, 5).replace(':', ' h ')}` : ''}
                 {prochain.evenement.duree_min ? ` · ${prochain.evenement.duree_min} min` : ''}
@@ -1279,8 +1279,8 @@ export default function FicheGroupe() {
                 {prochain.blocs.map((b, i) => (
                   <div key={i} style={{ borderRadius: 6, padding: '5px 8px', position: 'relative', background: BLOC_TIMELINE_COLORS[i % BLOC_TIMELINE_COLORS.length],
                     flex: `${Math.max(b.dureeMin, 1)} 1 0%`, minHeight: 20, display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.nom}</span>
-                    <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#fff', opacity: 0.85 }}>{b.dureeMin} min{b.hasSequences ? ` · ${b.jeuMin} min de jeu` : ''}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.nom}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fff', opacity: 0.85 }}>{b.dureeMin} min{b.hasSequences ? ` · ${b.jeuMin} min de jeu` : ''}</span>
                   </div>
                 ))}
               </div>
@@ -1300,7 +1300,7 @@ export default function FicheGroupe() {
             <div style={{ maxWidth: 250, margin: '0 auto' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 4, marginBottom: 4 }}>
                 {['L','M','M','J','V','S','D'].map((d, i) => (
-                  <div key={i} style={{ fontSize: '0.58rem', fontWeight: 800, color: '#6b7280', textAlign: 'center', textTransform: 'uppercase' }}>{d}</div>
+                  <div key={i} style={{ fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textAlign: 'center', textTransform: 'uppercase' }}>{d}</div>
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 4 }}>
@@ -1313,7 +1313,7 @@ export default function FicheGroupe() {
                   const evCol = types[0] ? (CAL_EVENT_COLOR[types[0]] || '#9ca3af') : null
                   return (
                     <div key={i} onClick={evs.length ? e => { e.stopPropagation(); setSearchParams({ tab: 'calendrier', jour: iso }) } : undefined} style={{ position: 'relative', aspectRatio: '1/1', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '0.72rem', fontWeight: evCol || isToday ? 800 : 700, color: evCol || '#333', borderRadius: 7,
+                      fontSize: '0.75rem', fontWeight: evCol || isToday ? 800 : 700, color: evCol || '#333', borderRadius: 7,
                       background: evCol ? evCol + '1c' : '#f9fafb',
                       boxShadow: isToday ? `inset 0 0 0 2px ${accent}` : 'none' }}
                       title={evs.length ? evs.map(t => t === 'entrainement' ? 'Entraînement' : t === 'match' ? 'Match' : t).join(', ') : undefined}>
@@ -1329,10 +1329,10 @@ export default function FicheGroupe() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: '0.9rem', paddingTop: '0.7rem', marginTop: '0.6rem', borderTop: '1px solid #f3f4f6' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.68rem', color: '#6b7280', fontWeight: 600 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>
                 <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#dc2626' }} />Entraînement
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.68rem', color: '#6b7280', fontWeight: 600 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>
                 <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2563eb' }} />Match
               </span>
             </div>
@@ -1351,27 +1351,27 @@ export default function FicheGroupe() {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.15rem' }}>
                       <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1a1a1a' }}>{prog.nom}</span>
-                      <span style={{ background: accent + '18', color: accent, border: `1px solid ${accent}33`, borderRadius: 999, padding: '0.05rem 0.4rem', fontSize: '0.6rem', fontWeight: 800 }}>Modèle</span>
+                      <span style={{ background: accent + '18', color: accent, border: `1px solid ${accent}33`, borderRadius: 999, padding: '0.05rem 0.4rem', fontSize: '0.75rem', fontWeight: 800 }}>Modèle</span>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.74rem', color: '#6b7280' }}>
+                    <p style={{ margin: 0, fontSize: '0.75rem', color: '#6b7280' }}>
                       {prog.semaines} sem · {nbSeances} séance{nbSeances > 1 ? 's' : ''}
                       {prog.date_debut ? ` · début ${new Date(prog.date_debut).toLocaleDateString('fr-FR')}` : ''}
                     </p>
                   </div>
-                  <span style={{ color: '#9ca3af', fontSize: '1.15rem' }}>›</span>
+                  <span style={{ color: '#6b7280', fontSize: '1.15rem' }}>›</span>
                 </div>
                 <div style={{ display: 'flex', gap: '0.4rem', padding: '0 1.1rem 0.7rem', flexWrap: 'wrap' }}>
                   <button
                     onClick={() => pousserATous(prog)}
                     disabled={isPushing || membres.length === 0}
-                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.72rem', background: accent, color: isLightColor(accent) ? '#1a1a1a' : 'white', opacity: membres.length === 0 ? 0.4 : 1 }}
+                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.75rem', background: accent, color: isLightColor(accent) ? '#1a1a1a' : 'white', opacity: membres.length === 0 ? 0.4 : 1 }}
                   >
                     {isPushing ? 'Envoi...' : `Pousser aux ${membres.length}`}
                   </button>
                   <button
                     onClick={() => propaguerATous(prog)}
                     disabled={isPushing}
-                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.72rem', background: '#f3f4f6', color: '#374151' }}
+                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.75rem', background: '#f3f4f6', color: '#374151' }}
                     title="Mettre à jour toutes les copies existantes"
                   >
                     Propager
@@ -1379,7 +1379,7 @@ export default function FicheGroupe() {
                   <button
                     onClick={() => etendreDuree(prog)}
                     disabled={isPushing}
-                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.72rem', background: '#f3f4f6', color: '#374151' }}
+                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.75rem', background: '#f3f4f6', color: '#374151' }}
                     title="Changer la durée du programme pour le groupe et toutes les copies"
                   >
                     Durée ({prog.semaines} sem)
@@ -1387,7 +1387,7 @@ export default function FicheGroupe() {
                   <button
                     onClick={() => supprimerDoublons(prog)}
                     disabled={dedupLoading === prog.id}
-                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.72rem', background: '#fee2e2', color: '#b91c1c' }}
+                    style={{ ...S.btnAction, padding: '0.35rem 0.7rem', fontSize: '0.75rem', background: '#fee2e2', color: '#b91c1c' }}
                     title="Supprimer les copies en double pour chaque membre"
                   >
                     {dedupLoading === prog.id ? '...' : 'Doublons'}
@@ -1405,12 +1405,12 @@ export default function FicheGroupe() {
           onClick={() => classementFFR.length > 0 && setTab('classement')} title={classementFFR.length > 0 ? 'Ouvrir le classement complet' : undefined}>
           <div style={S.panelHead}>
             <span style={S.panelLabel}>Classement</span>
-            {classementSrc && classementSrc.id !== groupe.id && <span style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 600 }}>{classementSrc.nom}</span>}
+            {classementSrc && classementSrc.id !== groupe.id && <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>{classementSrc.nom}</span>}
           </div>
           {!classementSrc ? (
             <p style={{ fontSize: '0.76rem', color: '#6b7280', padding: '0 1.1rem 1.1rem' }}>Relie ce groupe à monclubhouse.ffr.fr (bouton Modifier) pour afficher le classement.</p>
           ) : classementFFR.length === 0 ? (
-            <p style={{ fontSize: '0.76rem', color: '#6b7280', padding: '0 1.1rem 1.1rem' }}>Pas encore synchronisé — voir l'onglet Calendrier ▸ Compétition.</p>
+            <p style={{ fontSize: '0.76rem', color: '#6b7280', padding: '0 1.1rem 1.1rem' }}>Pas encore synchronisé : voir l'onglet Compétition du calendrier.</p>
           ) : (
             <div style={{ padding: '0.1rem 0 0.6rem', flex: 1, minHeight: 0, overflowY: 'auto' }}>
               {classementFFR.filter(c => (c.competition || null) === (classementSrc.monclubhouse_competition || null)).map(c => {
@@ -1418,13 +1418,13 @@ export default function FicheGroupe() {
                 const logoAff = (isOurs && classementSrc.logo_url) || c.logo
                 return (
                   <div key={c.equipe} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.2rem 1.1rem', background: isOurs ? accent + '14' : 'transparent' }}>
-                    <span style={{ fontSize: '0.68rem', color: isOurs ? accent : '#9ca3af', fontWeight: 800, width: 16, flexShrink: 0 }}>{c.position}</span>
+                    <span style={{ fontSize: '0.75rem', color: isOurs ? accent : '#6b7280', fontWeight: 800, width: 16, flexShrink: 0 }}>{c.position}</span>
                     {logoAff
                       ? <img loading="lazy" src={logoAff} alt="" style={{ width: 17, height: 17, borderRadius: '50%', objectFit: 'contain', flexShrink: 0 }} onError={e => { e.target.style.display = 'none' }} />
-                      : <span style={{ width: 17, height: 17, borderRadius: '50%', background: '#f3f4f6', color: '#6b7280', fontSize: '0.5rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{c.equipe?.slice(0, 2).toUpperCase()}</span>
+                      : <span style={{ width: 17, height: 17, borderRadius: '50%', background: '#f3f4f6', color: '#6b7280', fontSize: '0.75rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{c.equipe?.slice(0, 2).toUpperCase()}</span>
                     }
                     <span style={{ flex: 1, fontSize: '0.75rem', fontWeight: isOurs ? 800 : 700, color: isOurs ? accent : '#333', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.equipe}</span>
-                    <span style={{ fontSize: '0.68rem', color: '#6b7280', fontWeight: 600, width: 14, textAlign: 'right' }}>{c.joues}</span>
+                    <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, width: 14, textAlign: 'right' }}>{c.joues}</span>
                     <span style={{ fontSize: '0.75rem', color: isOurs ? accent : '#1a1a1a', fontWeight: 900, width: 20, textAlign: 'right' }}>{c.pts}</span>
                   </div>
                 )
@@ -1441,7 +1441,7 @@ export default function FicheGroupe() {
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', background: 'none', border: 'none', cursor: 'pointer', padding: '0.9rem 1.1rem', font: 'inherit' }}>
           <span style={S.panelLabel}>Effectif</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#6b7280' }}>
-            <span style={{ fontSize: '0.74rem', fontWeight: 600 }}>{effectifOpen ? 'Réduire' : 'Afficher'}</span>
+            <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>{effectifOpen ? 'Réduire' : 'Afficher'}</span>
             <span style={{ transform: effectifOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s', display: 'flex' }}><IcoChevronDown /></span>
           </span>
         </button>
@@ -1472,7 +1472,7 @@ export default function FicheGroupe() {
                 <thead>
                   <tr>
                     {['Joueur', 'Sommeil', 'Fatigue', 'Douleurs', 'Stress', 'Moy.'].map((h, i) => (
-                      <th key={h} style={{ textAlign: i ? 'center' : 'left', fontSize: '0.68rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '0.4rem 0.5rem', borderBottom: '1px solid #e5e7eb' }}>{h}</th>
+                      <th key={h} style={{ textAlign: i ? 'center' : 'left', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '0.4rem 0.5rem', borderBottom: '1px solid #e5e7eb' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -1482,7 +1482,7 @@ export default function FicheGroupe() {
                       <td style={{ padding: '0.45rem 0.5rem', borderBottom: '1px solid #f3f4f6', fontWeight: 700, color: '#333', whiteSpace: 'nowrap' }}>{m.prenom} {m.nom}</td>
                       {WELLNESS_DIMS.map(([k]) => (
                         <td key={k} style={{ padding: '0.45rem 0.5rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: w[k] <= 2 ? 800 : 600, color: w[k] <= 2 ? '#dc2626' : '#374151', whiteSpace: 'nowrap' }}>
-                          {w[k]}{w[k] <= 2 && <span style={{ fontSize: '0.66rem', marginLeft: 3 }}>bas</span>}
+                          {w[k]}{w[k] <= 2 && <span style={{ fontSize: '0.75rem', marginLeft: 3 }}>bas</span>}
                         </td>
                       ))}
                       <td style={{ padding: '0.45rem 0.5rem', borderBottom: '1px solid #f3f4f6', textAlign: 'center', fontWeight: 800, color: '#1a1a1a', whiteSpace: 'nowrap' }}>
@@ -1497,7 +1497,7 @@ export default function FicheGroupe() {
           {wellnessManquants.length > 0 && (
             <>
               <button onClick={() => setManquantsOuverts(v => !v)} aria-expanded={manquantsOuverts}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: 40, padding: 0, margin: '0 0 0.5rem', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.72rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: 40, padding: 0, margin: '0 0 0.5rem', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: manquantsOuverts ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><path d="M9 6l6 6-6 6" /></svg>
                 Pas encore rempli · {wellnessManquants.length}
               </button>
@@ -1547,7 +1547,7 @@ export default function FicheGroupe() {
           {(editLogoPreview || groupe?.logo_url) && (
             <div style={{ background: editPickingFor ? '#fffbeb' : '#f9fafb', borderRadius: 11, padding: '0.65rem', border: `1.5px solid ${editPickingFor ? '#f59e0b' : '#e5e7eb'}`, marginBottom: '1.25rem', transition: 'all 0.15s' }}>
               {editPickingFor && (
-                <p style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', fontWeight: '700', color: '#d97706', textAlign: 'center' }}>
+                <p style={{ margin: '0 0 0.5rem', fontSize: '0.75rem', fontWeight: '700', color: '#d97706', textAlign: 'center' }}>
                   Clique sur le logo pour choisir la couleur {editPickingFor === 'primary' ? 'principale' : 'secondaire'}
                 </p>
               )}
@@ -1571,7 +1571,7 @@ export default function FicheGroupe() {
                 />
               </div>
               {editPickingFor && (
-                <button onClick={() => setEditPickingFor(null)} style={{ display: 'block', margin: '0.45rem auto 0', background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.72rem', color: '#6b7280' }}>Annuler</button>
+                <button onClick={() => setEditPickingFor(null)} style={{ display: 'block', margin: '0.45rem auto 0', background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.75rem', color: '#6b7280' }}>Annuler</button>
               )}
             </div>
           )}
@@ -1583,12 +1583,12 @@ export default function FicheGroupe() {
                 <>
                   <input type="color" value={editForm.couleur} onChange={e => setEditForm({ ...editForm, couleur: e.target.value })}
                     style={{ width: 36, height: 30, border: '1.5px solid #e5e7eb', borderRadius: 7, cursor: 'pointer', padding: '2px', background: 'white' }} />
-                  <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#6b7280' }}>Principale</span>
-                  <span style={{ fontSize: '0.7rem', color: '#6b7280', fontFamily: 'monospace' }}>{editForm.couleur}</span>
-                  <button onClick={() => setEditForm({ ...editForm, couleur: '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: '0.75rem', padding: 0 }}>✕</button>
+                  <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#6b7280' }}>Principale</span>
+                  <span style={{ fontSize: '0.75rem', color: '#6b7280', fontFamily: 'monospace' }}>{editForm.couleur}</span>
+                  <button onClick={() => setEditForm({ ...editForm, couleur: '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: '0.75rem', padding: 0 }}><Icon name="x" size={14} /></button>
                 </>
               ) : (
-                <button onClick={() => setEditForm({ ...editForm, couleur: '#6366f1' })}
+                <button onClick={() => setEditForm({ ...editForm, couleur: '#333333' })}
                   style={{ background: '#f9fafb', border: '1.5px dashed #d1d5db', borderRadius: 8, padding: '0.25rem 0.75rem', fontSize: '0.75rem', color: '#6b7280', cursor: 'pointer', fontWeight: '600' }}>
                   + Couleur principale
                 </button>
@@ -1604,7 +1604,7 @@ export default function FicheGroupe() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <input type="color" value={editForm.couleur_secondaire || '#cccccc'} onChange={e => setEditForm({ ...editForm, couleur_secondaire: e.target.value })}
                 style={{ width: 36, height: 30, border: '1.5px solid #e5e7eb', borderRadius: 7, cursor: 'pointer', padding: '2px', background: 'white', opacity: editForm.couleur_secondaire ? 1 : 0.45 }} />
-              <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#6b7280' }}>Secondaire</span>
+              <span style={{ fontSize: '0.75rem', fontWeight: '700', color: '#6b7280' }}>Secondaire</span>
               {(editLogoPreview || groupe?.logo_url) && (
                 <button onClick={() => setEditPickingFor(editPickingFor === 'secondary' ? null : 'secondary')}
                   title="Pipette — cliquer sur le logo"
@@ -1613,7 +1613,7 @@ export default function FicheGroupe() {
                 </button>
               )}
               {editForm.couleur_secondaire && (
-                <button onClick={() => setEditForm({ ...editForm, couleur_secondaire: '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: '0.75rem', padding: 0 }}>✕</button>
+                <button onClick={() => setEditForm({ ...editForm, couleur_secondaire: '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: '0.75rem', padding: 0 }}><Icon name="x" size={14} /></button>
               )}
             </div>
           </div>
@@ -1625,12 +1625,12 @@ export default function FicheGroupe() {
               : <div style={{ width: 26, height: 26, borderRadius: 7, background: editForm.couleur + '25', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem', flexShrink: 0 }}><Icon name="trophy" size={14} /></div>
             }
             <span style={{ fontWeight: '700', fontSize: '0.88rem', color: '#1a1a1a', flex: 1 }}>{editForm.nom || groupe?.nom || 'Nom du groupe'}</span>
-            <span style={{ background: editForm.couleur + '18', color: editForm.couleur, border: `1px solid ${editForm.couleur}33`, borderRadius: 999, padding: '0.1rem 0.5rem', fontSize: '0.65rem', fontWeight: '700' }}>Groupe</span>
+            <span style={{ background: editForm.couleur + '18', color: editForm.couleur, border: `1px solid ${editForm.couleur}33`, borderRadius: 999, padding: '0.1rem 0.5rem', fontSize: '0.75rem', fontWeight: '700' }}>Groupe</span>
           </div>
 
           {/* Lien monclubhouse */}
           <div style={{ marginBottom: '1.25rem' }}>
-            <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
+            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
               Lien monclubhouse.ffr.fr <span style={{ fontWeight: 400, color: '#6b7280' }}>(optionnel)</span>
             </label>
             <input
@@ -1640,13 +1640,13 @@ export default function FicheGroupe() {
               style={{ width: '100%', boxSizing: 'border-box', padding: '0.5rem 0.7rem', border: '1.5px solid #e5e7eb', borderRadius: 9, fontSize: '0.78rem', outline: 'none', color: '#374151', background: '#fff' }}
             />
             {editForm.monclubhouse_url && !editForm.monclubhouse_url.includes('monclubhouse.ffr.fr') && (
-              <p style={{ margin: '0.2rem 0 0', fontSize: '0.7rem', color: '#ef4444' }}>Le lien doit provenir de monclubhouse.ffr.fr</p>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: '#ef4444' }}>Le lien doit provenir de monclubhouse.ffr.fr</p>
             )}
           </div>
 
           {editForm.monclubhouse_url && (
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
                 Compétition à suivre <span style={{ fontWeight: 400, color: '#6b7280' }}>(si le club a plusieurs équipes, ex: federale-2)</span>
               </label>
               <input
@@ -1655,7 +1655,7 @@ export default function FicheGroupe() {
                 placeholder="federale-2"
                 style={{ width: '100%', boxSizing: 'border-box', padding: '0.5rem 0.7rem', border: '1.5px solid #e5e7eb', borderRadius: 9, fontSize: '0.78rem', outline: 'none', color: '#374151', background: '#fff' }}
               />
-              <p style={{ margin: '0.2rem 0 0', fontSize: '0.7rem', color: '#6b7280' }}>
+              <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: '#6b7280' }}>
                 Laisse vide si le club n'a qu'une équipe. Sinon, mets l'identifiant visible dans l'URL de la compétition sur monclubhouse.ffr.fr (ex: ".../nationales/federale-2/...").
               </p>
             </div>
@@ -1663,7 +1663,7 @@ export default function FicheGroupe() {
 
           {editForm.monclubhouse_url && (
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', marginBottom: '0.3rem' }}>
                 Deuxième classement <span style={{ fontWeight: 400, color: '#6b7280' }}>(optionnel : espoirs, réserve, autre championnat, ex: occitanie-regional-1-u19-championnat-territorial)</span>
               </label>
               <input
@@ -1721,10 +1721,10 @@ export default function FicheGroupe() {
                     style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 1rem', background: checked ? accent + '15' : '#f9fafb', borderRadius: 10, cursor: 'pointer', border: `1.5px solid ${checked ? accent : 'transparent'}`, transition: 'all .1s' }}
                   >
                     <div style={{ width: 18, height: 18, borderRadius: 5, border: `2px solid ${checked ? accent : '#d1d5db'}`, background: checked ? accent : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      {checked && <span style={{ color: isLightColor(accent) ? '#1a1a1a' : '#fff', fontSize: '0.7rem', fontWeight: 900, lineHeight: 1 }}>✓</span>}
+                      {checked && <span style={{ color: isLightColor(accent) ? '#1a1a1a' : '#fff', fontSize: '0.75rem', fontWeight: 900, lineHeight: 1 }}><Icon name="check" size={14} /></span>}
                     </div>
                     <span style={{ fontWeight: 700, color: '#333', flex: 1 }}>{c.prenom} {c.nom}{c.autres && <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 500, color: '#6b7280' }}>Déjà dans {c.autres.join(', ')}</span>}</span>
-                    {offre && <span style={{ background: offre.bg, color: offre.color, padding: '0.1rem 0.5rem', borderRadius: 999, fontSize: '0.72rem', fontWeight: 600 }}>{offre.label}</span>}
+                    {offre && <span style={{ background: offre.bg, color: offre.color, padding: '0.1rem 0.5rem', borderRadius: 999, fontSize: '0.75rem', fontWeight: 600 }}>{offre.label}</span>}
                   </div>
                 )
               })}
@@ -1761,7 +1761,7 @@ export default function FicheGroupe() {
                     style={{ accentColor: accent, width: 16, height: 16 }} />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#111' }}>{prog.nom}</div>
-                    {prog.semaines && <div style={{ fontSize: '0.72rem', color: '#888' }}>{prog.semaines} semaine{prog.semaines > 1 ? 's' : ''}</div>}
+                    {prog.semaines && <div style={{ fontSize: '0.75rem', color: '#888' }}>{prog.semaines} semaine{prog.semaines > 1 ? 's' : ''}</div>}
                   </div>
                 </label>
               ))}
@@ -1823,7 +1823,7 @@ function Section({ title, accent, children }) {
   return (
     <div style={{ marginBottom: '2rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.85rem' }}>
-        <span style={{ fontSize: '0.65rem', fontWeight: '900', color: accent, textTransform: 'uppercase', letterSpacing: '0.14em' }}>{title}</span>
+        <span style={{ fontSize: '0.75rem', fontWeight: '900', color: accent, textTransform: 'uppercase', letterSpacing: '0.14em' }}>{title}</span>
         <div style={{ flex: 1, height: 1, background: accent + '28' }} />
       </div>
       {children}
@@ -1838,7 +1838,7 @@ function Modal({ title, onClose, children, maxWidth = 440 }) {
       <div style={{ background: 'white', borderRadius: 20, padding: '1.75rem', width: '100%', maxWidth, maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box', boxShadow: '0 20px 60px rgba(0,0,0,0.2)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
           <h3 style={{ margin: 0, fontWeight: '800', color: '#1a1a1a', fontSize: '1.1rem' }}>{title}</h3>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: '1.2rem', lineHeight: 1 }}>✕</button>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: '1.2rem', lineHeight: 1 }}><Icon name="x" size={14} /></button>
         </div>
         {children}
       </div>
@@ -1867,7 +1867,7 @@ const S = {
   dashRow: { display: 'grid', gap: '1.25rem', marginBottom: '1.5rem', alignItems: 'start' },
   panel: { background: 'white', borderRadius: 14, border: '1px solid #f3f4f6', overflow: 'hidden' },
   panelHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.9rem 1.1rem 0.7rem' },
-  panelLabel: { fontSize: '0.65rem', fontWeight: '900', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
+  panelLabel: { fontSize: '0.75rem', fontWeight: '900', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
   calNavBtn: { background: '#f3f4f6', border: 'none', borderRadius: 7, width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280', cursor: 'pointer', flexShrink: 0 },
   btnAdd: { background: 'white', color: '#6b7280', border: '1.5px dashed #d1d5db', borderRadius: 12, padding: '0.65rem 1.25rem', fontSize: '0.875rem', fontWeight: '600', cursor: 'pointer', width: '100%', textAlign: 'center' },
   btnAction: { border: 'none', borderRadius: 10, padding: '0.45rem 1rem', fontSize: '0.82rem', fontWeight: '700', cursor: 'pointer' },

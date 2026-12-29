@@ -573,7 +573,14 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
   const zoneDraft = dragRef.current?.kind === 'zone-draft' ? dragRef.current : null
 
   return (
-    <div style={{ ...S.wrap, ...(pleinEcran ? S.wrapPlein : {}) }}>
+    <div className="st-cadre" style={{ ...S.wrap, ...(pleinEcran ? S.wrapPlein : {}) }}>
+      <style>{`@media (max-width: 820px){
+        .st-cadre{overflow-y:auto !important;}
+        .st-corps{flex:none !important;flex-wrap:wrap;height:auto !important;}
+        .st-outils{width:100% !important;flex-direction:row !important;justify-content:center;flex-wrap:wrap;border-right:none !important;border-bottom:1px solid #e5e7eb;}
+        .st-dessin{flex:1 1 100% !important;height:360px;box-sizing:border-box;}
+        .st-reglages{width:100% !important;box-sizing:border-box;border-left:none !important;border-top:1px solid #e5e7eb;}
+      }`}</style>
       <div style={S.topbar}>
         {entete}
         <div style={S.pills}>
@@ -619,8 +626,8 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
         </div>
       )}
 
-      <div style={{ ...S.body, ...(pleinEcran ? { flex: 1, minHeight: 0, height: 'auto' } : { height: hauteur }) }}>
-        <div style={S.rail}>
+      <div className="st-corps" style={{ ...S.body, ...(pleinEcran ? { flex: 1, minHeight: 0, height: 'auto' } : { height: hauteur }) }}>
+        <div className="st-outils" style={S.rail}>
           {[
             { key: 'select', title: 'Sélection', icon: <path d="M5 3l14 7-6 2-2 6-6-15Z" /> },
             { key: 'plot', title: 'Plot', icon: <circle cx="12" cy="12" r="6" /> },
@@ -634,7 +641,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
           ))}
         </div>
 
-        <div style={S.canvasWrap}>
+        <div className="st-dessin" style={S.canvasWrap}>
           <svg
             ref={svgRef} viewBox={`${x0} ${y0} ${t} ${t}`} width="100%" height="100%"
             style={{ display: 'block', touchAction: 'none', cursor: groupe ? 'move' : tool === 'arrow' ? 'crosshair' : tool === 'zone' ? 'crosshair' : 'default' }}
@@ -708,7 +715,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
           </svg>
         </div>
 
-        <div style={S.inspector}>
+        <div className="st-reglages" style={S.inspector}>
           {groupe && (
             <p style={S.hint}>Exercice verrouillé : fais glisser le schéma pour le placer sur le terrain. Les distances ne changent pas. Déverrouille pour modifier un élément.</p>
           )}
@@ -869,7 +876,7 @@ const S = {
   iconBtn: { width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', borderRadius: 8, color: '#4b5563', cursor: 'pointer' },
 
   ctxbar: { minHeight: 44, display: 'flex', alignItems: 'center', gap: 12, padding: '4px 12px', background: '#fafafa', borderBottom: '1px solid #e5e7eb', flexWrap: 'wrap' },
-  ctxLabel: { fontSize: 11.5, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' },
+  ctxLabel: { fontSize: 12, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' },
   swatchRow: { display: 'flex', gap: 6, alignItems: 'center' },
   swatch: { width: 22, height: 22, borderRadius: '50%', cursor: 'pointer', border: '2px solid transparent', padding: 0, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.12)' },
   swatchOn: { borderColor: '#333333' },
@@ -886,7 +893,7 @@ const S = {
 
   inspector: { width: 240, flexShrink: 0, background: '#ffffff', borderLeft: '1px solid #e5e7eb', padding: 14, overflowY: 'auto' },
   hint: { fontSize: 12.5, color: '#6b7280', lineHeight: 1.6, margin: 0 },
-  fieldLabel: { fontSize: 11.5, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', margin: '12px 0 6px' },
+  fieldLabel: { fontSize: 12, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', margin: '12px 0 6px' },
   fieldInput: { width: '100%', background: '#ffffff', border: '1.5px solid #e5e7eb', color: '#1a1a1a', fontSize: 13, fontWeight: 600, padding: '7px 9px', borderRadius: 8, outline: 'none', boxSizing: 'border-box' },
   swatchGrid: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 },
   swatchBig: { width: '100%', aspectRatio: '1', borderRadius: '50%', cursor: 'pointer', border: '2px solid transparent', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.12)' },

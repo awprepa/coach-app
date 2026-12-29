@@ -16,7 +16,7 @@ export const TYPES = {
   prevention:   { label: 'Prévention',   color: '#8c7ea6', short: 'Activ.' },
   recup:        { label: 'Récup',        color: null,      blank: true },
   test:         { label: 'Tests',        color: '#454c57', dark: true },
-  autre:        { label: 'Autre',        color: '#9aa1ac' },
+  autre:        { label: 'Autre',        color: '#6b7280' },
 }
 export const CREATE_TYPES = ['entrainement', 'match', 'muscu']
 export const MATCH_CATEGORIES = ['Amical', 'Championnat', 'Coupe', 'Phases finales']

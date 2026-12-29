@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import useOngletUrl from '../hooks/useOngletUrl'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -283,7 +284,7 @@ export default function AgendaGlobal() {
                 <p style={S.panelDate}>{new Date(selDay + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
                 <p style={S.panelSub}>{selEvents.length} séance{selEvents.length > 1 ? 's' : ''}</p>
               </div>
-              <button aria-label="Fermer" onClick={() => setSelDay(null)} style={S.panelClose}>✕</button>
+              <button aria-label="Fermer" onClick={() => setSelDay(null)} style={S.panelClose}><Icon name="x" size={14} /></button>
             </div>
             {selEvents.length === 0 && <p style={S.empty}>Aucune séance ce jour.</p>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -297,7 +298,7 @@ export default function AgendaGlobal() {
                       ? <img loading="lazy" src={e.logoUrl} alt="" style={S.rowLogo} />
                       : <span style={{ ...S.rowDot, background: e.whoColor || '#cbd5e1' }} />}
                     <div style={{ minWidth: 0 }}>
-                      <p style={S.rowWho}>{e.who}{e.terminee ? ' ✓' : ''}</p>
+                      <p style={S.rowWho}>{e.who}{e.terminee ? ' · terminée' : ''}</p>
                       <p style={S.rowTitle}>
                         {e.heure ? e.heure.slice(0, 5) + ' · ' : ''}{e.title}{e.style ? ` · ${e.style}` : ''}{e.lieu ? ` · ${e.lieu}` : ''}
                       </p>

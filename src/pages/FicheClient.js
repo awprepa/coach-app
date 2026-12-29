@@ -1,3 +1,4 @@
+import Icon from '../components/Icon'
 import useOngletUrl from '../hooks/useOngletUrl'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -697,7 +698,7 @@ export default function FicheClient() {
               <div style={styles.sideSection}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                   <p style={styles.sideLabel}>Contrat</p>
-                  <button onClick={() => setShowContratModal('envoyer')} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', textUnderlineOffset: 3, fontWeight: 700, fontSize: '0.7rem', cursor: 'pointer', padding: 0 }}>+ Envoyer</button>
+                  <button onClick={() => setShowContratModal('envoyer')} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', textUnderlineOffset: 3, fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer', padding: 0 }}>+ Envoyer</button>
                 </div>
                 {contrats.length === 0 ? (
                   <p style={{ fontSize: '0.76rem', color: '#6b7280', margin: 0 }}>Aucun contrat envoyé.</p>
@@ -739,7 +740,7 @@ export default function FicheClient() {
               aria-label={notesOuvertes ? 'Fermer les notes' : 'Ouvrir les notes'}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', background: 'none', border: 'none', padding: 0, cursor: 'pointer', marginBottom: notesOuvertes ? '0.4rem' : 0 }}
             >
-              <p style={{ ...styles.sectionTitle, margin: 0, fontSize: '0.68rem' }}>Notes entretiens</p>
+              <p style={{ ...styles.sectionTitle, margin: 0, fontSize: '0.75rem' }}>Notes entretiens</p>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a16207" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 'auto', transition: 'transform .15s', transform: notesOuvertes ? 'rotate(180deg)' : 'none' }}>
                 <path d="M6 9l6 6 6-6"/>
               </svg>
@@ -881,7 +882,7 @@ export default function FicheClient() {
           <div style={{ marginTop: '1.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
               <p style={{ ...styles.sectionTitle, margin: 0 }}>Rangs personnalisés</p>
-              <button onClick={() => showRankForm ? setShowRankForm(false) : ouvrirRang(null)} style={{ ...styles.btnPrimary, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }}>
+              <button onClick={() => showRankForm ? setShowRankForm(false) : ouvrirRang(null)} style={{ ...styles.btnPrimary, padding: '0.35rem 0.6rem', fontSize: '0.75rem' }}>
                 {showRankForm ? 'Annuler' : '+ Créer un rang'}
               </button>
             </div>
@@ -922,7 +923,7 @@ export default function FicheClient() {
                   <div key={r.id} style={{ background: 'white', borderRadius: 12, padding: '0.75rem 1rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
                     <div>
                       <p style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: '#1a1a1a' }}>{r.exercice_nom}</p>
-                      <p style={{ margin: '2px 0 0', fontSize: '0.7rem', color: '#6b7280' }}>
+                      <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#6b7280' }}>
                         Bronze {virgule(r.seuil_bronze_kg)} · Argent {virgule(r.seuil_argent_kg)} · Or {virgule(r.seuil_or_kg)} · Platine {virgule(r.seuil_platine_kg)} · Diamant {virgule(r.seuil_diamant_kg)} · Champion {virgule(r.seuil_champion_kg)} kg
                       </p>
                     </div>
@@ -981,13 +982,13 @@ export default function FicheClient() {
                 <div>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginBottom: 8 }}>
                     <span style={{ fontSize: '1.5rem', fontWeight: 700, color: '#222', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{wAvg.toFixed(1).replace('.', ',')}</span>
-                    <span style={{ fontSize: '0.75rem', color: '#9a9a9a' }}>/ 4</span>
-                    {wellnessToday.poids && <span style={{ marginLeft: 'auto', fontSize: '0.74rem', color: '#6b6b6b', fontWeight: 600 }}>{virgule(wellnessToday.poids)} kg</span>}
+                    <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>/ 4</span>
+                    {wellnessToday.poids && <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: '#6b6b6b', fontWeight: 600 }}>{virgule(wellnessToday.poids)} kg</span>}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                     {INDICATORS.map(({ key, label }) => (
                       <div key={key}>
-                        <div style={{ fontSize: '0.58rem', color: '#9a9a9a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label.slice(0, 3)}.</div>
+                        <div style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label.slice(0, 3)}.</div>
                         <div style={{ fontSize: '0.95rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: wellnessToday[key] <= 2 ? '#b42318' : '#222' }}>{wellnessToday[key]}/4</div>
                       </div>
                     ))}
@@ -1017,8 +1018,8 @@ export default function FicheClient() {
         <div style={styles.sectionHeader}>
           <p style={styles.sectionTitle}>Cycles</p>
           <div style={{ display: 'flex', gap: '0.4rem' }}>
-            <button onClick={() => navigate(`/client/${id}/import-excel`)} style={{ ...styles.btnSecondary, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }} title="Importer depuis Excel">Excel</button>
-            <button onClick={() => navigate(`/client/${id}/nouveau-programme`)} style={{ ...styles.btnPrimary, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }}>+ Nouveau</button>
+            <button onClick={() => navigate(`/client/${id}/import-excel`)} style={{ ...styles.btnSecondary, padding: '0.35rem 0.6rem', fontSize: '0.75rem' }} title="Importer depuis Excel">Excel</button>
+            <button onClick={() => navigate(`/client/${id}/nouveau-programme`)} style={{ ...styles.btnPrimary, padding: '0.35rem 0.6rem', fontSize: '0.75rem' }}>+ Nouveau</button>
           </div>
         </div>
         {(() => {
@@ -1038,7 +1039,7 @@ export default function FicheClient() {
                       <div key={prog.id} style={{ ...styles.cycleChip, ...(actif ? styles.cycleChipActive : {}), opacity: termine ? 0.6 : 1 }}>
                         <div role="button" tabIndex={0} onClick={() => navigate(`/programme/${prog.id}`)} style={{ cursor: 'pointer' }}>
                           <p style={{ ...styles.progNom, ...(actif ? { color: 'var(--accent-fg-dark)' } : {}), fontSize: '0.8rem', margin: '0 0 2px' }}>{prog.nom}</p>
-                          <p style={{ ...styles.progMeta, ...(actif ? { color: 'rgba(228,248,22,0.6)' } : {}), fontSize: '0.68rem', margin: 0 }}>
+                          <p style={{ ...styles.progMeta, ...(actif ? { color: 'rgba(228,248,22,0.6)' } : {}), fontSize: '0.75rem', margin: 0 }}>
                             {prog.semaines} semaine{prog.semaines > 1 ? 's' : ''}{termine ? ' · Terminé' : !prog.date_debut ? ' · Sans date de début' : prog.date_debut > isoLocal() ? ` · Commence le ${jourMois(prog.date_debut)}` : ''}
                           </p>
                         </div>
@@ -1046,8 +1047,8 @@ export default function FicheClient() {
                           onClick={() => dupliquerProgramme(prog)}
                           disabled={loading}
                           title="Dupliquer ce cycle"
-                          style={{ position: 'absolute', top: 6, right: 6, background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.72rem', color: actif ? 'rgba(228,248,22,0.6)' : '#9ca3af', padding: 2 }}
-                        >{loading ? '…' : '⧉'}</button>
+                          style={{ position: 'absolute', top: 6, right: 6, background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.75rem', color: actif ? 'rgba(228,248,22,0.6)' : '#9ca3af', padding: 2 }}
+                        >{loading ? '…' : <Icon name="copy" size={14} />}</button>
                       </div>
                     )
                   })}
@@ -1105,7 +1106,7 @@ export default function FicheClient() {
                   <div key={ev.id} style={{ background: 'white', borderRadius: 12, border: '1.5px solid #f3f4f6', padding: '0.75rem 1rem' }}>
                     {/* En-tête */}
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-                      <span style={{ background: ts.bg, color: ts.text, fontSize: '0.68rem', fontWeight: '800', padding: '3px 8px', borderRadius: 6, flexShrink: 0, marginTop: 2 }}>
+                      <span style={{ background: ts.bg, color: ts.text, fontSize: '0.75rem', fontWeight: '800', padding: '3px 8px', borderRadius: 6, flexShrink: 0, marginTop: 2 }}>
                         {ts.label}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -1127,8 +1128,8 @@ export default function FicheClient() {
                               {series.length > 0 && (
                                 <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
                                   {series.map(s => (
-                                    <span key={s.num_serie} style={{ background: '#f3f4f6', borderRadius: 6, padding: '2px 7px', fontSize: '0.72rem', color: '#6b7280', fontWeight: 600 }}>
-                                      {s.poids != null ? `${s.poids} kg` : '—'} × {s.reps != null ? s.reps : '—'}
+                                    <span key={s.num_serie} style={{ background: '#f3f4f6', borderRadius: 6, padding: '2px 7px', fontSize: '0.75rem', color: '#6b7280', fontWeight: 600 }}>
+                                      {s.poids != null ? `${String(s.poids).replace('.', ',')} kg` : '—'} × {s.reps != null ? s.reps : '—'}
                                     </span>
                                   ))}
                                 </div>
@@ -1146,7 +1147,7 @@ export default function FicheClient() {
                   onClick={() => setShowAllSeancesClient(v => !v)}
                   style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '0.82rem', cursor: 'pointer', padding: '0.25rem 0', fontWeight: '600' }}
                 >
-                  {showAllSeancesClient ? '↑ Réduire' : `↓ Voir toutes (${seancesClient.length})`}
+                  {showAllSeancesClient ? 'Réduire' : `Voir toutes (${seancesClient.length})`}
                 </button>
               )}
             </div>
@@ -1197,7 +1198,7 @@ export default function FicheClient() {
                 <thead>
                   <tr>
                     {['Date', 'Poids', 'Som.', 'Fat.', 'Dou.', 'Str.', 'Moy.'].map((h, i) => (
-                      <th key={h} style={{ textAlign: i === 0 ? 'left' : 'right', fontSize: '0.62rem', fontWeight: 700, color: '#9a9a9a', textTransform: 'uppercase', letterSpacing: '0.05em', paddingBottom: 8 }}>{h}</th>
+                      <th key={h} style={{ textAlign: i === 0 ? 'left' : 'right', fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', paddingBottom: 8 }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -1223,7 +1224,7 @@ export default function FicheClient() {
               {wellness.length > 5 && (
                 <button onClick={() => setShowAllWellness(v => !v)}
                   style={{ width: '100%', background: 'none', border: 'none', padding: '0.4rem 0 0', fontSize: '0.76rem', color: '#6b7280', cursor: 'pointer', fontWeight: '600' }}>
-                  {showAllWellness ? '↑ Voir moins' : `↓ Voir tout (${wellness.length} entrées)`}
+                  {showAllWellness ? 'Voir moins' : `Voir tout (${wellness.length} entrées)`}
                 </button>
               )}
             </div>
@@ -1259,7 +1260,7 @@ export default function FicheClient() {
               </div>
               <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '0.75rem 1rem' }}>
                 <p style={{ fontWeight: 800, fontSize: '0.95rem', color: '#1a1a1a', margin: '0 0 3px' }}>{nutritionPlan.nom}</p>
-                <p style={{ fontSize: '0.72rem', color: '#6b7280', margin: 0 }}>
+                <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: 0 }}>
                   {nutritionPlan.date_debut ? `Depuis le ${new Date(nutritionPlan.date_debut + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Plan en cours'}
                   {nutritionPlan.date_fin ? ` jusqu'au ${new Date(nutritionPlan.date_fin + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : ''}
                   {' · '}{(nutritionPlan.nutrition_plan_days || []).length} jours définis
@@ -1276,9 +1277,9 @@ export default function FicheClient() {
                 return (
                   <details style={{ marginTop: '0.75rem' }}>
                     <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, color: '#374151', listStyle: 'none' }}>
-                      Voir le détail des {totJ} jours ▾
+                      Voir le détail des {totJ} jours
                     </summary>
-                    <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap', margin: '0.75rem 0', fontSize: '0.72rem', color: '#6b7280', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap', margin: '0.75rem 0', fontSize: '0.75rem', color: '#6b7280', fontWeight: 700 }}>
                       <span>Moy. {Math.round(moy.kcal / totJ)} kcal/j</span>
                       <span>{Math.round(moy.prot / totJ)}g prot</span>
                       <span>{Math.round(moy.carbs / totJ)}g gluc</span>
@@ -1294,9 +1295,9 @@ export default function FicheClient() {
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem', flexWrap: 'wrap', gap: '0.3rem' }}>
                               <span style={{ fontSize: '0.8rem', fontWeight: 800 }}>
                                 Jour {j.jour_numero}
-                                <span style={{ marginLeft: 6, fontSize: '0.66rem', fontWeight: 700, color: tj.color, background: tj.color + '18', borderRadius: 999, padding: '0.1rem 0.5rem' }}>{tj.label}</span>
+                                <span style={{ marginLeft: 6, fontSize: '0.75rem', fontWeight: 700, color: tj.color, background: tj.color + '18', borderRadius: 999, padding: '0.1rem 0.5rem' }}>{tj.label}</span>
                               </span>
-                              <span style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 700 }}>
+                              <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700 }}>
                                 {m.kcal} kcal · {Math.round(m.prot)}P / {Math.round(m.carbs)}G / {Math.round(m.fat)}L
                               </span>
                             </div>
@@ -1305,7 +1306,7 @@ export default function FicheClient() {
                                 const foods = [...(meal.nutrition_plan_foods || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0))
                                 return (
                                   <div key={meal.id}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', fontSize: '0.74rem' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', fontSize: '0.75rem' }}>
                                       <span style={{ color: '#6b7280', fontWeight: 700, flexShrink: 0, width: 78 }}>{MEAL_LABELS[meal.meal_type] || meal.meal_type}</span>
                                       <span style={{ flex: 1, color: '#374151', fontWeight: 600 }}>{meal.nom}</span>
                                       <span style={{ color: '#6b7280', fontWeight: 600, flexShrink: 0 }}>{meal.kcal} kcal</span>
@@ -1313,7 +1314,7 @@ export default function FicheClient() {
                                     {foods.length > 0 && (
                                       <div style={{ paddingLeft: 86, marginTop: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
                                         {foods.map(f => (
-                                          <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', fontSize: '0.7rem', color: '#6b7280' }}>
+                                          <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', fontSize: '0.75rem', color: '#6b7280' }}>
                                             <span>{f.nom}</span>
                                             <span style={{ flexShrink: 0, fontWeight: 700 }}>{f.quantite_g ? `${Math.round(f.quantite_g)} g` : '—'}</span>
                                           </div>
@@ -1363,7 +1364,7 @@ export default function FicheClient() {
                   const dotColor = noData ? '#d1d5db' : adherPct >= 80 ? '#16a34a' : adherPct >= 50 ? '#d97706' : '#ef4444'
                   return (
                     <div key={date} style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <span style={{ fontSize: '0.7rem', color: isToday ? '#1a1a1a' : '#6b7280', fontWeight: isToday ? 700 : 400, width: 74, flexShrink: 0 }}>{dayLabel}</span>
+                      <span style={{ fontSize: '0.75rem', color: isToday ? '#1a1a1a' : '#6b7280', fontWeight: isToday ? 700 : 400, width: 74, flexShrink: 0 }}>{dayLabel}</span>
                       <div style={{ flex: 1, height: 6, background: '#f3f4f6', borderRadius: 999, overflow: 'hidden', display: 'flex' }}>
                         {total > 0 && (
                           <>
@@ -1373,11 +1374,11 @@ export default function FicheClient() {
                           </>
                         )}
                       </div>
-                      <span style={{ fontSize: '0.65rem', fontWeight: 700, color: dotColor, width: 34, textAlign: 'right', flexShrink: 0 }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: dotColor, width: 34, textAlign: 'right', flexShrink: 0 }}>
                         {noData ? '—' : `${adherPct}%`}
                       </span>
                       {kcalPrevu > 0 && (
-                        <span style={{ fontSize: '0.65rem', color: '#6b7280', width: 70, textAlign: 'right', flexShrink: 0 }}>
+                        <span style={{ fontSize: '0.75rem', color: '#6b7280', width: 70, textAlign: 'right', flexShrink: 0 }}>
                           {kcalMange > 0 ? `${Math.round(kcalMange)} kcal` : '—'}
                         </span>
                       )}
@@ -1387,7 +1388,7 @@ export default function FicheClient() {
               </div>
               <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.6rem', flexWrap: 'wrap' }}>
                 {[{ color: '#16a34a', label: 'Fait' }, { color: '#d97706', label: 'Hors plan' }, { color: '#ef4444', label: 'Sauté' }].map(({ color, label }) => (
-                  <span key={label} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.65rem', color: '#6b7280' }}>
+                  <span key={label} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: '#6b7280' }}>
                     <span style={{ width: 8, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />{label}
                   </span>
                 ))}
@@ -1400,7 +1401,7 @@ export default function FicheClient() {
             <div style={{ background: 'white', borderRadius: 14, padding: '1.25rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
               <p style={{ ...styles.sectionTitle, marginBottom: '0.75rem' }}>Profil nutritionnel</p>
               <div style={{ marginBottom: '1rem' }}>
-                <p style={{ fontSize: '0.7rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.6rem' }}>
+                <p style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.6rem' }}>
                   Données physiques
                 </p>
                 {(nutritionProfile.poids_kg || nutritionProfile.taille_cm || nutritionProfile.age_ans) ? (
@@ -1413,7 +1414,7 @@ export default function FicheClient() {
                       ].filter(([, v]) => v).map(([l, v]) => (
                         <div key={l} style={{ background: '#f9fafb', borderRadius: 10, padding: '0.6rem', textAlign: 'center' }}>
                           <div style={{ fontSize: '1rem', fontWeight: 900, color: '#1a1a1a' }}>{v}</div>
-                          <div style={{ fontSize: '0.6rem', color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', marginTop: 2 }}>{l}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, textTransform: 'uppercase', marginTop: 2 }}>{l}</div>
                         </div>
                       ))}
                     </div>
@@ -1429,7 +1430,7 @@ export default function FicheClient() {
               </div>
               {(nutritionProfile.regime || nutritionProfile.allergenes?.length > 0 || nutritionProfile.exclusions?.length > 0 || nutritionProfile.notes) && (
                 <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: '0.75rem' }}>
-                  <p style={{ fontSize: '0.7rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.6rem' }}>
+                  <p style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.6rem' }}>
                     Préférences alimentaires
                   </p>
                   <div style={styles.infoGrid}>
@@ -1492,7 +1493,7 @@ function IconPhone() {
 function InfoItem({ label, value, full, valueStyle }) {
   return (
     <div style={{ gridColumn: full ? '1 / -1' : 'auto' }}>
-      <p style={{ fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.2rem' }}>{label}</p>
+      <p style={{ fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 0.2rem' }}>{label}</p>
       <p style={{ fontSize: '0.9rem', color: '#333333', margin: 0, ...valueStyle }}>{value}</p>
     </div>
   )
@@ -1513,26 +1514,26 @@ const styles = {
   clientName: { fontSize: '1.4rem', fontWeight: '800', color: '#333333', margin: '0 0 0.4rem' },
   clientNameCentered: { fontSize: '1rem', fontWeight: '800', color: '#1a1a1a', margin: 0, textAlign: 'center' },
   clientNameLeft: { fontSize: '0.92rem', fontWeight: '800', color: '#1a1a1a', margin: 0, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  badge: { padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '600' },
+  badge: { padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '600' },
   infoGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem', padding: '1rem 0', borderTop: '1px solid #f3f4f6', borderBottom: '1px solid #f3f4f6' },
   sideSection: { borderTop: '1px solid #f3f4f6', paddingTop: '0.65rem', marginBottom: '0.65rem' },
   suiviGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))', gap: '1rem', alignItems: 'start', marginTop: '1rem' },
   gridCard: { background: 'white', borderRadius: 16, padding: '1.25rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },
   statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '1rem' },
   statCard: { background: 'white', borderRadius: 14, padding: '0.9rem 1rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },
-  statCardLabel: { fontSize: '0.6rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280', margin: '0 0 0.4rem' },
+  statCardLabel: { fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280', margin: '0 0 0.4rem' },
   statCycleName: { fontSize: '0.85rem', fontWeight: 800, margin: '0 0 2px', color: '#1a1a1a' },
-  statCycleSub: { fontSize: '0.7rem', color: '#6b7280', margin: '0 0 6px' },
+  statCycleSub: { fontSize: '0.75rem', color: '#6b7280', margin: '0 0 6px' },
   barTrack: { height: 5, background: '#f3f4f6', borderRadius: 99, overflow: 'hidden' },
   barFill: { height: '100%', background: '#1a1a1a', borderRadius: 99 },
-  weekPill: { display: 'inline-flex', alignItems: 'center', fontSize: '0.62rem', fontWeight: 700, padding: '2px 9px', borderRadius: 99, background: '#dcfce7', color: '#15803d', marginTop: 6 },
+  weekPill: { display: 'inline-flex', alignItems: 'center', fontSize: '0.75rem', fontWeight: 700, padding: '2px 9px', borderRadius: 99, background: '#dcfce7', color: '#15803d', marginTop: 6 },
   cyclesStrip: { display: 'flex', gap: 8, overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 2 },
   cycleChip: { position: 'relative', flexShrink: 0, background: '#f9fafb', border: '1px solid #eee', borderRadius: 11, padding: '8px 28px 8px 12px', minWidth: 140, cursor: 'default' },
   cycleChipActive: { background: '#1a1a1a', borderColor: '#1a1a1a' },
-  sideLabel: { fontSize: '0.6rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280', margin: '0 0 0.35rem' },
+  sideLabel: { fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280', margin: '0 0 0.35rem' },
   sideRow: { display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', marginBottom: '0.3rem', color: '#374151' },
   statRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.3rem', gap: 8 },
-  statLabel: { fontSize: '0.74rem', color: '#6b7280', flexShrink: 0 },
+  statLabel: { fontSize: '0.75rem', color: '#6b7280', flexShrink: 0 },
   statVal: { fontSize: '0.76rem', fontWeight: 700, color: '#1a1a1a', textAlign: 'right' },
   sectionHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' },
   sectionTitle: { fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
@@ -1540,7 +1541,7 @@ const styles = {
   progCard: { background: 'white', borderRadius: '14px', padding: '1rem 1.25rem', cursor: 'pointer', boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
   progNom: { fontWeight: '700', fontSize: '0.95rem', color: '#333333', margin: '0 0 0.2rem' },
   progMeta: { color: '#6b7280', fontSize: '0.8rem', margin: 0 },
-  chevron: { color: '#9ca3af', fontSize: '1.25rem' },
+  chevron: { color: '#6b7280', fontSize: '1.25rem' },
   calendarCard: { background: 'white', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' },
   row2: { display: 'flex', gap: '1rem' },
   label: { display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
@@ -1550,9 +1551,9 @@ const styles = {
   btnPrimary: { background: '#333333', color: '#e4f816', border: 'none', borderRadius: '10px', padding: '0.6rem 1.1rem', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer' },
   btnSecondary: { background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: '10px', padding: '0.6rem 1.1rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer' },
   btnDanger: { background: '#fef2f2', color: '#dc2626', border: '1.5px solid #fecaca', borderRadius: '10px', padding: '0.6rem 1.1rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer' },
-  colLabel:  { fontSize: '0.65rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' },
+  colLabel:  { fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' },
   listItem: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f3f4f6' },
   liTitle: { fontSize: '0.8rem', fontWeight: '700', margin: 0, color: '#1a1a1a' },
-  liSub: { fontSize: '0.68rem', color: '#6b7280', margin: '1px 0 0' },
-  liVal: { fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', flexShrink: 0 },
+  liSub: { fontSize: '0.75rem', color: '#6b7280', margin: '1px 0 0' },
+  liVal: { fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', flexShrink: 0 },
 }

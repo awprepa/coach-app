@@ -5,6 +5,8 @@ import { compressImage } from '../lib/compressImage'
 const PAGE = 50
 export const LONGUEUR_MAX = 500
 const POIDS_MAX = 10 * 1024 * 1024
+// Mêmes formats que l'espace de stockage « messages »
+export const TYPES_JOINTS = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif', 'application/pdf']
 
 // Conversation entre deux utilisateurs (coach ↔ client).
 // Charge les PAGE derniers messages, puis les plus anciens à la demande.
@@ -107,7 +109,7 @@ export function useMessages(myId, otherId) {
     const f = retry?._fichier || fichier
     const texte = (corps || '').trim().slice(0, LONGUEUR_MAX) || f?.name || ''
     if (!texte || !myId || !otherId) return 'Message vide.'
-    if (f && !/^image\/|^application\/pdf$/.test(f.type)) return 'Seuls les photos et les PDF peuvent être envoyés.'
+    if (f && !TYPES_JOINTS.includes(f.type)) return 'Seuls les photos et les PDF peuvent être envoyés.'
     if (f && !f.type.startsWith('image/') && f.size > POIDS_MAX) return 'Ce PDF est trop lourd (10 Mo maximum).'
 
     // Mise à jour optimiste immédiate (ou remise en attente d'un message en échec)
@@ -138,7 +140,7 @@ export function useMessages(myId, otherId) {
         const chemin = `${myId}/${otherId}/${crypto.randomUUID()}.${type === 'application/pdf' ? 'pdf' : type.split('/')[1]}`
         const { error } = await supabase.storage.from('messages').upload(chemin, contenu, { contentType: type })
         if (error) return echec(error)
-        piece = { chemin, nom: f.name, type }
+        piece = { chemin, nom: f.name.slice(0, 255), type }
       } catch (e) { return echec(e) }
     }
 

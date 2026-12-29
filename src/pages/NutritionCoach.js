@@ -181,7 +181,7 @@ export default function NutritionCoach() {
                         <span style={S.planDot} />
                         <span style={{ fontWeight: 700, fontSize: '0.8rem', color: '#166534' }}>{actif.nom}</span>
                       </div>
-                      <div style={{ fontSize: '0.68rem', color: '#6b7280', marginTop: 2, paddingLeft: 14 }}>
+                      <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: 2, paddingLeft: 14 }}>
                         {actif.date_debut ? `Depuis le ${formatDate(actif.date_debut)}` : 'Plan en cours'}
                         {total > 1 && ` · ${total} plans au total`}
                       </div>
@@ -207,10 +207,10 @@ export default function NutritionCoach() {
                           width: `${client.adher7}%`,
                         }} />
                       </div>
-                      <span style={{ fontSize: '0.65rem', fontWeight: 700, color: client.adher7 >= 80 ? '#16a34a' : client.adher7 >= 50 ? '#d97706' : '#ef4444', flexShrink: 0 }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: client.adher7 >= 80 ? '#16a34a' : client.adher7 >= 50 ? '#d97706' : '#ef4444', flexShrink: 0 }}>
                         {client.adher7}% / 7j
                       </span>
-                      <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#374151', textDecoration: 'underline', textUnderlineOffset: 2, flexShrink: 0 }}>Historique</span>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#374151', textDecoration: 'underline', textUnderlineOffset: 2, flexShrink: 0 }}>Historique</span>
                     </div>
                   )}
 
@@ -254,7 +254,7 @@ export default function NutritionCoach() {
                         {joueurs.map(c => (
                           <button key={c.id} onClick={() => navigate(`/nutrition/${c.id}`)} style={S.joueur}>
                             <span style={{ fontWeight: 700, color: '#1a1a1a', flex: 1, textAlign: 'left', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.prenom} {c.nom}</span>
-                            <span style={{ fontSize: '0.75rem', color: c.plans.actif ? '#166534' : '#9ca3af', fontWeight: 600, flexShrink: 0 }}>
+                            <span style={{ fontSize: '0.75rem', color: c.plans.actif ? '#166534' : '#6b7280', fontWeight: 600, flexShrink: 0 }}>
                               {c.plans.actif ? 'Plan actif' : c.plans.total ? `${c.plans.total} plan${c.plans.total > 1 ? 's' : ''}` : 'Aucun plan'}
                             </span>
                           </button>
@@ -302,7 +302,7 @@ const S = {
   },
   cardTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
   clientName: { fontSize: '1rem', fontWeight: 700, color: '#1a1a1a', letterSpacing: '-0.01em', flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  offreBadge: { padding: '3px 10px', borderRadius: 999, fontSize: '0.72rem', fontWeight: 700, flexShrink: 0, whiteSpace: 'nowrap' },
+  offreBadge: { padding: '3px 10px', borderRadius: 999, fontSize: '0.75rem', fontWeight: 700, flexShrink: 0, whiteSpace: 'nowrap' },
   planActif: { background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '8px 10px', marginBottom: 6 },
   planDot: { width: 7, height: 7, borderRadius: '50%', background: '#16a34a', display: 'inline-block', flexShrink: 0 },
   noPlan: { fontSize: '0.75rem', color: '#6b7280', fontStyle: 'italic', marginBottom: 6 },
