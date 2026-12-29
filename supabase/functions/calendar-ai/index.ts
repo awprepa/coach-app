@@ -52,7 +52,7 @@ VALEURS AUTORISÉES :
 - type : "entrainement" | "match" | "muscu"
 - charge : "Légère" | "Modérée" | "Haute"
 - contact_intensite : 0 (sans contact) | 1 (léger) | 2 (contrôlé) | 3 (intense) | 4 (match)
-- course_volume : "Sans course" | "Peu de course" | "Volume moyen" | "Gros volume"
+- course_volume : "Faible" | "Modéré" | "Élevé" | "Très élevé" (null si pas de course)
 - course_intensite : "Légère" | "Haute intensité" | "Très haute intensité" | "Vitesse maximale"
 - themes_seance : chaîne libre avec les thèmes séparés par des virgules
 

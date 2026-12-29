@@ -334,13 +334,15 @@ export default function FicheGroupe() {
 
     // Prochain match : calendrier FFR de l'équipe, sinon match saisi à la main
     const [{ data: mFFR }, { data: mEv }] = await Promise.all([
-      supabase.from('matchs_ffr').select('date_match, heure, equipe_dom, equipe_ext, est_domicile').eq('groupe_id', equipe?.id || id)
-        .gte('date_match', todayISO).order('date_match').limit(1),
+      supabase.from('matchs_ffr').select('date_match, heure, equipe_dom, equipe_ext, est_domicile, score_dom').eq('groupe_id', equipe?.id || id)
+        .gte('date_match', todayISO).order('date_match').limit(3),
       supabase.from('groupe_evenements').select('date, heure, titre, adversaire, domicile').in('groupe_id', lies).eq('type', 'match')
-        .gte('date', todayISO).order('date').limit(1),
+        .gte('date', todayISO).order('date').limit(3),
     ])
     if (perime()) return
-    const f = mFFR?.[0], e = mEv?.[0]
+    // Un match du jour déjà joué n'est plus le prochain
+    const joues = (mFFR || []).filter(m => m.score_dom != null).map(m => m.date_match)
+    const f = (mFFR || []).find(m => m.score_dom == null), e = (mEv || []).find(m => !joues.includes(m.date))
     const matchs = [
       f && { date: f.date_match, heure: f.heure, adversaire: f.est_domicile ? f.equipe_ext : f.equipe_dom, domicile: f.est_domicile },
       e && { date: e.date, heure: e.heure, adversaire: e.adversaire || e.titre, domicile: e.domicile },
@@ -1093,7 +1095,7 @@ export default function FicheGroupe() {
       )}
 
       {tab === 'calendrier' ? (
-        <CalendrierSaison groupeId={id} embedded openEventId={openEventId} openJour={searchParams.get('jour')} />
+        <CalendrierSaison key={id} groupeId={id} embedded openEventId={openEventId} openJour={searchParams.get('jour')} />
       ) : tab === 'tests' ? (
         <GroupeTestsView groupeId={id} accent={accent} />
       ) : tab === 'blessures' ? (

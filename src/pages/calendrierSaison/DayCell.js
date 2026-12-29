@@ -1,5 +1,6 @@
 import React from 'react'
 import { DOW, STYLE_COLORS, TYPES, iso, matchCatColor } from './constants'
+import { isLight } from './couleurs'
 import { S } from './styles'
 
 // Une journée de la grille saison. Composant mémoïsé : survoler / sélectionner
@@ -7,13 +8,19 @@ import { S } from './styles'
 // étaient redessinées à chaque mouvement de souris). Les actions passent par
 // `h`, un objet stable (voir CalendrierSaison.js).
 
-function ContenuJour({ evs, ffr, y, m, d, groupColor, draggingId, h }) {
-  if (!evs.length && !ffr.length) return <div style={{ flex: 1 }} />
+const origine = e => e._sousGroupe ? ` (${e._sousGroupe})` : e._inherited ? ' (groupe principal)' : ''
+
+// La case fait une ligne : elle montre le match FFR ou la première séance du jour,
+// et un « +1 » ouvre la liste complète.
+function ContenuJour({ evs, ffr, y, m, d, dISO, groupColor, draggingId, h }) {
+  const autres = evs.length + ffr.length - 1
+  if (autres < 0) return <div style={{ flex: 1 }} />
   return (
-    /* position:relative → les overlays absolus FFR sont relatifs à ce wrapper */
-    <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
+    <>
+    {/* position:relative → les overlays absolus FFR sont relatifs à ce wrapper */}
+    <div onDoubleClick={e => e.stopPropagation()} style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
       {/* Matchs FFR : position:absolute → aucun impact sur la hauteur de la cellule */}
-      {ffr.map(fm => {
+      {ffr.slice(0, 1).map(fm => {
         const adversaire = fm.est_domicile ? fm.equipe_ext : fm.est_domicile === false ? fm.equipe_dom : (fm.equipe_ext || fm.equipe_dom)
         const joue = fm.score_dom != null && fm.score_ext != null
         const scoreAff = joue
@@ -41,7 +48,7 @@ function ContenuJour({ evs, ffr, y, m, d, groupColor, draggingId, h }) {
         )
       })}
       {/* Évènements du groupe (flux normal, derrière l'overlay FFR si présent) */}
-      {evs.map(e => {
+      {(ffr.length ? [] : evs.slice(0, 1)).map(e => {
         const T = TYPES[e.type] || TYPES.autre
         // Évènement hérité d'un groupe parent : lecture seule (aperçu), ni menu
         // contextuel ni déplacement — à modifier depuis son groupe d'origine.
@@ -58,7 +65,7 @@ function ContenuJour({ evs, ffr, y, m, d, groupColor, draggingId, h }) {
         if (e.type === 'match') {
           const mc = matchCatColor(e.categorie, groupColor)
           return (
-            <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Match${e.categorie ? ' · ' + e.categorie : ''}${e._inherited ? ' (groupe principal)' : ''}`}
+            <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Match${e.categorie ? ' · ' + e.categorie : ''}${origine(e)}`}
               style={{ background: mc, color: '#fff', fontWeight: 800, fontSize: '0.6rem', padding: '0 5px', lineHeight: '20px', display: 'flex', justifyContent: 'space-between', gap: 4, cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.adversaire || e.titre || 'Match'}</span>
               {e.domicile != null && <small style={{ fontSize: '0.5rem', fontWeight: 700, opacity: 0.9 }}>{e.domicile ? 'dom' : 'ext'}</small>}
@@ -69,15 +76,15 @@ function ContenuJour({ evs, ffr, y, m, d, groupColor, draggingId, h }) {
           return <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title="Récup" style={{ flex: 1, minHeight: 20, cursor: curseur, opacity: dragOpacity }} />
         }
         if (e.type === 'test') {
-          return <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Tests${e._inherited ? ' (groupe principal)' : ''}`} style={{ background: groupColor, color: '#fff', fontWeight: 800, fontSize: '0.6rem', padding: '0 5px', lineHeight: '20px', cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>{e.titre || T.label}</div>
+          return <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`Tests${origine(e)}`} style={{ background: groupColor, color: '#fff', fontWeight: 800, fontSize: '0.6rem', padding: '0 5px', lineHeight: '20px', cursor: curseur, overflow: 'hidden', whiteSpace: 'nowrap', opacity: dragOpacity }}>{e.titre || T.label}</div>
         }
         const neutral = T.neutral
         // la musculation garde sa couleur propre pour se distinguer des entraînements
         const teinte = e.type === 'muscu' ? T.color : groupColor
-        const txt = e.type === 'entrainement' ? (e.style || e.titre || T.label) : (e.titre || T.short || T.label)
+        const txt = (e._sousGroupe ? e._sousGroupe + ' · ' : '') + (e.type === 'entrainement' ? (e.titre || e.style || T.label) : (e.titre || T.short || T.label))
         const styleColor = e.type === 'entrainement' ? STYLE_COLORS[e.style] : null
         return (
-          <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`${T.label}${e._inherited ? ' (groupe principal)' : ''}`}
+          <div role="button" tabIndex={0} key={e.id} {...dragProps} onClick={onEvtClick} onContextMenu={onCtx} title={`${T.label}${origine(e)}`}
             style={{
               fontSize: '0.6rem', fontWeight: 700, padding: '0 5px', lineHeight: '20px', cursor: curseur,
               overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', opacity: dragOpacity,
@@ -90,12 +97,18 @@ function ContenuJour({ evs, ffr, y, m, d, groupColor, draggingId, h }) {
         )
       })}
     </div>
+    {autres > 0 && (
+      <button style={S.plus} title="Voir toutes les séances du jour" aria-label={`${autres} autre${autres > 1 ? 's' : ''} ce jour`}
+        onMouseDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+        onClick={e => { e.stopPropagation(); h.listeJour(e, dISO, evs, ffr) }}>+{autres}</button>
+    )}
+    </>
   )
 }
 
 function DayCellBase({
   y, m, d, dISO, dow, evs, ffr, groupColor, h,
-  vacIn, vacStart, vacLabel, isToday, isPastDay, weekStart, wkNum,
+  vacIn, bandes, isToday, isPastDay, weekStart, wkNum,
   selected, dropOver, dragActive, draggingId,
 }) {
   return (
@@ -107,7 +120,10 @@ function DayCellBase({
           title="Voir le détail de cette semaine"
         >S{wkNum}</div>
       )}
-      {vacIn && vacStart && <div style={S.vacband}>{vacLabel}</div>}
+      {bandes.map(p => (
+        <div key={p.id} role="button" tabIndex={0} title="Modifier cette période" onClick={() => h.periode(p)}
+          style={{ ...S.vacband, cursor: 'pointer', ...(p.type === 'phase' ? { background: p.couleur || '#333333', color: isLight(p.couleur || '#333333') ? '#1a1a1a' : '#fff' } : null) }}>{p.label}</div>
+      ))}
       <div
         onMouseDown={e => h.dayMouseDown(e, dISO)}
         onMouseEnter={() => h.dayMouseEnter(dISO)}
@@ -126,7 +142,7 @@ function DayCellBase({
         }}>
         <div style={{ ...S.dnum, ...(isPastDay ? S.dnumPast : null) }}>{d}</div>
         <div style={S.ddow}>{DOW[dow]}</div>
-        <ContenuJour evs={evs} ffr={ffr} y={y} m={m} d={d} groupColor={groupColor} draggingId={draggingId} h={h} />
+        <ContenuJour evs={evs} ffr={ffr} y={y} m={m} d={d} dISO={dISO} groupColor={groupColor} draggingId={draggingId} h={h} />
       </div>
     </div>
   )

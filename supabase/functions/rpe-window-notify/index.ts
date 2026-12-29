@@ -12,7 +12,7 @@ function parisNow() {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false,
   });
   const parts = Object.fromEntries(fmt.formatToParts(new Date()).map(p => [p.type, p.value]));
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: parseInt(parts.hour, 10) };
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: parseInt(parts.hour, 10) % 24 }; // minuit peut s'écrire « 24 »
 }
 
 // Appelée toutes les 15 min par pg_cron. Repère les entraînements de groupe

@@ -279,9 +279,9 @@ export default function RpeGate({ children }) {
         sessionStorage.setItem(throttleKey, String(Date.now()))
 
         // Lookup client (le coach n'est pas dans clients → pas de gate)
-        let { data: client } = await supabase.from('clients').select('id, prenom, nom').eq('user_id', userId).maybeSingle()
+        let { data: client } = await supabase.from('clients').select('id, prenom, nom, created_at').eq('user_id', userId).maybeSingle()
         if (!client && session.user.email) {
-          const res = await supabase.from('clients').select('id, prenom, nom').eq('email', session.user.email).maybeSingle()
+          const res = await supabase.from('clients').select('id, prenom, nom, created_at').eq('email', session.user.email).maybeSingle()
           client = res.data
         }
         if (!client) return
@@ -306,7 +306,9 @@ export default function RpeGate({ children }) {
         // On ne demande sa note qu'à partir de 20h le jour même de l'entraînement
         // (peu importe l'heure réelle de la séance) : sinon le joueur pouvait
         // noter le matin un entraînement prévu le soir.
+        const arrivee = client.created_at ? isoLocal(new Date(client.created_at)) : ''
         const evs = evsBruts.filter(ev => {
+          if (ev.date < arrivee) return false        // séance d'avant son inscription
           if (ev.date < today) return true          // jour passé : déjà ouverte
           const seuil = new Date(); seuil.setHours(20, 0, 0, 0)
           return Date.now() >= seuil.getTime()       // jour même : ouverte à partir de 20h

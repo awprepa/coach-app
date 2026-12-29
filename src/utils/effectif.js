@@ -20,7 +20,7 @@ export function familleDe(groupeId, groupes) {
 const COLONNES = 'id, groupe_id, client_id, prenom, nom, joueur_postes(poste, is_primary), '
 
 // Joueurs d'un groupe, une ligne par joueur, avec ses postes, blessures ou tests
-// réunis de toute la famille. `sansFiche` : membre qui n'a pas encore de fiche.
+// réunis de toute la famille. `fiches` : toutes ses fiches dans la famille. `sansFiche` : membre qui n'a pas encore de fiche.
 export async function chargerJoueurs(groupeId, relations) {
   const { data: groupes, error } = await supabase.from('groupes').select('id, type, parent_id')
   if (error) throw new Error(error.message)
@@ -34,12 +34,12 @@ export async function chargerJoueurs(groupeId, relations) {
   const joueurs = (membres || []).map(m => {
     const siennes = fiches.filter(f => f.client_id === m.client_id).sort((a, b) => priorite(a) - priorite(b))
     const base = siennes[0] || { id: `nouveau:${m.client_id}`, client_id: m.client_id, sansFiche: true, joueur_postes: [], joueur_blessures: [], joueur_tests_physiques: [] }
-    const j = { ...base, prenom: m.clients?.prenom || base.prenom || '', nom: m.clients?.nom || base.nom || '' }
+    const j = { ...base, fiches: siennes.map(f => f.id), prenom: m.clients?.prenom || base.prenom || '', nom: m.clients?.nom || base.nom || '' }
     siennes.slice(1).forEach(f => Object.keys(f).forEach(k => { if (Array.isArray(f[k])) j[k] = [...(j[k] || []), ...f[k]] }))
     return j
   })
   // Joueurs saisis à la main, sans compte
-  const aLaMain = fiches.filter(f => !f.client_id && (f.groupe_id === groupeId || groupeId === equipe) && ((f.prenom || '').trim() || (f.nom || '').trim()))
+  const aLaMain = fiches.filter(f => !f.client_id && (f.groupe_id === groupeId || groupeId === equipe) && ((f.prenom || '').trim() || (f.nom || '').trim())).map(f => ({ ...f, fiches: [f.id] }))
   const dedans = new Set((membres || []).map(m => m.client_id))
   return {
     joueurs: [...joueurs, ...aLaMain].sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr')),

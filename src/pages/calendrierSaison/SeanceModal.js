@@ -4,6 +4,7 @@ import CalculateurIntensite from '../../components/CalculateurIntensite'
 import DocumentsEvenement from '../../components/DocumentsEvenement'
 import SchemaSVG from '../../components/SchemaSVG'
 import SchemaTerrainView from '../../components/SchemaTerrainView'
+import { confirmer, prevenir } from '../../components/Dialogue'
 
 import { CONTACT_LEVELS, COURSE_INTENSITES, COURSE_VOLUMES, CREATE_TYPES, HAS_BLOCS, MATCH_CATEGORIES, STYLE_COLORS, THEMES_SEANCE, TYPES } from './constants'
 import { generateBlocPalette } from './couleurs'
@@ -24,7 +25,7 @@ export function SeanceModal({
   addExo, updateExo, deleteExo,
   saveEvent, deleteEvent, saving,
   removeSeq, addSeqToState, patchSeqInState, setBlocSeqs, addSeqBeforeInterBloc,
-  reloadBlocs,
+  reloadBlocs, ecrire, onRepeter, collage,
 }) {
   const BLOC_COLORS = generateBlocPalette(groupColor, couleurSecondaire)
   function blocColor(idx, intervenant) {
@@ -34,7 +35,7 @@ export function SeanceModal({
     return BLOC_COLORS[idx % BLOC_COLORS.length]
   }
   const { form } = panel
-  const hasBlocs = HAS_BLOCS.includes(form.type) || form.type === 'collectif'
+  const hasBlocs = HAS_BLOCS.includes(form.type)
   const totalMin = Number(form.duree_min) || 0
 
   // ── Vue d'ensemble : miniature de schéma + volume par groupe de niveau,
@@ -112,35 +113,36 @@ export function SeanceModal({
     const existing = niveauAttachmentFor(niveauId)
     if (existing) {
       if (!schemaId && !existing.resultat) {
-        await supabase.from('exercice_groupe_schemas').delete().eq('id', existing.id)
+        if (!await ecrire(supabase.from('exercice_groupe_schemas').delete().eq('id', existing.id))) return
         setNiveauxRail(r => ({ ...r, attachments: r.attachments.filter(a => a.id !== existing.id) }))
       } else {
-        await supabase.from('exercice_groupe_schemas').update({ schema_id: schemaId || null, updated_at: new Date().toISOString() }).eq('id', existing.id)
+        if (!await ecrire(supabase.from('exercice_groupe_schemas').update({ schema_id: schemaId || null, updated_at: new Date().toISOString() }).eq('id', existing.id))) return
         setNiveauxRail(r => ({ ...r, attachments: r.attachments.map(a => a.id === existing.id ? { ...a, schema_id: schemaId || null } : a) }))
       }
     } else if (schemaId) {
-      const { data, error } = await supabase.from('exercice_groupe_schemas')
-        .insert({ bloc_id: activeNiveauBlocId, niveau_id: niveauId, schema_id: schemaId }).select().single()
-      if (!error) setNiveauxRail(r => ({ ...r, attachments: [...r.attachments, data] }))
+      const data = await ecrire(supabase.from('exercice_groupe_schemas')
+        .insert({ bloc_id: activeNiveauBlocId, niveau_id: niveauId, schema_id: schemaId }).select().single())
+      if (data) setNiveauxRail(r => ({ ...r, attachments: [...r.attachments, data] }))
     }
     setSchemaOverviewRefresh(k => k + 1)
   }
   async function retirerNiveauAttachment(niveauId) {
     const existing = niveauAttachmentFor(niveauId)
-    if (!existing) return
-    await supabase.from('exercice_groupe_schemas').delete().eq('id', existing.id)
+    if (!existing || !await confirmer('Retirer le schéma et le calcul de ce niveau ?', { action: 'Retirer', danger: true })) return
+    if (!await ecrire(supabase.from('exercice_groupe_schemas').delete().eq('id', existing.id))) return
     setNiveauxRail(r => ({ ...r, attachments: r.attachments.filter(a => a.id !== existing.id) }))
     setSchemaOverviewRefresh(k => k + 1)
   }
   async function appliquerCalculNiveau(niveau, { parametres, resultat }) {
     const existing = niveauAttachmentFor(niveau.id)
     if (existing) {
-      await supabase.from('exercice_groupe_schemas').update({ parametres_calcul: parametres, resultat, updated_at: new Date().toISOString() }).eq('id', existing.id)
+      if (!await ecrire(supabase.from('exercice_groupe_schemas').update({ parametres_calcul: parametres, resultat, updated_at: new Date().toISOString() }).eq('id', existing.id))) return
       setNiveauxRail(r => ({ ...r, attachments: r.attachments.map(a => a.id === existing.id ? { ...a, parametres_calcul: parametres, resultat } : a) }))
     } else {
-      const { data, error } = await supabase.from('exercice_groupe_schemas')
-        .insert({ bloc_id: activeNiveauBlocId, niveau_id: niveau.id, parametres_calcul: parametres, resultat }).select().single()
-      if (!error) setNiveauxRail(r => ({ ...r, attachments: [...r.attachments, data] }))
+      const data = await ecrire(supabase.from('exercice_groupe_schemas')
+        .insert({ bloc_id: activeNiveauBlocId, niveau_id: niveau.id, parametres_calcul: parametres, resultat }).select().single())
+      if (!data) return
+      setNiveauxRail(r => ({ ...r, attachments: [...r.attachments, data] }))
     }
     setCalcNiveau(null)
     setSchemaOverviewRefresh(k => k + 1)
@@ -184,10 +186,10 @@ export function SeanceModal({
   const blocsWithPos = sortedBlocs.map(b => {
     const dur = parseDurMin(b.duree) ?? 0
     const start = cursor
-    cursor += dur
+    cursor += dur + (b.id !== sortedBlocs[sortedBlocs.length - 1].id ? (b.recup_apres || 0) : 0)
     return { ...b, startMin: start, durationMin: dur }
   })
-  const usedMin = blocsWithPos.reduce((s, b) => s + b.durationMin, 0)
+  const usedMin = cursor // blocs et récupérations entre eux
 
   // ── Séquences ──
   const evtId = panel.evt?.id
@@ -198,46 +200,33 @@ export function SeanceModal({
     const bloc = (panel.blocs || []).find(b => b.id === blocId)
     const maxOrdre = (bloc?.sequences || []).reduce((m, s) => Math.max(m, s.ordre || 0), 0)
     const payload = { bloc_id: blocId, type, theme: type === 'jeu' ? '' : 'Récup.', duree_sec: type === 'jeu' ? 90 : 35, ordre: maxOrdre + 1 }
-    // Ajout optimiste immédiat
-    const tmpId = `tmp-${Date.now()}`
-    addSeqToState?.(blocId, { id: tmpId, ...payload })
-    setSelectedSeqId(tmpId)
-    const { data } = await supabase.from('groupe_seance_sequences').insert(payload).select().single()
-    if (data) {
-      setBlocSeqs?.(blocId, seqs => seqs.map(s => s.id === tmpId ? data : s))
-      setSelectedSeqId(data.id)
-    }
+    // Affichage immédiat, avec l'identifiant définitif
+    const seq = { id: crypto.randomUUID(), ...payload }
+    addSeqToState?.(blocId, seq)
+    setSelectedSeqId(seq.id)
+    await ecrire(supabase.from('groupe_seance_sequences').insert(seq))
   }
   async function updateSequence(seqId, patch) {
     patchSeqInState?.(seqId, patch)   // UI instantanée
-    await supabase.from('groupe_seance_sequences').update(patch).eq('id', seqId)
+    await ecrire(supabase.from('groupe_seance_sequences').update(patch).eq('id', seqId))
   }
   async function addNouvelleSerie(blocId) {
     const bloc = (panel.blocs || []).find(b => b.id === blocId)
     const maxOrdre = (bloc?.sequences || []).reduce((m, s) => Math.max(m, s.ordre || 0), 0)
-    const interPayload = { bloc_id: blocId, type: 'inter_bloc', ordre: maxOrdre + 1, duree_sec: 180, theme: 'Récup série' }
-    const jeuPayload   = { bloc_id: blocId, type: 'jeu',        ordre: maxOrdre + 2, duree_sec: 90,  theme: '' }
-    // Ajout optimiste
-    const tmpInter = `tmp-inter-${Date.now()}`, tmpJeu = `tmp-jeu-${Date.now()}`
-    addSeqToState?.(blocId, { id: tmpInter, ...interPayload })
-    addSeqToState?.(blocId, { id: tmpJeu,   ...jeuPayload   })
-    // Sync DB
-    const { data: d1 } = await supabase.from('groupe_seance_sequences').insert(interPayload).select().single()
-    const { data: d2 } = await supabase.from('groupe_seance_sequences').insert(jeuPayload).select().single()
-    // Remplace IDs temporaires
-    if (d1 || d2) {
-      setBlocSeqs(blocId, seqs => seqs.map(s =>
-        s.id === tmpInter && d1 ? d1 :
-        s.id === tmpJeu   && d2 ? d2 : s
-      ))
-    }
+    const interPayload = { id: crypto.randomUUID(), bloc_id: blocId, type: 'inter_bloc', ordre: maxOrdre + 1, duree_sec: 180, theme: 'Récup série' }
+    const jeuPayload   = { id: crypto.randomUUID(), bloc_id: blocId, type: 'jeu',        ordre: maxOrdre + 2, duree_sec: 90,  theme: '' }
+    addSeqToState?.(blocId, interPayload)
+    addSeqToState?.(blocId, jeuPayload)
+    await ecrire(supabase.from('groupe_seance_sequences').insert([interPayload, jeuPayload]))
   }
 
   async function deleteSequence(blocId, seqId) {
     if (!seqId || !blocId) return
+    const seq = (panel.blocs || []).find(b => b.id === blocId)?.sequences?.find(s => s.id === seqId)
+    if (seq?.type === 'jeu' && seq.theme && !await confirmer(`Supprimer la séquence « ${seq.theme} » ?`, { action: 'Supprimer', danger: true })) return
     setSelectedSeqId(null)
     removeSeq?.(blocId, seqId)   // UI instantanée
-    await supabase.from('groupe_seance_sequences').delete().eq('id', seqId)
+    await ecrire(supabase.from('groupe_seance_sequences').delete().eq('id', seqId))
   }
   async function reorderSequences(blocId, fromId, toId) {
     const bloc = (panel.blocs || []).find(b => b.id === blocId)
@@ -253,21 +242,33 @@ export function SeanceModal({
     setBlocSeqs?.(blocId, reordered.map((s, i) => ({ ...s, ordre: i + 1 })))
     // Sync DB (await pour garantir l'exécution)
     await Promise.all(reordered.map((s, i) =>
-      supabase.from('groupe_seance_sequences').update({ ordre: i + 1 }).eq('id', s.id)
+      ecrire(supabase.from('groupe_seance_sequences').update({ ordre: i + 1 }).eq('id', s.id))
     ))
   }
 
-  async function addBlocSequences() {
-    if (!panel?.evt) { alert("Enregistre d'abord la séance pour lui ajouter un déroulé."); return }
-    const { data: nb } = await supabase.from('groupe_seance_blocs')
-      .select('ordre', { count:'exact' }).eq('evenement_id', evtId)
-    const ordre = Math.max(0, ...((nb || []).map(b => b.ordre || 0))) + 1
-    await supabase.from('groupe_seance_blocs').insert({
-      evenement_id: evtId, nom:'Opposition', duree:'30', ordre,
-      bloc_type:'sequences', conditions_jeu:'Plaqué / Touché', recup_inter_seq:"30'' à 45''"
-    })
-    reloadBlocs?.()
+  const addBlocSequences = () => addBloc({ nom: 'Opposition', duree: '0', bloc_type: 'sequences', conditions_jeu: 'Plaqué / Touché' })
+
+  // Répéter chaque semaine
+  const [jusqu, setJusqu] = useState('')
+  async function lancerRepetition() {
+    if (!jusqu || jusqu <= panel.evt.date) { prevenir('Choisis une date de fin après la séance.'); return }
+    if (JSON.stringify(form) !== JSON.stringify(panel.initial)) { prevenir('Enregistre d’abord tes modifications, puis répète la séance.'); return }
+    await onRepeter(jusqu)
+    setJusqu('')
   }
+
+  // Échap ferme la fenêtre (avec question si quelque chose a changé)
+  const fermerRef = useRef(null)
+  const modalRef = useRef(null)
+  fermerRef.current = () => {
+    // une autre fenêtre est ouverte par-dessus : c'est elle qui se ferme
+    if (!calcNiveau && [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].pop() === modalRef.current) closePanel()
+  }
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') fermerRef.current() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // Libellé de la date
   const dateLabel = form.date ? (() => {
@@ -282,10 +283,11 @@ export function SeanceModal({
       <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,18,23,.55)', zIndex: 110 }} onClick={closePanel} />
 
       {/* Modal — onKeyDown stopPropagation empêche les raccourcis calendrier (Cmd+C/V) de se déclencher depuis la modale */}
-      <div onKeyDown={e => e.stopPropagation()} style={{ position: 'fixed', top: 18, bottom: 18, left: '50%', transform: 'translateX(-50%)', width: 'min(97vw, 1500px)', zIndex: 111, background: '#f5f6f8', borderRadius: 20, boxShadow: '0 32px 100px rgba(0,0,0,.45)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <style>{`@media (max-width: 1000px) { .sm-corps { grid-template-columns: 1fr !important; overflow-y: auto !important; align-content: start; } .sm-corps > div { overflow: visible !important; border: none !important; } }`}</style>
+      <div ref={modalRef} role="dialog" aria-modal="true" aria-label={dateLabel} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') fermerRef.current() }} style={{ position: 'fixed', top: 18, bottom: 18, left: '50%', transform: 'translateX(-50%)', width: 'min(97vw, 1500px)', zIndex: 111, background: '#f5f6f8', borderRadius: 20, boxShadow: '0 32px 100px rgba(0,0,0,.45)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
         {/* Header */}
-        <div style={{ background: 'linear-gradient(135deg, #333333 0%, #1f2937 100%)', padding: '13px 20px', display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+        <div style={{ background: 'linear-gradient(135deg, #333333 0%, #1f2937 100%)', padding: '13px 20px', display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0, flexWrap: 'wrap' }}>
           <div>
             <div style={{ color: '#fff', fontSize: '.95rem', fontWeight: 800, textTransform: 'capitalize' }}>{dateLabel}</div>
             <div style={{ color: 'rgba(255,255,255,.4)', fontSize: '.68rem', marginTop: 1 }}>
@@ -299,17 +301,28 @@ export function SeanceModal({
               </button>
             ))}
           </div>
-          <button onClick={closePanel} style={{ marginLeft: 'auto', background: 'rgba(255,255,255,.12)', border: 'none', color: '#fff', width: 32, height: 32, borderRadius: 8, fontSize: '1.2rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
+          <button onClick={closePanel} aria-label="Fermer" style={{ marginLeft: 'auto', background: 'rgba(255,255,255,.12)', border: 'none', color: '#fff', width: 32, height: 32, borderRadius: 8, fontSize: '1.2rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
         </div>
 
+        {panel.erreur && (
+          <div role="alert" style={{ background: '#fef2f2', color: '#b91c1c', padding: '10px 20px', fontSize: '.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', flexShrink: 0 }}>
+            Une modification du déroulé n’a pas été enregistrée.
+            <button onClick={reloadBlocs} style={{ background: '#fff', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: 8, padding: '6px 12px', fontSize: '.78rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Voir ce qui est enregistré</button>
+          </div>
+        )}
+
         {/* Body 2 colonnes */}
-        <div style={{ flex: 1, display: 'grid', gridTemplateColumns: hasBlocs ? '300px 1fr 320px' : '1fr', overflow: 'hidden', minHeight: 0 }}>
+        <div className="sm-corps" style={{ flex: 1, display: 'grid', gridTemplateColumns: hasBlocs ? '300px 1fr 320px' : '1fr', overflow: 'hidden', minHeight: 0 }}>
 
           {/* ── Colonne formulaire ── */}
           <div style={{ background: '#fff', borderRight: hasBlocs ? '1px solid #e0e3e8' : 'none', display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
 
             <div style={Sm.section}>
-              <div style={Sm.sTitle}>Horaire</div>
+              <div style={Sm.sTitle}>Date et horaire</div>
+              <div style={{ marginBottom: 10 }}>
+                <div style={Sm.fLabel}>Date</div>
+                <input type="date" aria-label="Date" value={form.date} onChange={e => setForm({ date: e.target.value })} style={Sm.input} />
+              </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <div style={{ flex: 1 }}>
                   <div style={Sm.fLabel}>Heure</div>
@@ -318,26 +331,42 @@ export function SeanceModal({
                 {form.type !== 'match' && (
                   <div style={{ flex: 1 }}>
                     <div style={Sm.fLabel}>Durée totale (min)</div>
-                    <input type="number" value={form.duree_min} onChange={e => setForm({ duree_min: e.target.value })} style={{ ...Sm.input, borderColor: '#7c3aed', background: '#f5f3ff', color: '#5b21b6', fontWeight: 900, textAlign: 'center', fontSize: '.9rem' }} />
+                    <input type="number" value={form.duree_min} onChange={e => setForm({ duree_min: e.target.value })} style={{ ...Sm.input, fontWeight: 800, textAlign: 'center' }} />
                   </div>
                 )}
               </div>
               {hasBlocs && usedMin > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
                   <span style={{ fontSize: '.65rem', fontWeight: 700, color: usedMin === totalMin ? '#9aa1ac' : '#b45309' }}>
-                    Σ blocs : {usedMin} min{usedMin !== totalMin ? ` (écart avec la durée totale)` : ''}
+                    Total des blocs : {usedMin} min{usedMin !== totalMin ? ' (différent de la durée totale)' : ''}
                   </span>
                   {usedMin !== totalMin && (
                     <button onClick={() => setForm({ duree_min: String(usedMin) })}
                       style={{ background: 'none', border: '1px solid #b45309', color: '#b45309', borderRadius: 6, padding: '1px 7px', fontSize: '.63rem', fontWeight: 700, cursor: 'pointer' }}>
-                      Synchroniser
+                      Utiliser {usedMin} min
                     </button>
                   )}
                 </div>
               )}
             </div>
 
-            {hasBlocs && evtId && form.type !== 'collectif' && (
+            <div style={Sm.section}>
+              <div style={Sm.sTitle}>Répéter chaque semaine</div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '.8rem', color: '#6b7280', flexShrink: 0 }}>Jusqu’au</span>
+                {panel.mode === 'create'
+                  ? <input type="date" aria-label="Répéter jusqu’au" min={form.date} value={form.repeter || ''} onChange={e => setForm({ repeter: e.target.value })} style={Sm.input} />
+                  : <input type="date" aria-label="Répéter jusqu’au" min={form.date} value={jusqu} onChange={e => setJusqu(e.target.value)} style={Sm.input} />}
+                {panel.mode === 'edit' && (
+                  <button onClick={lancerRepetition} disabled={!jusqu || !!collage} style={{ background: '#1a1a1a', border: 'none', color: '#e4f816', borderRadius: 8, padding: '8px 12px', fontSize: '.78rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', opacity: !jusqu || collage ? 0.5 : 1 }}>Répéter</button>
+                )}
+              </div>
+              <p style={{ margin: '6px 0 0', fontSize: '.75rem', color: '#6b7280', lineHeight: 1.45 }}>
+                {panel.mode === 'create' ? 'Facultatif. Pour copier aussi le déroulé, crée d’abord la séance avec ses blocs, puis répète-la.' : 'Copie la séance et son déroulé, à la même heure. Les vacances sont sautées.'}
+              </p>
+            </div>
+
+            {evtId && (
               <div style={Sm.section}>
                 <div style={Sm.sTitle}>Document joint</div>
                 <DocumentsEvenement evenementId={evtId} />
@@ -447,13 +476,13 @@ export function SeanceModal({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 6 }}>
                   <div style={Sm.sTitle}>Blocs</div>
                   <div style={{ display:'flex', gap:5 }}>
-                    <button onClick={addBloc} style={{ background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '.68rem', fontWeight: 800, cursor: 'pointer' }}>+ Bloc</button>
+                    <button onClick={() => addBloc()} style={{ background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '.68rem', fontWeight: 800, cursor: 'pointer' }}>+ Bloc</button>
                     <button onClick={addBlocSequences} style={{ background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 7, padding: '4px 12px', fontSize: '.68rem', fontWeight: 800, cursor: 'pointer' }}>+ Déroulé jeu</button>
                   </div>
                 </div>
 
                 {panel.mode === 'create' && panel.blocs.length === 0 && (
-                  <p style={{ fontSize: '.72rem', color: '#9aa1ac', fontStyle: 'italic' }}>Enregistre la séance d'abord.</p>
+                  <p style={{ fontSize: '.72rem', color: '#9aa1ac', fontStyle: 'italic' }}>Crée la séance, puis ajoute son déroulé ici : la fenêtre reste ouverte.</p>
                 )}
 
                 {blocsWithPos.map((bloc, idx) => {
@@ -480,7 +509,7 @@ export function SeanceModal({
                           title="Glisser pour réordonner"
                           style={{ cursor: 'grab', color: 'rgba(255,255,255,.6)', fontSize: '.8rem', lineHeight: 1, flexShrink: 0, letterSpacing: '-1px' }}>⠿⠿</span>
                         <span style={{ width: 18, height: 18, borderRadius: '50%', background: 'rgba(255,255,255,.25)', color: '#fff', fontSize: '.6rem', fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{idx + 1}</span>
-                        <input value={bloc.nom} onChange={e => updateBloc(bloc.id, { nom: e.target.value })} style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: '.78rem', fontWeight: 800, fontFamily: 'inherit', minWidth: 0 }} placeholder="Nom du bloc…" />
+                        <input value={bloc.nom} onChange={e => updateBloc(bloc.id, { nom: e.target.value }, { local: true })} onBlur={e => updateBloc(bloc.id, { nom: e.target.value })} style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: '.78rem', fontWeight: 800, fontFamily: 'inherit', minWidth: 0 }} placeholder="Nom du bloc…" />
                         {bloc.intervenant && (
                           <span style={{ background: 'rgba(255,255,255,.28)', color: '#fff', fontSize: '.58rem', fontWeight: 900, borderRadius: 5, padding: '2px 7px', flexShrink: 0, textTransform: 'uppercase', letterSpacing: '.04em' }}>
                             {bloc.intervenant === 'prepa' ? 'Prépa physique' : bloc.intervenant === 'both' ? 'PP + Coachs' : 'Coachs'}
@@ -493,16 +522,17 @@ export function SeanceModal({
                           </span>
                         ) : (
                           <input
-                            type="number" min={5}
-                            value={bloc.durationMin || ''}
-                            onChange={e => { const v = parseInt(e.target.value); if (v >= 1) updateBloc(bloc.id, { duree: String(v) }) }}
+                            type="number" min={1} aria-label="Durée du bloc en minutes"
+                            key={bloc.durationMin} defaultValue={bloc.durationMin || ''}
+                            onBlur={e => { const v = parseInt(e.target.value) || 0; if (v !== bloc.durationMin) updateBloc(bloc.id, { duree: v > 0 ? String(v) : '' }) }}
+                            onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                             style={{ width: 44, border: 'none', background: 'rgba(0,0,0,.2)', color: '#fff', borderRadius: 5, padding: '2px 5px', fontSize: '.75rem', fontWeight: 900, textAlign: 'center', outline: 'none', fontFamily: 'inherit', flexShrink: 0 }}
                           />
                         )}
                         <span style={{ color: 'rgba(255,255,255,.65)', fontSize: '.62rem', fontWeight: 700, flexShrink: 0 }}>min</span>
                         <button onClick={() => setActiveNiveauBlocId(bloc.id)} title="Voir dans Niveaux & intensité"
                           style={{ background: activeNiveauBlocId === bloc.id ? '#fff' : 'rgba(255,255,255,.18)', border: 'none', color: activeNiveauBlocId === bloc.id ? color : '#fff', borderRadius: 4, width: 20, height: 18, fontSize: '.7rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, lineHeight: 1, fontWeight: 900 }}>▦</button>
-                        <button onClick={() => deleteBloc(bloc.id)} style={{ background: 'rgba(255,255,255,.18)', border: 'none', color: '#fff', borderRadius: 5, width: 20, height: 20, fontSize: '.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>×</button>
+                        <button onClick={() => deleteBloc(bloc.id)} aria-label="Supprimer le bloc" style={{ background: 'rgba(255,255,255,.18)', border: 'none', color: '#fff', borderRadius: 5, width: 20, height: 20, fontSize: '.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>×</button>
                       </div>
 
                       {/* Intervenant du bloc */}
@@ -803,6 +833,13 @@ export function SeanceModal({
                               placeholder="8c8, 7c7…"
                               style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.7rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:120 }}
                             />
+                            <span style={{ color: '#6b7280', marginLeft:6 }}>Récup entre séquences :</span>
+                            <input
+                              defaultValue={bloc.recup_inter_seq || ''}
+                              onBlur={e => updateBloc(bloc.id, { recup_inter_seq: e.target.value || null })}
+                              placeholder="30 à 45 s"
+                              style={{ border:'1px solid #e5e7eb', borderRadius:6, padding:'2px 7px', fontSize:'0.7rem', fontFamily:'inherit', color:'#1f2937', outline:'none', width:100 }}
+                            />
                           </div>
                         </div>
                       )}
@@ -972,7 +1009,7 @@ export function SeanceModal({
         <div style={{ background: '#fff', borderTop: '1px solid #e0e3e8', padding: '10px 20px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {panel.mode === 'edit' && <button onClick={deleteEvent} disabled={saving} style={{ background: 'none', border: '1.5px solid #fecaca', color: '#ef4444', borderRadius: 8, padding: '7px 16px', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer' }}>Supprimer</button>}
           <button onClick={closePanel} style={{ marginLeft: 'auto', background: '#f3f4f6', border: 'none', color: '#6b7280', borderRadius: 8, padding: '7px 18px', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer' }}>Fermer</button>
-          <button onClick={saveEvent} disabled={saving} style={{ background: '#1a1a1a', border: 'none', color: '#e4f816', borderRadius: 8, padding: '8px 26px', fontSize: '.78rem', fontWeight: 800, cursor: 'pointer' }}>
+          <button onClick={saveEvent} disabled={saving || !!collage} style={{ background: '#1a1a1a', border: 'none', color: '#e4f816', borderRadius: 8, padding: '8px 26px', fontSize: '.78rem', fontWeight: 800, cursor: 'pointer' }}>
             {saving ? '…' : panel.mode === 'create' ? 'Créer' : 'Enregistrer'}
           </button>
         </div>

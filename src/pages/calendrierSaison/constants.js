@@ -44,7 +44,7 @@ export const CONTACT_LEVELS = [
 export const COURSE_VOLUMES    = ['Faible', 'Modéré', 'Élevé', 'Très élevé']
 export const COURSE_INTENSITES = ['Légère', 'Haute intensité', 'Très haute intensité', 'Vitesse maximale']
 // types qui ont un déroulé en blocs/exercices
-export const HAS_BLOCS = ['entrainement', 'muscu', 'vitesse', 'prevention', 'recup', 'autre']
+export const HAS_BLOCS = ['entrainement', 'muscu', 'vitesse', 'prevention', 'recup', 'autre', 'collectif']
 
 export const ymd = (y, m, d) => `${y}-${m}-${d}`                  // clé interne (m 0-based)
 export const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`

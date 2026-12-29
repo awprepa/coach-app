@@ -7,9 +7,9 @@ import { S } from './styles'
 import { MatchCardShare, MatchCardWeek } from './matchCards'
 import { exporterImage } from './exportImage'
 
-export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
-  const groupColor = groupe?.couleur || '#2f6f76'
-  const { wkNum, startISO, days, blocsMap, notreNom, competition } = weekZoom
+export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate, onModifier, bloque }) {
+  const groupColor = groupe?.couleur || '#333333'
+  const { wkNum, wkAvant, wkApres, startISO, days, blocsMap, notreNom, competition } = weekZoom
   const todayISO = localISO()
   const DOW_FR = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche']
   const [dayPreview, setDayPreview] = useState(null) // { evt, blocs, dateLabel }
@@ -61,10 +61,16 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
 
   // Fermer sur Échap
   useEffect(() => {
-    const h = e => { if (e.key === 'Escape') onClose() }
+    if (bloque) return // une séance est ouverte par-dessus
+    const h = e => {
+      if (e.key !== 'Escape') return
+      if (dayPreview) setDayPreview(null)
+      else if (dayFull) setDayFull(null)
+      else onClose()
+    }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
-  }, [onClose])
+  }, [onClose, bloque, dayPreview, dayFull])
 
   // Palette dérivée des couleurs du club
   const BLOC_COLORS = generateBlocPalette(groupColor, groupe?.couleur_secondaire)
@@ -108,17 +114,25 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
     return `${Math.floor(t / 60) % 24}:${String(t % 60).padStart(2, '0')}`
   }
 
-  function SessionAgenda({ evt }) {
+  const btnLien = { fontSize: 13, fontWeight: 700, color: '#333', background: 'none', border: 'none', padding: 0, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', fontFamily: 'inherit' }
+  // Une séance d'un autre groupe se modifie depuis son groupe
+  const LienModifier = ({ evt }) => evt._inherited
+    ? <span style={{ fontSize: 13, fontWeight: 600, color: '#6b7280' }}>{evt._sousGroupe || 'Groupe principal'}</span>
+    : <button onClick={() => { setDayFull(null); onModifier(evt) }} style={btnLien}>Modifier</button>
+
+  function SessionAgenda({ evt, pourImage }) {
     const blocs = blocsMap[evt.id] || []
-    const evtLabel = evt.type === 'entrainement' ? (evt.style || evt.titre || 'Entraînement')
+    const evtLabel = evt.type === 'entrainement' ? (evt.titre || evt.style || 'Entraînement')
       : evt.type === 'muscu' ? (evt.titre || 'Musculation')
       : (evt.titre || TYPES[evt.type]?.label || 'Séance')
     const mins = blocs.map(b => parseDurMin(b.duree) || 0)
-    const totalBlocs = mins.reduce((a, b) => a + b, 0)
+    // récupération prévue après chaque bloc (sauf le dernier)
+    const recups = blocs.map((b, k) => k < blocs.length - 1 ? (b.recup_apres || 0) : 0)
+    const totalBlocs = mins.reduce((a, b, k) => a + b + recups[k], 0)
     const total = totalBlocs || evt.duree_min || 0
     const debut = evt.heure ? String(evt.heure).slice(0, 5) : null
     let t = 0
-    const departs = mins.map(m => { const x = t; t += m; return x })
+    const departs = mins.map((m, k) => { const x = t; t += m + recups[k]; return x })
 
     // Charge de la séance : la valeur la plus haute de ses blocs, et où elle arrive
     const pic = (val) => {
@@ -152,11 +166,11 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
           </div>
         </div>
 
-        {blocs.length > 0 && (
-          <button data-noexport onClick={() => setDayPreview({ evt, blocs })}
-            style={{ alignSelf: 'flex-start', fontSize: 13, fontWeight: 700, color: '#333', background: 'none', border: 'none', padding: 0, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', fontFamily: 'inherit' }}>
-            Voir le déroulé détaillé
-          </button>
+        {!pourImage && (
+          <div data-noexport style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+            {blocs.length > 0 && <button onClick={() => setDayPreview({ evt, blocs })} style={btnLien}>Voir le déroulé détaillé</button>}
+            <LienModifier evt={evt} />
+          </div>
         )}
 
         {blocs.length > 0 ? (
@@ -174,6 +188,7 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
                     </div>
                     {iv && <span style={{ fontSize: 12, fontWeight: 700, color: '#4b5563' }}>{iv.label}</span>}
                   </div>
+                  {recups[k] > 0 && <><span /><span style={{ fontSize: 12, fontWeight: 700, color: '#6b7280', padding: '2px 0 8px 15px' }}>Récup {recups[k]} min</span></>}
                 </React.Fragment>
               )
             })}
@@ -250,9 +265,9 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
                 )}
               </div>
             ) : evt.type === 'match' ? (
-              <MatchSimple evt={evt} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><MatchSimple evt={evt} />{!pourImage && <span data-noexport><LienModifier evt={evt} /></span>}</div>
             ) : (
-              <SessionAgenda evt={evt} />
+              <SessionAgenda evt={evt} pourImage={pourImage} />
             )}
           </div>
         ))}
@@ -342,7 +357,8 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
                   : bloc.intervenant === 'both'   ? { c:'#52606d', t:'#eef1f3', l:'PP + Coachs' }
                   : null
                 return (
-                  <div key={bloc.id} style={{ marginBottom:8, borderRadius:10, overflow:'hidden', border:cellBorder, display:'flex' }}>
+                  <React.Fragment key={bloc.id}>
+                  <div style={{ marginBottom:8, borderRadius:10, overflow:'hidden', border:cellBorder, display:'flex' }}>
                     <div style={{ width:4, flexShrink:0, background: iv ? iv.c : '#cbd5e1' }} />
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ display:'flex', alignItems:'center', gap:8, padding:'10px 12px' }}>
@@ -393,6 +409,8 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
                       )}
                     </div>
                   </div>
+                  {nextItem && bloc.recup_apres > 0 && <div style={{ margin:'0 0 8px 16px', fontSize:'.78rem', fontWeight:700, color:'#6b7280' }}>Récup {bloc.recup_apres} min</div>}
+                  </React.Fragment>
                 )
               }
 
@@ -402,7 +420,7 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
               // Entête colonnes
               const seqHeaderInfo = bloc.recup_inter_seq ? `(récup entre séq : ${bloc.recup_inter_seq})` : ''
               // Séparateur récup entre blocs (affiché après ce bloc, sauf si dernier)
-              const showRecupAfter = nextItem != null && bloc.recup_inter_seq
+              const showRecupAfter = nextItem != null && bloc.recup_apres > 0
 
               return (
                 <React.Fragment key={bloc.id}>
@@ -492,7 +510,7 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
                 {showRecupAfter && (
                   <div style={{ display:'flex', alignItems:'center', gap:8, background:'#fef9c3', border:cellBorder, borderTop:'none', borderRadius:'0 0 10px 10px', padding:'6px 16px', marginBottom:20 }}>
                     <span style={{ fontSize:'.65rem', fontWeight:900, color:'#92400e', textTransform:'uppercase', letterSpacing:'.05em' }}>Récup entre blocs</span>
-                    <span style={{ fontSize:'.8rem', fontWeight:900, color:'#78350f' }}>· {bloc.recup_inter_seq}</span>
+                    <span style={{ fontSize:'.8rem', fontWeight:900, color:'#78350f' }}>· {bloc.recup_apres} min</span>
                   </div>
                 )}
                 </React.Fragment>
@@ -518,7 +536,7 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
 
   /* ── DayPreviewModal — fiche séance style tableau (une séance) ── */
   function DayPreviewModal({ evt, blocs }) {
-    const evtLabel = evt.type === 'entrainement' ? (evt.style || evt.titre || 'Entraînement')
+    const evtLabel = evt.type === 'entrainement' ? (evt.titre || evt.style || 'Entraînement')
       : evt.type === 'muscu' ? (evt.titre || 'Musculation')
       : (evt.titre || TYPES[evt.type]?.label || 'Séance')
 
@@ -611,8 +629,8 @@ export function WeekZoomModal({ weekZoom, groupe, onClose, onNavigate }) {
                 <IcoTelecharger /> {exportEnCours ? 'Création de l\u2019image…' : 'Enregistrer l\u2019image'}
               </button>
             )}
-            <button onClick={() => onNavigate(-1)} style={btnNav}>Semaine {wkNum - 1}</button>
-            <button onClick={() => onNavigate(1)} style={btnNav}>Semaine {wkNum + 1}</button>
+            <button onClick={() => onNavigate(-1)} style={btnNav}>‹ Semaine {wkAvant}</button>
+            <button onClick={() => onNavigate(1)} style={btnNav}>Semaine {wkApres} ›</button>
             <button onClick={onClose} style={btnNav}>Fermer</button>
           </div>
         </div>

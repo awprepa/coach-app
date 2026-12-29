@@ -5,6 +5,7 @@ import { formatRetour } from '../../components/BlessureButton'
 import { isLight } from './couleurs'
 import { localISO } from './constants'
 import { MESSAGE_RETRAIT, assurerFiche, blessureConfirmee, chargerJoueurs, retirerDuGroupe } from '../../utils/effectif'
+import { confirmer, prevenir } from '../../components/Dialogue'
 import { bilanRempli, moyenneWellness } from '../../utils/wellness'
 
 /* ── Effectif du groupe — organigramme rugby ── */
@@ -25,6 +26,8 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   const [newRang, setNewRang] = useState(1)
   const [editRang, setEditRang] = useState(1)
   const [editSecondaires, setEditSecondaires] = useState('')
+  const [editPrincipal, setEditPrincipal] = useState('')
+  const [erreurAjout, setErreurAjout] = useState('')
   const [saving, setSaving] = useState(false)
   const [erreur, setErreur] = useState('')
   const equipeRef = useRef(groupeId) // groupe où une fiche manquante est créée
@@ -143,10 +146,8 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     const diff = Date.now() - naiss.getTime()
     return Math.floor(diff / (365.25 * 24 * 3600 * 1000))
   }
-  // Valeurs effectives : priorité au compte client lié (auto-rempli par le
-  // joueur), puis au wellness pour le poids, puis à la saisie manuelle du
-  // coach sur la fiche joueur — jamais de source qui écrase une autre en base,
-  // seulement un ordre d'affichage.
+  // Valeurs effectives : date de naissance du compte et poids des bilans d'abord
+  // (non modifiables ici), puis la saisie du coach, puis le profil nutritionnel.
   function effectiveAge(j) {
     const dn = (j.client_id && clientInfo.dateNaissance[j.client_id]) || j.date_naissance
     if (dn) return ageFromDate(dn)
@@ -154,15 +155,15 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     return npAge || null
   }
   function effectiveTaille(j) {
-    const t = (j.client_id && clientInfo.taille[j.client_id]) || j.taille_cm
+    const t = j.taille_cm || (j.client_id && clientInfo.taille[j.client_id])
     return t || null
   }
   function effectivePoids(j) {
     const w = getWellnessInfo(j)
     if (w?.poids) return { valeur: w.poids, source: 'wellness', date: w.poidsDate }
+    if (j.poids_kg) return { valeur: j.poids_kg, source: 'manuel', date: null }
     const npPoids = j.client_id && clientInfo.poids[j.client_id]
     if (npPoids) return { valeur: npPoids, source: 'profil nutritionnel', date: null }
-    if (j.poids_kg) return { valeur: j.poids_kg, source: 'manuel', date: null }
     return null
   }
   async function saveVitalManuel(j, champ, valeur) {
@@ -170,13 +171,14 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
       ? { date_naissance: valeur ? `${new Date().getFullYear() - Number(valeur)}-01-01` : null }
       : champ === 'taille' ? { taille_cm: valeur ? Number(valeur) : null }
       : { poids_kg: valeur ? Number(valeur) : null }
-    await supabase.from('groupe_joueurs').update(patch).eq('id', j.id)
+    const { error } = await supabase.from('groupe_joueurs').update(patch).eq('id', j.id)
+    if (error) { prevenir('La mesure n’a pas été enregistrée.\n\n' + error.message); return }
     setJoueurs(prev => prev.map(x => x.id === j.id ? { ...x, ...patch } : x))
     setPanelJoueur(prev => prev ? { ...prev, ...patch } : prev)
     setEditingVital(null)
   }
   function wColor(w) {
-    if (w === null) return '#c4ccd4'
+    if (w === null) return '#6b7280'
     if (w >= 3) return '#16a34a'
     if (w >= 2) return '#f59e0b'
     return '#dc2626'
@@ -193,21 +195,20 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   const nbCond  = joueurs.filter(j => getStatut(j) === 'cond').length
   const nbOut   = joueurs.filter(j => getStatut(j) === 'out').length
   const wScores = joueurs.filter(j => getWellness(j) !== null).map(j => getWellness(j))
-  const wMoy    = wScores.length > 0 ? (wScores.reduce((a,b)=>a+b,0)/wScores.length).toFixed(1) : null
+  const wMoy    = wScores.length > 0 ? (wScores.reduce((a,b)=>a+b,0)/wScores.length).toFixed(1).replace('.', ',') : null
 
   function openPanelPos(poste) {
     setPanelPos(poste)
-    setAddForm(false)
+    setAddForm(false); setErreurAjout('')
     setNewPrenom(''); setNewNom(''); setNewRang(joueursAuPoste(poste).length + 1)
   }
   function openPanelJoueur(j, poste) {
     setPanelJoueur({ ...j, _poste: poste })
     setEditRang(j.rang)
-    const secondaires = (j.joueur_postes || [])
-      .filter(p => p.poste !== poste)
-      .map(p => p.poste)
-      .join(', ')
-    setEditSecondaires(secondaires)
+    const postes = j.joueur_postes || []
+    const principal = (postes.find(p => p.is_primary) || postes[0])?.poste ?? ''
+    setEditPrincipal(principal)
+    setEditSecondaires([...new Set(postes.map(p => p.poste))].filter(p => p !== principal).join(', '))
     setEditingVital(null)
     setVitalDraft('')
     setPanelPos(null)
@@ -220,6 +221,16 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     openPanelJoueur({ ...j, rang: primary?.rang || 99, blessure: blessureConfirmee(j) }, primary?.poste ?? null)
   }
 
+  // Un membre peut ne pas avoir de fiche : elle est créée dans son équipe, puis ouverte
+  async function ouvrirJoueur(j) {
+    if (!j.sansFiche) { ouvrirFiche(j); return }
+    try {
+      const id = await assurerFiche(j, equipeRef.current)
+      ouvrirFiche({ ...j, id, sansFiche: false })
+      fetchAll()
+    } catch (e) { setErreur('La fiche de ce joueur n\u2019a pas pu être créée : ' + e.message) }
+  }
+
   // Ouverture directe du profil groupe depuis un autre écran (ex. la liste
   // Membres du tableau de bord) — évite de renvoyer vers la fiche client.
   const autoOpenedClientRef = useRef(null)
@@ -229,11 +240,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
     if (!match) return
     autoOpenedClientRef.current = openClientId
     onOpened?.()
-    if (!match.sansFiche) { autoOpenedClientRef.current = null; ouvrirFiche(match); return }
-    // Membre sans fiche : elle est créée dans son équipe, puis ouverte
-    assurerFiche(match, equipeRef.current)
-      .then(id => { autoOpenedClientRef.current = null; ouvrirFiche({ ...match, id, sansFiche: false }); fetchAll() })
-      .catch(e => { autoOpenedClientRef.current = null; setErreur('La fiche de ce joueur n\u2019a pas pu être créée : ' + e.message) })
+    ouvrirJoueur(match).finally(() => { autoOpenedClientRef.current = null })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openClientId, joueurs])
 
@@ -241,24 +248,29 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   // « Suivi blessures ») : on n'y enregistre que le poste (rang + secondaires).
   async function saveJoueur() {
     if (!panelJoueur) return
-    setSaving(true)
-    const joueurId = panelJoueur.id
-    const posteRec = (panelJoueur.joueur_postes || []).find(p => p.poste === panelJoueur._poste)
-    if (posteRec) {
-      await supabase.from('joueur_postes').update({ rang: editRang }).eq('id', posteRec.id)
-    }
     // Postes secondaires : liste de numéros séparés par des virgules
-    const wanted = editSecondaires.split(',').map(s => parseInt(s.trim(), 10)).filter(n => n >= 1 && n <= 15 && n !== panelJoueur._poste)
-    const current = (panelJoueur.joueur_postes || []).filter(p => p.poste !== panelJoueur._poste)
-    for (const p of current) {
-      if (!wanted.includes(p.poste)) await supabase.from('joueur_postes').delete().eq('id', p.id)
+    const morceaux = editSecondaires.split(/[,;\s]+/).filter(Boolean)
+    const secondaires = morceaux.map(Number)
+    if (secondaires.some(n => !(Number.isInteger(n) && n >= 1 && n <= 15))) { prevenir('Les postes secondaires sont des numéros de 1 à 15, séparés par des virgules.'); return }
+    const principal = Number(editPrincipal) || null
+    const voulus = [...new Set([principal, ...secondaires].filter(Boolean))]
+    const actuels = panelJoueur.joueur_postes || []
+    setSaving(true)
+    const rangDe = n => n === panelJoueur._poste || (panelJoueur._poste == null && n === principal) ? (editRang || 99) : null
+    const resultats = []
+    for (const n of voulus) {
+      const deja = actuels.find(p => p.poste === n)
+      const rang = rangDe(n)
+      resultats.push(deja
+        ? await supabase.from('joueur_postes').update({ is_primary: n === principal, ...(rang ? { rang } : {}) }).eq('id', deja.id)
+        : await supabase.from('joueur_postes').insert({ joueur_id: panelJoueur.id, poste: n, rang: rang || 99, is_primary: n === principal }))
     }
-    for (const n of wanted) {
-      if (!current.some(p => p.poste === n)) {
-        await supabase.from('joueur_postes').insert({ joueur_id: joueurId, poste: n, rang: 99, is_primary: false })
-      }
-    }
+    // On n'enlève les anciens postes que si les nouveaux sont bien enregistrés
+    const aRetirer = actuels.filter(p => !voulus.includes(p.poste)).map(p => p.id)
+    if (aRetirer.length && !resultats.some(r => r.error)) resultats.push(await supabase.from('joueur_postes').delete().in('id', aRetirer))
     setSaving(false)
+    const echec = resultats.find(r => r.error)
+    if (echec) { prevenir('Le poste n’a pas été enregistré en entier.\n\n' + echec.error.message); fetchAll(); return }
     setPanelJoueur(null)
     fetchAll()
   }
@@ -268,9 +280,9 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   const suppressionDefinitive = !!panelJoueur && (!panelJoueur.client_id || partis.some(p => p.id === panelJoueur.id))
   async function retirerJoueur() {
     if (!panelJoueur) return
-    if (!window.confirm(suppressionDefinitive
+    if (!await confirmer(suppressionDefinitive
       ? `Supprimer définitivement la fiche de ${panelJoueur.prenom} ${panelJoueur.nom} dans ce groupe ?\n\nSes postes, ses blessures et ses tests physiques seront effacés, sans retour possible.`
-      : MESSAGE_RETRAIT)) return
+      : MESSAGE_RETRAIT, { action: suppressionDefinitive ? 'Supprimer' : 'Retirer', danger: true })) return
     setSaving(true)
     try {
       if (suppressionDefinitive) {
@@ -279,7 +291,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
       } else await retirerDuGroupe(groupeId, panelJoueur.client_id)
     } catch (e) {
       setSaving(false)
-      alert(`Rien n'a été retiré : ${e.message}`)
+      prevenir('Rien n’a été retiré.\n\n' + e.message)
       return
     }
     setSaving(false)
@@ -288,26 +300,36 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
   }
 
   async function addJoueur() {
-    if (!newPrenom.trim() || !newNom.trim() || !panelPos) return
+    if (!panelPos) return
+    if (!newPrenom.trim() || !newNom.trim()) { setErreurAjout('Indique le prénom et le nom.'); return }
+    setErreurAjout('')
     setSaving(true)
-    const { data: j } = await supabase.from('groupe_joueurs').insert({
+    const { data: j, error } = await supabase.from('groupe_joueurs').insert({
       groupe_id: groupeId,
       prenom: newPrenom.trim(),
       nom: newNom.trim(),
     }).select().single()
-    if (j) {
-      await supabase.from('joueur_postes').insert({
-        joueur_id: j.id,
-        poste: panelPos,
-        rang: newRang,
-        is_primary: true,
-      })
-    }
+    if (error || !j) { setSaving(false); setErreurAjout('Le joueur n’a pas été ajouté. ' + (error?.message || '')); return }
+    const { error: errPoste } = await supabase.from('joueur_postes').insert({ joueur_id: j.id, poste: panelPos, rang: newRang || 99, is_primary: true })
+    if (errPoste) prevenir('Le joueur est créé, mais sans son poste : tu le retrouves dans « Sans poste ».')
     setSaving(false)
     setAddForm(false)
     setNewPrenom(''); setNewNom('')
     fetchAll()
   }
+
+  // Placer un membre du groupe à ce poste (principal s'il n'en a pas encore)
+  async function placerMembre(j) {
+    setSaving(true)
+    try {
+      const id = await assurerFiche(j, equipeRef.current)
+      const { error } = await supabase.from('joueur_postes').insert({ joueur_id: id, poste: panelPos, rang: joueursAuPoste(panelPos).length + 1, is_primary: !(j.joueur_postes || []).length })
+      if (error) throw error
+    } catch (e) { setErreurAjout('Le joueur n’a pas été placé. ' + e.message) }
+    setSaving(false)
+    fetchAll()
+  }
+  const sansPoste = joueurs.filter(j => !(j.joueur_postes || []).length)
 
   const RANK_LABELS = ['①','②','③','④','⑤','⑥','⑦','⑧']
 
@@ -331,7 +353,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
         {/* En-tête */}
         <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 13px', background:'#1f2937' }}>
           <span style={{ fontSize:'1.3rem', fontWeight:900, color:'#e4f816', minWidth:26 }}>{poste.num}</span>
-          <span style={{ fontSize:'0.7rem', fontWeight:700, color: '#6b7280' }}>{poste.nom}</span>
+          <span style={{ fontSize:'0.78rem', fontWeight:700, color:'rgba(255,255,255,0.8)' }}>{poste.nom}</span>
         </div>
         {/* Corps */}
         <div style={{ background:'#f9fafb', padding:9, display:'flex', flexDirection:'column', gap:6 }}>
@@ -342,8 +364,8 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               <div key={j.id} onClick={e => { e.stopPropagation(); openPanelJoueur(j, poste.num) }}
                 style={{ display:'flex', alignItems:'center', gap:9, padding:'9px 11px',
                 borderRadius:8, background:'#fff', border: `1.5px solid ${statutBorderColor(s)}`, minHeight:38 }}>
-                <span style={{ fontSize:'0.72rem', color:'#c4ccd4', fontWeight:700, minWidth:16 }}>
-                  {RANK_LABELS[i]}
+                <span style={{ fontSize:'0.72rem', color:'#6b7280', fontWeight:700, minWidth:16 }}>
+                  {RANK_LABELS[i] || i + 1}
                 </span>
                 <span style={{ fontSize:'0.9rem', fontWeight:800, color:'#1f2937', flex:1,
                   whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
@@ -351,7 +373,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                 </span>
                 {w !== null && (
                   <span style={{ fontSize:'0.78rem', fontWeight:900, color:wColor(w), minWidth:26, textAlign:'right' }}>
-                    {w.toFixed(1)}
+                    {w.toFixed(1).replace('.', ',')}
                   </span>
                 )}
                 <span style={{ width:9, height:9, borderRadius:'50%', background:statutBorderColor(s), flexShrink:0 }} />
@@ -359,7 +381,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
             )
           })}
           {joueursPoste.length === 0 && (
-            <div style={{ fontSize:'0.76rem', color:'#c4ccd4', fontStyle:'italic', textAlign:'center', padding:'9px 0' }}>
+            <div style={{ fontSize:'0.76rem', color:'#6b7280', fontStyle:'italic', textAlign:'center', padding:'9px 0' }}>
               Non assigné
             </div>
           )}
@@ -367,12 +389,12 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
             onClick={e => { e.stopPropagation(); openPanelPos(poste.num); setAddForm(true) }}
             style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4,
               padding:'7px', borderRadius:6, border:'1px dashed #d1d5db',
-              fontSize:'0.72rem', color:'#c4ccd4', cursor:'pointer', background:'transparent', width:'100%',
+              fontSize:'0.72rem', color:'#6b7280', cursor:'pointer', background:'transparent', width:'100%',
               marginTop:2, transition:'all 0.12s' }}
             onMouseEnter={e => { e.currentTarget.style.borderColor=groupColor; e.currentTarget.style.color=groupColor }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor='#d1d5db'; e.currentTarget.style.color='#c4ccd4' }}
+            onMouseLeave={e => { e.currentTarget.style.borderColor='#d1d5db'; e.currentTarget.style.color='#6b7280' }}
           >
-            ＋ Ajouter
+            + Ajouter
           </button>
         </div>
       </div>
@@ -394,20 +416,20 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
             {l}
           </span>
         ))}
-        <span style={{ color:'#c4ccd4', margin:'0 2px' }}>·</span>
-        <span style={{ color: '#6b7280', fontSize:'0.66rem' }}>Barre à gauche = statut · chiffre = wellness /4 · ① ② = hiérarchie au poste</span>
+        <span style={{ color:'#6b7280', margin:'0 2px' }}>·</span>
+        <span style={{ color: '#6b7280', fontSize:'0.66rem' }}>Contour et point = disponibilité · chiffre = wellness sur 4 · ① ② = hiérarchie au poste</span>
       </div>
 
       {/* Terrain */}
       <div style={{ background:'#fff', borderRadius:12, padding:'14px 10px 18px', boxShadow:'0 1px 4px rgba(0,0,0,0.07)' }}>
         <div style={{ textAlign:'center', fontSize:'0.62rem', fontWeight:700, letterSpacing:'0.1em',
-          color:'#c4ccd4', textTransform:'uppercase', marginBottom:12 }}>
-          ⬆ Direction d'attaque
+          color:'#6b7280', textTransform:'uppercase', marginBottom:12 }}>
+          Direction d'attaque (vers le haut)
         </div>
 
         {FORMATION.map((row, rIdx) => (
           <div key={rIdx} style={{ marginBottom: rIdx < FORMATION.length-1 ? 7 : 0 }}>
-            <div style={{ fontSize:'0.58rem', color:'#c4ccd4', fontWeight:700, letterSpacing:'0.08em',
+            <div style={{ fontSize:'0.58rem', color:'#6b7280', fontWeight:700, letterSpacing:'0.08em',
               textTransform:'uppercase', textAlign:'center', marginBottom:4 }}>
               {ROW_LABELS[rIdx]}
             </div>
@@ -429,7 +451,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
           [nbOk,   '#16a34a', 'Disponibles'],
           [nbCond, '#f59e0b', 'Conditions'],
           [nbOut,  '#dc2626', 'Indisponibles'],
-          [wMoy !== null ? wMoy : '—', '#9ca3af', 'Wellness moy. /4'],
+          [wMoy !== null ? wMoy : '—', '#374151', 'Wellness moy. /4'],
         ].map(([val, color, lbl], i) => (
           <div key={lbl} style={{ flex:1, padding:'9px 6px', textAlign:'center',
             borderRight: i < 4 ? '1px solid #f0f2f5' : 'none' }}>
@@ -438,6 +460,21 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
           </div>
         ))}
       </div>
+
+      {sansPoste.length > 0 && (
+        <div style={{ background:'#fff', borderRadius:10, boxShadow:'0 1px 4px rgba(0,0,0,0.07)', marginTop:10, padding:'12px 14px' }}>
+          <div style={{ fontSize:'0.8rem', fontWeight:800, color:'#1f2937' }}>Sans poste ({sansPoste.length})</div>
+          <div style={{ fontSize:'0.75rem', color:'#6b7280', margin:'2px 0 10px' }}>Clique sur un joueur pour lui donner son poste.</div>
+          <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+            {sansPoste.map(j => (
+              <button key={j.id} onClick={() => ouvrirJoueur(j)}
+                style={{ minHeight:44, padding:'0 14px', background:'#fff', border:`1.5px solid ${statutBorderColor(getStatut(j))}`, borderRadius:10, color:'#374151', fontSize:'0.8rem', fontWeight:700, cursor:'pointer', fontFamily:'inherit' }}>
+                {`${j.prenom || ''} ${j.nom || ''}`.trim() || 'Joueur sans nom'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {partis.length > 0 && (
         <div style={{ background:'#fff', borderRadius:10, boxShadow:'0 1px 4px rgba(0,0,0,0.07)', marginTop:10, padding:'12px 14px' }}>
@@ -466,7 +503,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               Poste {panelPos} — {POSTES_RUGBY.find(p=>p.num===panelPos)?.nom}
             </div>
             <div style={{ fontSize:'0.75rem', color:'#6b7280', marginBottom:16 }}>
-              Cliquer sur un joueur pour modifier son statut
+              Clique sur un joueur pour ouvrir sa fiche
             </div>
 
             {joueursAuPoste(panelPos).map((j, i) => {
@@ -481,11 +518,11 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                   style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 12px',
                     background:stBg, borderRadius:9, marginBottom:5,
                     border: `1.5px solid ${statutBorderColor(s)}`, cursor:'pointer' }}>
-                  <span style={{ fontSize:'0.66rem', fontWeight:900, color: '#6b7280', minWidth:14 }}>{RANK_LABELS[i]}</span>
+                  <span style={{ fontSize:'0.66rem', fontWeight:900, color: '#6b7280', minWidth:14 }}>{RANK_LABELS[i] || i + 1}</span>
                   <span style={{ fontSize:'0.83rem', fontWeight:800, flex:1 }}>{j.prenom} {j.nom}</span>
                   {j.client_id && getWellness(j) !== null && (
                     <span style={{ fontSize:'0.7rem', fontWeight:900, color:wColor(getWellness(j)) }}>
-                      {getWellness(j).toFixed(1)}/4
+                      {getWellness(j).toFixed(1).replace('.', ',')}/4
                     </span>
                   )}
                   <span style={{ fontSize:'0.64rem', padding:'2px 7px', borderRadius:7,
@@ -499,22 +536,35 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               style={{ width:'100%', padding:'9px', border:'2px dashed #c4ccd4', borderRadius:9,
                 background:'transparent', color:'#6b7280', fontSize:'0.78rem', fontWeight:700,
                 cursor:'pointer', marginTop:4, fontFamily:'inherit' }}>
-              ＋ Ajouter un joueur à ce poste
+              + Ajouter un joueur à ce poste
             </button>
 
             {addForm && (
               <div style={{ marginTop:12 }}>
-                <div style={{ fontSize:'0.65rem', fontWeight:800, letterSpacing:'0.08em', color: '#6b7280', textTransform:'uppercase', marginBottom:7 }}>Nouveau joueur</div>
+                {joueurs.some(j => j.client_id && !(j.joueur_postes || []).some(p => p.poste === panelPos)) && (
+                  <>
+                    <div style={{ fontSize:'0.75rem', fontWeight:800, color:'#374151', marginBottom:7 }}>Un membre du groupe</div>
+                    <select aria-label="Un membre du groupe" value="" disabled={saving} style={{ ...inputStyle, marginBottom:14 }}
+                      onChange={e => { const j = joueurs.find(x => x.id === e.target.value); if (j) placerMembre(j) }}>
+                      <option value="">Choisir…</option>
+                      {joueurs.filter(j => j.client_id && !(j.joueur_postes || []).some(p => p.poste === panelPos))
+                        .sort((a, b) => (a.joueur_postes || []).length - (b.joueur_postes || []).length)
+                        .map(j => <option key={j.id} value={j.id}>{j.prenom} {j.nom}{(j.joueur_postes || []).length ? '' : ' (sans poste)'}</option>)}
+                    </select>
+                  </>
+                )}
+                <div style={{ fontSize:'0.75rem', fontWeight:800, color:'#374151', marginBottom:7 }}>Un joueur sans compte</div>
                 <input style={inputStyle} placeholder="Prénom" aria-label="Prénom" value={newPrenom} onChange={e=>setNewPrenom(e.target.value)} />
                 <input style={inputStyle} placeholder="Nom de famille" aria-label="Nom de famille" value={newNom} onChange={e=>setNewNom(e.target.value)} />
                 <input style={{...inputStyle}} type="number" placeholder="Rang (1 = titulaire)" aria-label="Rang (1 = titulaire)" value={newRang} min={1} onChange={e=>setNewRang(Number(e.target.value))} />
-                <p style={{ fontSize:'0.68rem', color: '#6b7280', marginBottom:10 }}>
-                  Si ce joueur crée un compte avec ce nom exact, il sera automatiquement lié.
+                <p style={{ fontSize:'0.75rem', color: '#6b7280', margin:'0 0 10px', lineHeight:1.45 }}>
+                  Sans compte, il n’a ni calendrier ni notes RPE. S’il crée un compte avec ce nom exact, il sera lié automatiquement.
                 </p>
+                {erreurAjout && <p role="alert" style={{ fontSize:'0.8rem', color:'#b91c1c', fontWeight:600, margin:'0 0 10px' }}>{erreurAjout}</p>}
                 <button onClick={addJoueur} disabled={saving}
                   style={{ width:'100%', padding:'11px', background:groupColor, color: isLight(groupColor)?'#1a1a1a':'#fff',
                     border:'none', borderRadius:11, fontSize:'0.86rem', fontWeight:900, cursor:'pointer', fontFamily:'inherit' }}>
-                  {saving ? '...' : '➕ Ajouter le joueur'}
+                  {saving ? '...' : 'Ajouter le joueur'}
                 </button>
               </div>
             )}
@@ -532,15 +582,16 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
         const EVT_COLOR = { entrainement:'#dc2626', muscu:'#6366f1', match:'#2563eb', collectif:'#98a2ad' }
         const EVT_LABEL = { entrainement:'Entraînement', muscu:'Musculation', match:'Match', collectif:'Collectif' }
 
-        function VitalTile({ champ, label, valeur, unite, sub }) {
+        // Appelée comme une simple fonction : en composant, le champ serait recréé à chaque chiffre tapé
+        const mesure = ({ champ, label, valeur, unite, sub, fixe }) => {
           const editing = editingVital === champ
           return (
-            <div role="button" tabIndex={0} style={{ background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:12, padding:'10px 12px', cursor: editing ? 'default' : 'pointer' }}
-              onClick={() => { if (!editing) { setEditingVital(champ); setVitalDraft(valeur ?? '') } }}>
+            <div role={fixe ? undefined : 'button'} tabIndex={fixe ? undefined : 0} style={{ background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:12, padding:'10px 12px', cursor: editing || fixe ? 'default' : 'pointer' }}
+              onClick={() => { if (!editing && !fixe) { setEditingVital(champ); setVitalDraft(valeur ?? '') } }}>
               <div style={{ fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>{label}</div>
               {editing ? (
                 <div style={{ display:'flex', gap:4 }} onClick={e => e.stopPropagation()}>
-                  <input autoFocus type="number" value={vitalDraft} onChange={e=>setVitalDraft(e.target.value)}
+                  <input autoFocus type="number" value={vitalDraft} onChange={e=>setVitalDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') saveVitalManuel(panelJoueur, champ, vitalDraft) }}
                     style={{ width:0, flex:1, minWidth:0, border:'1.5px solid #1f2937', borderRadius:6, padding:'3px 5px', fontSize:'0.85rem', fontFamily:'inherit', outline:'none' }} />
                   <button onClick={() => saveVitalManuel(panelJoueur, champ, vitalDraft)}
                     style={{ background:'#1f2937', color:'#fff', border:'none', borderRadius:6, padding:'0 8px', fontSize:'0.7rem', fontWeight:800, cursor:'pointer' }}>OK</button>
@@ -591,7 +642,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
 
             <div style={{ padding:'16px 18px 18px' }}>
               {(() => {
-                const secLbl = { fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.06em', textTransform:'uppercase', color:'#9aa1ac', margin:'0 0 8px' }
+                const secLbl = { fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.06em', textTransform:'uppercase', color:'#6b7280', margin:'0 0 8px' }
                 const bl = panelJoueur.blessure
                 const statutInfo = bl?.statut === 'out'
                   ? { l:'Indisponible', bg:'#fbe9e9', c:'#b91c1c', bd:'#dc2626' }
@@ -604,19 +655,19 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               <div style={{ marginBottom:16 }}>
               <p style={secLbl}>Mesures</p>
               <div style={{ display:'grid', gridTemplateColumns:'repeat(4, 1fr)', gap:8 }}>
-                <VitalTile champ="age" label="Âge" valeur={age} unite="ans" />
-                <VitalTile champ="taille" label="Taille" valeur={taille} unite="cm" />
-                <VitalTile champ="poids" label="Poids" valeur={poidsInfo?.valeur ?? null} unite="kg"
-                  sub={poidsInfo ? (
+                {mesure({ champ: 'age', label: 'Âge', valeur: age, unite: 'ans', fixe: !!(panelJoueur.client_id && clientInfo.dateNaissance[panelJoueur.client_id]) })}
+                {mesure({ champ: 'taille', label: 'Taille', valeur: taille, unite: 'cm' })}
+                {mesure({ champ: 'poids', label: 'Poids', valeur: poidsInfo?.valeur ?? null, unite: 'kg', fixe: poidsInfo?.source === 'wellness',
+                  sub: poidsInfo ? (
                     poidsInfo.source === 'wellness' ? `via wellness · ${new Date(poidsInfo.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}`
                     : poidsInfo.source === 'profil nutritionnel' ? 'via profil nutritionnel'
                     : 'saisie manuelle'
-                  ) : null} />
+                  ) : null })}
                 <div style={{ background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:12, padding:'10px 12px' }}>
                   <div style={{ fontSize:'0.6rem', fontWeight:800, letterSpacing:'0.05em', color: '#6b7280', textTransform:'uppercase', marginBottom:5 }}>Dernier wellness</div>
                   {wInfo?.score != null ? (
                     <>
-                      <div style={{ fontSize:'1.05rem', fontWeight:900, color: wInfo.score <= 2 ? '#b91c1c' : wInfo.score <= 3 ? '#b45309' : '#15803d' }}>{wInfo.score.toFixed(1).replace('.', ',')}<span style={{ fontSize:'0.65rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>/4</span></div>
+                      <div style={{ fontSize:'1.05rem', fontWeight:900, color: wColor(wInfo.score) }}>{wInfo.score.toFixed(1).replace('.', ',')}<span style={{ fontSize:'0.65rem', fontWeight:700, color: '#6b7280', marginLeft:2 }}>/4</span></div>
                       <div style={{ fontSize:'0.62rem', color: '#6b7280', marginTop:2, fontWeight:600 }}>{new Date(wInfo.date+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}</div>
                     </>
                   ) : <div style={{ fontSize:'0.85rem', color: '#6b7280', fontWeight:700 }}>—</div>}
@@ -641,9 +692,9 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                       )}
                     </div>
                   ) : (
-                    <div style={{ marginTop:8, fontSize:'0.76rem', color:'#9aa1ac' }}>Aucune blessure ni restriction en cours.</div>
+                    <div style={{ marginTop:8, fontSize:'0.76rem', color:'#6b7280' }}>Aucune blessure ni restriction en cours.</div>
                   )}
-                  <p style={{ margin:'10px 0 0', fontSize:'0.7rem', color:'#9aa1ac' }}>
+                  <p style={{ margin:'10px 0 0', fontSize:'0.7rem', color:'#6b7280' }}>
                     Statut, blessure et protocole de reprise se gèrent dans l'onglet <strong style={{ color:'#6b7280' }}>Suivi blessures</strong> du groupe.
                   </p>
                 </div>
@@ -652,9 +703,16 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
               {/* ── Poste (modifiable) ── */}
               <div style={{ marginBottom:16 }}>
                 <p style={secLbl}>Poste</p>
-                <div style={{ display:'flex', gap:8 }}>
+                <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                  <div style={{ flex:'1 1 170px' }}>
+                    <label style={{ display:'block', fontSize:'0.75rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Poste principal</label>
+                    <select aria-label="Poste principal" style={{ ...inputStyle, marginBottom:0 }} value={editPrincipal} onChange={e => setEditPrincipal(e.target.value)}>
+                      <option value="">Aucun</option>
+                      {[...POSTES_RUGBY].sort((a, b) => a.num - b.num).map(p => <option key={p.num} value={p.num}>{p.num} · {p.nom}</option>)}
+                    </select>
+                  </div>
                   <div style={{ flex:'0 0 84px' }}>
-                    <label style={{ display:'block', fontSize:'0.62rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Rang</label>
+                    <label style={{ display:'block', fontSize:'0.62rem', fontWeight:700, color:'#6b7280', marginBottom:3 }}>Rang{panelJoueur._poste ? ` au ${panelJoueur._poste}` : ''}</label>
                     <input style={{ ...inputStyle, marginBottom:0 }} type="number" min={1} value={editRang} onChange={e=>setEditRang(Number(e.target.value))} />
                   </div>
                   <div style={{ flex:1 }}>
@@ -685,7 +743,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                     })}
                   </div>
                 ) : (
-                  <p style={{ fontSize:'0.76rem', color:'#9aa1ac', margin:0 }}>Aucun résultat. Ajoute-les dans l'onglet <strong style={{ color:'#6b7280' }}>Tests physiques</strong> du groupe.</p>
+                  <p style={{ fontSize:'0.76rem', color:'#6b7280', margin:0 }}>Aucun résultat. Ajoute-les dans l'onglet <strong style={{ color:'#6b7280' }}>Tests physiques</strong> du groupe.</p>
                 )}
               </div>
 
@@ -706,7 +764,7 @@ export function EffectifView({ groupeId, groupColor, openClientId, onOpened }) {
                       </div>
                     ))}
                   </div>
-                ) : <p style={{ fontSize:'0.72rem', color:'#c4ccd4', fontStyle:'italic', margin:0 }}>Aucun événement récent.</p>}
+                ) : <p style={{ fontSize:'0.72rem', color:'#6b7280', fontStyle:'italic', margin:0 }}>Aucun événement récent.</p>}
               </div>
                 </>
                 )

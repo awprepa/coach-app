@@ -46,6 +46,7 @@ export default function Dashboard() {
   const [membresGroupes, setMembresGroupes] = useState([]) // lignes groupe_membres (client_id, groupe_id)
   const [jour, setJour]               = useState(isoLocal()) // jour choisi dans le résumé de la semaine
   const [evtsSemaine, setEvtsSemaine] = useState([])
+  const [etatSemaine, setEtatSemaine] = useState('chargement') // 'chargement' | 'ok' | 'erreur'
   const [relance, setRelance]         = useState(false)
 
   // Phase 3 : rafraîchit le tableau de bord si le SW détecte des données à jour
@@ -244,7 +245,7 @@ export default function Dashboard() {
       `}</style>
 
       <div style={S.haut} className="dash-haut">
-        <AgendaSemaine jour={jour} setJour={setJour} setEvenements={setEvtsSemaine} />
+        <AgendaSemaine jour={jour} setJour={setJour} setEvenements={setEvtsSemaine} setEtat={setEtatSemaine} />
         {/* Jour choisi dans le résumé de la semaine */}
         <div style={{ ...S.card, ...S.carteJour }}>
           <div style={S.cardHead}>
@@ -253,7 +254,7 @@ export default function Dashboard() {
           </div>
           <div style={S.zoneJour}><div style={S.listeJour}>
           {evtsJour.length === 0 ? (
-            <p style={S.empty}>Rien de prévu ce jour-là.</p>
+            <p style={S.empty}>{etatSemaine === 'chargement' ? 'Chargement…' : etatSemaine === 'erreur' ? 'Impossible de charger la semaine.' : 'Rien de prévu ce jour-là.'}</p>
           ) : evtsJour.map(ev => (
             <div role="button" tabIndex={0} key={ev.id} onClick={() => navigate(ev.lien)} onKeyDown={e => e.key === 'Enter' && navigate(ev.lien)} style={S.miniRow}>
               <div style={S.miniIco}>

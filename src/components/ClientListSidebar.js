@@ -231,7 +231,9 @@ export default function ClientListSidebar({ activeId, version = 0, onSelect, onC
             ))}
           </div>
         ) : filtered.length === 0 && inactifs.length === 0 ? (
-          <p style={S.empty}>Aucun client trouvé.</p>
+          erreur
+            ? <p role="alert" style={S.empty}>Impossible de charger les clients.<br /><button onClick={() => setEssai(n => n + 1)} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', minHeight: 44 }}>Réessayer</button></p>
+            : <p style={S.empty}>Aucun client trouvé.</p>
         ) : [...filtered, ...(voirInactifs ? inactifs : [])].map((c, i) => {
           const av = getAvatar(c.prenom, c.nom)
           const on = c.id === activeId

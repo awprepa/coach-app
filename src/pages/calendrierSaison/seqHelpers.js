@@ -4,7 +4,7 @@ import { TYPES } from './constants'
 export function clipLabel(e) {
   if (!e) return ''
   if (e.type === 'match') return e.adversaire || 'Match'
-  if (e.type === 'entrainement') return e.style || e.titre || 'Entraînement'
+  if (e.type === 'entrainement') return e.titre || e.style || 'Entraînement'
   return e.titre || (TYPES[e.type]?.label) || 'Évènement'
 }
 export function formatPopDate(dateISO) {

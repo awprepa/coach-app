@@ -2,6 +2,7 @@ import useOngletUrl from '../hooks/useOngletUrl'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
+import useEscape from '../hooks/useEscape'
 
 // ── Agenda global (coach) ─────────────────────────────────────────────────────
 // Vue d'ensemble en lecture seule de TOUTES les séances de tous les clients et
@@ -28,6 +29,7 @@ const TYPE_STYLE = {
   recup:       { label: 'Récup',        color: '#14b8a6' },
   vacances:    { label: 'Vacances',     color: '#6b7280' },
   test:        { label: 'Test',         color: '#7c3aed' },
+  course:      { label: 'Course',       color: '#0369a1' },
   autre:       { label: 'Autre',        color: '#0f766e' },
 }
 function typeStyle(t) { return TYPE_STYLE[t] || TYPE_STYLE.autre }
@@ -66,6 +68,9 @@ export default function AgendaGlobal() {
   const [groupes, setGroupes]   = useState([])           // [{ id, nom, couleur, logo_url }]
   const [events, setEvents]     = useState([])           // événements normalisés
   const [loading, setLoading]   = useState(true)
+  const [erreur, setErreur]     = useState(false)
+  const demande = useRef(0)      // n° de la dernière lecture : une réponse en retard est ignorée
+  useEscape(() => setSelDay(null))
 
   const todayStr = fmt(new Date())
 
@@ -81,7 +86,7 @@ export default function AgendaGlobal() {
     (async () => {
       const [{ data: cl }, { data: gr }] = await Promise.all([
         supabase.from('clients').select('id, prenom, nom, categories(couleur)').order('prenom'),
-        supabase.from('groupes').select('id, nom, couleur, logo_url').order('nom'),
+        supabase.from('groupes').select('id, nom, couleur, logo_url, type, parent_id').order('nom'),
       ])
       const cm = {}
       ;(cl || []).forEach(c => { cm[c.id] = { prenom: c.prenom, nom: c.nom, couleur: c.categories?.couleur || null } })
@@ -92,14 +97,19 @@ export default function AgendaGlobal() {
 
   // Chargement des événements de la plage visible.
   async function fetchEvents() {
-    const [{ data: evs }, { data: gevs }] = await Promise.all([
+    const moi = ++demande.current
+    const [{ data: evs, error: e1 }, { data: gevs, error: e2 }] = await Promise.all([
       supabase.from('evenements')
         .select('id, client_id, date, type, titre, terminee, seances(nom)')
         .gte('date', rangeStart).lte('date', rangeEnd),
       supabase.from('groupe_evenements')
-        .select('id, groupe_id, date, heure, type, titre, adversaire, domicile, journee, lieu, terminee, groupes(nom, couleur, logo_url)')
+        .select('id, groupe_id, date, heure, type, titre, adversaire, domicile, journee, lieu, style, terminee, groupes(nom, couleur, logo_url)')
         .gte('date', rangeStart).lte('date', rangeEnd),
     ])
+    if (moi !== demande.current) return
+    setLoading(false)
+    if (e1 || e2) { setErreur(true); return }
+    setErreur(false)
     const list = []
     ;(evs || []).forEach(e => list.push({
       id: 'c-' + e.id, kind: 'client', date: e.date, heure: null,
@@ -116,12 +126,11 @@ export default function AgendaGlobal() {
         id: 'g-' + e.id, kind: 'groupe', date: e.date, heure: e.heure || null,
         type: e.type, terminee: e.terminee,
         who: g.nom || 'Groupe', whoColor: g.couleur || null, logoUrl: g.logo_url || null,
-        groupeId: e.groupe_id, lieu: e.lieu || null, title,
-        linkTo: '/groupe/' + e.groupe_id,
+        groupeId: e.groupe_id, lieu: e.lieu || null, style: e.style || null, title,
+        linkTo: `/groupe/${e.groupe_id}?tab=calendrier&evenement=${e.id}`,
       })
     })
     setEvents(list)
-    setLoading(false)
   }
   useEffect(() => { setLoading(true); fetchEvents() /* eslint-disable-next-line */ }, [rangeStart, rangeEnd])
 
@@ -140,18 +149,23 @@ export default function AgendaGlobal() {
   const resolved = useMemo(() => events.map(e => {
     if (e.kind === 'client') {
       const c = clientsMap[e.whoId]
-      return { ...e, who: c ? c.prenom : 'Client', whoColor: c?.couleur || null }
+      return { ...e, who: c ? `${c.prenom || ''} ${(c.nom || '').charAt(0)}${c.nom ? '.' : ''}`.trim() : 'Client', whoColor: c?.couleur || null }
     }
     return e
   }), [events, clientsMap])
 
-  // Filtres.
+  // Filtres. Les joueurs d'un sous-groupe font aussi les séances de l'équipe.
+  const lignee = useMemo(() => {
+    const ids = []
+    for (let g = groupes.find(x => x.id === groupeId); g && !ids.includes(g.id); g = groupes.find(x => x.id === g.parent_id)) ids.push(g.id)
+    return ids
+  }, [groupes, groupeId])
   const filtered = useMemo(() => resolved.filter(e => {
     if (mode === 'clients' && e.kind !== 'client') return false
     if (mode === 'groupes' && e.kind !== 'groupe') return false
-    if (groupeId && !(e.kind === 'groupe' && e.groupeId === groupeId)) return false
+    if (groupeId && !(e.kind === 'groupe' && lignee.includes(e.groupeId))) return false
     return true
-  }), [resolved, mode, groupeId])
+  }), [resolved, mode, groupeId, lignee])
 
   // Regroupement par jour, trié (heure d'abord si dispo).
   const byDay = useMemo(() => {
@@ -163,7 +177,7 @@ export default function AgendaGlobal() {
 
   function shift(delta) {
     const d = new Date(anchor)
-    if (vue === 'mois') d.setMonth(d.getMonth() + delta)
+    if (vue === 'mois') d.setMonth(d.getMonth() + delta, 1) // au 1er : pas de 31 novembre
     else d.setDate(d.getDate() + delta * 7)
     setAnchor(d); setSelDay(null)
   }
@@ -172,7 +186,8 @@ export default function AgendaGlobal() {
     ? `${MOIS[anchor.getMonth()]} ${anchor.getFullYear()}`
     : (() => { const w = getWeekDays(anchor); return `${w[0].getDate()} ${MOIS[w[0].getMonth()].slice(0,3)} – ${w[6].getDate()} ${MOIS[w[6].getMonth()].slice(0,3)} ${w[6].getFullYear()}` })()
 
-  const total = filtered.length
+  const moisVu = fmt(anchor).slice(0, 7)
+  const total = filtered.filter(e => !['repos', 'vacances'].includes(e.type) && (vue !== 'mois' || e.date.startsWith(moisVu))).length
   const selEvents = selDay ? (byDay[selDay] || []) : []
 
   return (
@@ -190,17 +205,17 @@ export default function AgendaGlobal() {
       <div style={S.topbar}>
         <div>
           <h1 style={S.h1}>Agenda global</h1>
-          <p style={S.sub}>{loading ? 'Chargement…' : `${total} séance${total > 1 ? 's' : ''} sur la période`}</p>
+          <p style={S.sub}>{loading ? 'Chargement…' : `${total} séance${total > 1 ? 's' : ''} ${vue === 'mois' ? 'ce mois-ci' : 'cette semaine'}`}</p>
         </div>
         <div style={S.controls}>
           <div style={S.seg}>
             {['tout', 'clients', 'groupes'].map(m => (
-              <button key={m} onClick={() => setMode(m)} style={{ ...S.segBtn, ...(mode === m ? S.segOn : {}) }}>
+              <button key={m} onClick={() => { setMode(m); if (m === 'clients') setGroupeId('') }} style={{ ...S.segBtn, ...(mode === m ? S.segOn : {}) }}>
                 {m === 'tout' ? 'Tout' : m === 'clients' ? 'Clients' : 'Groupes'}
               </button>
             ))}
           </div>
-          <select value={groupeId} onChange={e => setGroupeId(e.target.value)} style={S.select}>
+          <select aria-label="Filtrer par groupe" value={groupeId} onChange={e => { setGroupeId(e.target.value); if (e.target.value && mode === 'clients') setMode('groupes') }} style={S.select}>
             <option value="">Tous les groupes</option>
             {groupes.map(g => <option key={g.id} value={g.id}>{g.nom}</option>)}
           </select>
@@ -213,13 +228,15 @@ export default function AgendaGlobal() {
 
       {/* Navigation période */}
       <div style={S.navrow}>
-        <button onClick={() => shift(-1)} style={S.navBtn}>‹</button>
+        <button aria-label="Période précédente" onClick={() => shift(-1)} style={S.navBtn}>‹</button>
         <span style={S.period}>{periodLabel}</span>
-        <button onClick={() => shift(1)} style={S.navBtn}>›</button>
+        <button aria-label="Période suivante" onClick={() => shift(1)} style={S.navBtn}>›</button>
         <button onClick={() => { setAnchor(new Date()); setSelDay(null) }} style={S.todayBtn}>Aujourd'hui</button>
         <div style={{ flex: 1 }} />
         <Legend />
       </div>
+
+      {erreur && <p role="alert" style={{ color: '#b91c1c', fontWeight: 600, fontSize: '0.85rem', margin: '0 0 10px' }}>Impossible de charger l'agenda. <button onClick={fetchEvents} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit' }}>Réessayer</button></p>}
 
       {/* Grille — pleine largeur */}
       <div>
@@ -248,7 +265,7 @@ export default function AgendaGlobal() {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 3, overflow: 'hidden' }}>
                     {evs.slice(0, max).map(e => <Chip key={e.id} e={e} />)}
-                    {evs.length > max && <span style={S.more}>+{evs.length - max} autres</span>}
+                    {evs.length > max && <span style={S.more}>+{evs.length - max}</span>}
                   </div>
                 </div>
               )
@@ -266,7 +283,7 @@ export default function AgendaGlobal() {
                 <p style={S.panelDate}>{new Date(selDay + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
                 <p style={S.panelSub}>{selEvents.length} séance{selEvents.length > 1 ? 's' : ''}</p>
               </div>
-              <button onClick={() => setSelDay(null)} style={S.panelClose}>✕</button>
+              <button aria-label="Fermer" onClick={() => setSelDay(null)} style={S.panelClose}>✕</button>
             </div>
             {selEvents.length === 0 && <p style={S.empty}>Aucune séance ce jour.</p>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -282,7 +299,7 @@ export default function AgendaGlobal() {
                     <div style={{ minWidth: 0 }}>
                       <p style={S.rowWho}>{e.who}{e.terminee ? ' ✓' : ''}</p>
                       <p style={S.rowTitle}>
-                        {e.heure ? e.heure.slice(0, 5) + ' · ' : ''}{e.title}{e.lieu ? ` · ${e.lieu}` : ''}
+                        {e.heure ? e.heure.slice(0, 5) + ' · ' : ''}{e.title}{e.style ? ` · ${e.style}` : ''}{e.lieu ? ` · ${e.lieu}` : ''}
                       </p>
                     </div>
                   </div>
@@ -304,14 +321,14 @@ function Chip({ e }) {
     <div style={{
       display: 'flex', alignItems: 'center', gap: 4,
       borderLeft: `3px solid ${c}`, background: tint(e.whoColor, 0.14),
-      padding: '2px 5px', borderRadius: 4, fontSize: '0.68rem', fontWeight: 700,
+      padding: '2px 5px', borderRadius: 4, fontSize: '0.75rem', fontWeight: 700,
       color: '#374151', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
       opacity: e.terminee ? 0.55 : 1,
     }}>
       {e.kind === 'groupe' && e.logoUrl && (
         <img loading="lazy" src={e.logoUrl} alt="" style={{ width: 11, height: 11, borderRadius: 2, objectFit: 'cover', flexShrink: 0 }} />
       )}
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.who}</span>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.heure ? e.heure.slice(0, 5).replace(':', 'h') + ' ' : ''}{e.who}</span>
     </div>
   )
 }
@@ -346,17 +363,17 @@ const S = {
   period:  { fontSize: '1.05rem', fontWeight: 800, color: '#111', minWidth: 170, textAlign: 'center', textTransform: 'capitalize' },
   todayBtn:{ border: '1.5px solid #e5e7eb', background: 'white', borderRadius: 9, padding: '7px 12px', fontSize: '0.78rem', fontWeight: 700, color: '#374151', cursor: 'pointer' },
   legend:  { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' },
-  legendItem: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.7rem', fontWeight: 700, color: '#6b7280' },
+  legendItem: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.75rem', fontWeight: 700, color: '#6b7280' },
   backdrop:{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.15)', zIndex: 55 },
   weekHead:{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 6, marginBottom: 6 },
-  weekHeadCell: { textAlign: 'center', fontSize: '0.72rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' },
+  weekHeadCell: { textAlign: 'center', fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.04em' },
   gridMonth: { display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gridAutoRows: '1fr', gap: 6 },
   gridWeek:  { display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 6 },
   cellMonth: { minHeight: 118, boxSizing: 'border-box', borderRadius: 10, padding: '6px 6px 5px', cursor: 'pointer', overflow: 'hidden' },
   cellWeek:  { minHeight: 380, boxSizing: 'border-box', borderRadius: 10, padding: '8px', cursor: 'pointer', overflow: 'hidden' },
   dayNum:  { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5, fontSize: '0.8rem' },
-  dayCount:{ fontSize: '0.6rem', fontWeight: 800, color: '#6b7280', background: '#f3f4f6', borderRadius: 999, padding: '0 6px', lineHeight: '15px' },
-  more:    { fontSize: '0.6rem', color: '#6b7280', fontWeight: 700, paddingLeft: 2 },
+  dayCount:{ fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', background: '#f3f4f6', borderRadius: 999, padding: '0 6px', lineHeight: '17px' },
+  more:    { fontSize: '0.75rem', color: '#6b7280', fontWeight: 700, paddingLeft: 2 },
   panel:   { position: 'fixed', top: 78, right: 16, width: 340, maxHeight: 'calc(100vh - 96px)', overflowY: 'auto', zIndex: 60, background: 'white', border: '1px solid #eef0f3', borderRadius: 14, padding: '1rem', boxShadow: '0 12px 40px rgba(0,0,0,0.18)' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
   panelDate: { margin: 0, fontSize: '0.95rem', fontWeight: 800, color: '#111', textTransform: 'capitalize' },
@@ -367,6 +384,6 @@ const S = {
   rowLogo: { width: 26, height: 26, borderRadius: 6, objectFit: 'cover', flexShrink: 0 },
   rowDot:  { width: 10, height: 10, borderRadius: '50%', flexShrink: 0 },
   rowWho:  { margin: 0, fontSize: '0.82rem', fontWeight: 800, color: '#111', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  rowTitle:{ margin: '1px 0 0', fontSize: '0.72rem', color: '#6b7280', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  rowType: { fontSize: '0.66rem', fontWeight: 800, flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.03em' },
+  rowTitle:{ margin: '1px 0 0', fontSize: '0.75rem', color: '#6b7280', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  rowType: { fontSize: '0.75rem', fontWeight: 800, flexShrink: 0, textTransform: 'uppercase', letterSpacing: '0.03em' },
 }

@@ -47,19 +47,29 @@ function eventColor(type: string): string {
   return EVENT_COLORS[type] ?? "black";
 }
 
-// Émojis en préfixe de titre pour différencier visuellement dans les vues liste
-const EVENT_EMOJIS: Record<string, string> = {
-  seance:       "🏋️",
-  entrainement: "🏃",
-  match:        "⚽",
-  combat:       "🥊",
-  competition:  "🏆",
-  repos:        "😴",
-  autre:        "📅",
+const LIBELLES: Record<string, string> = {
+  seance: "Séance", entrainement: "Entraînement", collectif: "Collectif", muscu: "Musculation",
+  match: "Match", combat: "Combat", competition: "Compétition", course: "Course", vitesse: "Vitesse",
+  prevention: "Prévention", recup: "Récupération", test: "Tests", repos: "Repos",
 };
 
-function eventEmoji(type: string): string {
-  return EVENT_EMOJIS[type] ?? "📅";
+// Heure de fin, sans dépasser minuit
+function heureFin(heure: string, dureeMin: number): string {
+  const [h, m] = heure.split(":").map(Number);
+  const t = Math.min(h * 60 + m + dureeMin, 23 * 60 + 59);
+  return `${pad(Math.floor(t / 60))}${pad(t % 60)}00`;
+}
+
+// Règles de changement d'heure, pour que l'agenda affiche l'heure de Paris
+const FUSEAU = [
+  "BEGIN:VTIMEZONE", "TZID:Europe/Paris",
+  "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "TZNAME:CEST", "DTSTART:19700329T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
+  "BEGIN:STANDARD", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "TZNAME:CET", "DTSTART:19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD",
+  "END:VTIMEZONE",
+];
+
+function titreMatch(adversaire: string | null, domicile: boolean | null): string {
+  return `Match${adversaire ? ` contre ${adversaire}` : ""}${domicile === false ? " (extérieur)" : domicile ? " (domicile)" : ""}`;
 }
 
 function generateICS(events: any[], clientPrenom: string): string {
@@ -76,16 +86,27 @@ function generateICS(events: any[], clientPrenom: string): string {
     "X-APPLE-CALENDAR-COLOR:#333333",  // Couleur du calendrier AWprepa (niveau global)
   ];
 
+  lines.push(...FUSEAU);
+  const tampon = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+
   for (const ev of events) {
+    const heure = ev.heure ? String(ev.heure).slice(0, 5) : null;
     const evLines = [
       "BEGIN:VEVENT",
       `UID:awprepa-${ev.id}@awprepa.com`,
-      `DTSTART;VALUE=DATE:${formatICSDate(ev.date)}`,
-      `DTEND;VALUE=DATE:${nextDay(ev.date)}`,
-      `SUMMARY:${eventEmoji(ev.type)} ${escapeICS(ev.titre)}`,
+      `DTSTAMP:${tampon}`,
+      ...(heure ? [
+        `DTSTART;TZID=Europe/Paris:${formatICSDate(ev.date)}T${heure.replace(":", "")}00`,
+        `DTEND;TZID=Europe/Paris:${formatICSDate(ev.date)}T${heureFin(heure, ev.duree_min || 90)}`,
+      ] : [
+        `DTSTART;VALUE=DATE:${formatICSDate(ev.date)}`,
+        `DTEND;VALUE=DATE:${nextDay(ev.date)}`,
+      ]),
+      `SUMMARY:${escapeICS(ev.titre || LIBELLES[ev.type] || "Évènement")}`,
       `COLOR:${eventColor(ev.type)}`,
       `CATEGORIES:${escapeICS(ev.type || "seance")}`,
     ];
+    if (ev.lieu) evLines.push(`LOCATION:${escapeICS(ev.lieu)}`);
     if (ev.description) evLines.push(`DESCRIPTION:${escapeICS(ev.description)}`);
     evLines.push("END:VEVENT");
     lines.push(...evLines);
@@ -135,7 +156,41 @@ Deno.serve(async (req: Request) => {
     return new Response("Erreur serveur", { status: 500 });
   }
 
-  const ics = generateICS(events || [], client.prenom || "");
+  // Séances et matchs de ses groupes, équipe et club au-dessus compris
+  const [{ data: membres }, { data: groupes }] = await Promise.all([
+    supabase.from("groupe_membres").select("groupe_id").eq("client_id", clientId),
+    supabase.from("groupes").select("id, parent_id"),
+  ]);
+  const parent: Record<string, string | null> = {};
+  (groupes || []).forEach((g: any) => { parent[g.id] = g.parent_id; });
+  const ids = new Set<string>();
+  for (const m of (membres || [])) {
+    for (let g: string | null = m.groupe_id; g && !ids.has(g); g = parent[g] ?? null) ids.add(g);
+  }
+
+  const depuis = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+  const deGroupe: any[] = [];
+  if (ids.size) {
+    const { data, error } = await supabase.from("groupe_evenements")
+      .select("id, date, heure, type, titre, adversaire, domicile, lieu, duree_min")
+      .in("groupe_id", [...ids]).gte("date", depuis).order("date").limit(1000);
+    if (error) return new Response("Erreur serveur", { status: 500 });
+    for (const e of (data || [])) deGroupe.push({ ...e, titre: e.type === "match" ? titreMatch(e.adversaire, e.domicile) : e.titre });
+  }
+  // Compétition suivie à titre individuel (les matchs d'équipe sont déjà là)
+  const { data: siens } = await supabase.from("matchs_ffr")
+    .select("date_match, heure, equipe_dom, equipe_ext, est_domicile").eq("client_id", clientId).gte("date_match", depuis);
+  const joursMatch = new Set(deGroupe.filter(e => e.type === "match").map(e => e.date));
+  for (const m of (siens || [])) {
+    if (joursMatch.has(m.date_match)) continue;
+    deGroupe.push({
+      id: `ffr-${m.equipe_dom}-${m.equipe_ext}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), date: m.date_match, type: "match", duree_min: 100,
+      heure: /^\d{2}:\d{2}/.test(m.heure || "") ? m.heure : null,
+      titre: titreMatch(m.est_domicile === false ? m.equipe_dom : m.equipe_ext, m.est_domicile),
+    });
+  }
+
+  const ics = generateICS([...(events || []), ...deGroupe], client.prenom || "");
 
   return new Response(ics, {
     headers: {

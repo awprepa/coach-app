@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../supabase'
-import { estParti, membresDuGroupe } from '../../utils/effectif'
+import { assurerFiche, chargerJoueurs } from '../../utils/effectif'
+import { confirmer, prevenir } from '../../components/Dialogue'
 import CalculateurIntensite from '../../components/CalculateurIntensite'
 import { isLight } from './couleurs'
 
@@ -15,6 +16,9 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
   const [editingRef, setEditingRef] = useState(null)     // niveau_id en cours d'édition manuelle
   const [refInput, setRefInput] = useState('')
   const [showCalculateur, setShowCalculateur] = useState(false)
+  const [modif, setModif] = useState(null)               // { id, nom, couleur } en cours de modification
+  const [erreur, setErreur] = useState(false)
+  const equipeRef = useRef(groupeId)
 
   const COULEURS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#0891b2']
   const inputStyle = { width:'100%', border:'1.5px solid #e5e7eb', borderRadius:9, padding:'8px 11px', fontSize:'0.8rem', color:'#1f2937', outline:'none', marginBottom:7, fontFamily:'inherit' }
@@ -23,17 +27,29 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
 
   async function fetchAll() {
     if (!groupeId) return
-    const [{ data: jData }, { data: nData }, membres] = await Promise.all([
-      supabase.from('groupe_joueurs').select('*, joueur_tests_physiques(*)').eq('groupe_id', groupeId),
-      supabase.from('groupes_niveau').select('*, groupes_niveau_membres(joueur_id)').eq('groupe_id', groupeId).order('ordre'),
-      membresDuGroupe(groupeId),
-    ])
-    setJoueurs((jData || []).filter(j => !estParti(j, membres)))
-    setNiveaux(nData || [])
+    let lu, niv
+    try {
+      const [a, { data, error }] = await Promise.all([
+        chargerJoueurs(groupeId, '*, joueur_tests_physiques(*)'),
+        supabase.from('groupes_niveau').select('*, groupes_niveau_membres(joueur_id)').eq('groupe_id', groupeId).order('ordre'),
+      ])
+      if (error) throw error
+      lu = a; niv = data || []
+    } catch (e) { console.error('[GroupesNiveauView]', e); setErreur(true); return }
+    setErreur(false)
+    equipeRef.current = lu.equipe
+    setJoueurs(lu.joueurs)
+    // La référence « auto » suit les derniers tests
+    const aJour = niv.map(n => n.valeur_ref_auto ? { ...n, valeur_ref: calculerMoyenne(n, lu.joueurs) } : n)
+    setNiveaux(aJour)
+    aJour.forEach((n, i) => { if (n.valeur_ref !== niv[i].valeur_ref) supabase.from('groupes_niveau').update({ valeur_ref: n.valeur_ref }).eq('id', n.id).then(() => {}) })
   }
 
-  function dernierTest(joueurId, critere) {
-    const j = joueurs.find(x => x.id === joueurId)
+  // Un joueur peut avoir plusieurs fiches (équipe, sous-groupe) : on cherche dans toutes
+  const joueurDe = (ficheId, liste = joueurs) => liste.find(x => (x.fiches || [x.id]).includes(ficheId))
+
+  function dernierTest(ficheId, critere, liste) {
+    const j = joueurDe(ficheId, liste)
     const tests = (j?.joueur_tests_physiques || []).filter(t => t.type === critere).sort((a, b) => b.date.localeCompare(a.date))
     return tests[0]?.valeur ?? null
   }
@@ -42,9 +58,9 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
     return (niveau.groupes_niveau_membres || []).map(m => m.joueur_id)
   }
 
-  function calculerMoyenne(niveau) {
+  function calculerMoyenne(niveau, liste) {
     const ids = membresDe(niveau)
-    const vals = ids.map(id => dernierTest(id, niveau.critere)).filter(v => v != null).map(Number)
+    const vals = ids.map(id => dernierTest(id, niveau.critere, liste)).filter(v => v != null).map(Number)
     if (!vals.length) return null
     return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10
   }
@@ -55,26 +71,43 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
       groupe_id: groupeId, nom: newNom.trim(), critere: newCritere,
       couleur: COULEURS[niveaux.length % COULEURS.length], ordre: niveaux.length,
     }).select('*, groupes_niveau_membres(joueur_id)').single()
-    if (error) { alert(error.message); return }
+    if (error) { prevenir('Le groupe de niveau n’a pas été créé.\n\n' + error.message); return }
     setNiveaux(prev => [...prev, data])
     setNewNom(''); setCreating(false)
   }
 
   async function supprimerNiveau(id) {
-    if (!window.confirm('Supprimer ce groupe de niveau ?')) return
-    await supabase.from('groupes_niveau').delete().eq('id', id)
+    if (!await confirmer(`Supprimer le groupe de niveau « ${niveaux.find(n => n.id === id)?.nom} » ?\n\nSes réglages d’intensité dans les séances ne seront plus rattachés à un niveau.`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('groupes_niveau').delete().eq('id', id))) return
     setNiveaux(prev => prev.filter(n => n.id !== id))
   }
 
-  async function toggleMembre(niveau, joueurId) {
+  async function ecrire(requete) {
+    const { error } = await requete
+    if (error) prevenir('Le changement n’a pas été enregistré.\n\n' + error.message)
+    return !error
+  }
+
+  async function enregistrerModif() {
+    const nom = modif.nom.trim()
+    if (!nom || !await ecrire(supabase.from('groupes_niveau').update({ nom, couleur: modif.couleur }).eq('id', modif.id))) return
+    setNiveaux(prev => prev.map(n => n.id === modif.id ? { ...n, nom, couleur: modif.couleur } : n))
+    setModif(null)
+  }
+
+  async function toggleMembre(niveau, joueur) {
     const membres = membresDe(niveau)
-    const present = membres.includes(joueurId)
+    const siennes = membres.filter(id => (joueur.fiches || []).includes(id))
+    const present = siennes.length > 0
+    let joueurId = joueur.id
     if (present) {
-      await supabase.from('groupes_niveau_membres').delete().eq('niveau_id', niveau.id).eq('joueur_id', joueurId)
+      if (!await ecrire(supabase.from('groupes_niveau_membres').delete().eq('niveau_id', niveau.id).in('joueur_id', siennes))) return
     } else {
-      await supabase.from('groupes_niveau_membres').insert({ niveau_id: niveau.id, joueur_id: joueurId })
+      try { joueurId = await assurerFiche(joueur, equipeRef.current) } catch (e) { prevenir('La fiche de ce joueur n’a pas pu être créée.\n\n' + e.message); return }
+      if (joueur.sansFiche) setJoueurs(prev => prev.map(x => x === joueur ? { ...x, id: joueurId, fiches: [joueurId], sansFiche: false } : x))
+      if (!await ecrire(supabase.from('groupes_niveau_membres').insert({ niveau_id: niveau.id, joueur_id: joueurId }))) return
     }
-    const nouveauxMembres = present ? membres.filter(id => id !== joueurId) : [...membres, joueurId]
+    const nouveauxMembres = present ? membres.filter(id => !siennes.includes(id)) : [...membres, joueurId]
     const nouveauNiveau = { ...niveau, groupes_niveau_membres: nouveauxMembres.map(joueur_id => ({ joueur_id })) }
     // Recalcul auto de la valeur de référence si pas ajustée manuellement
     if (niveau.valeur_ref_auto) {
@@ -82,28 +115,29 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
       const vals = ids.map(id => dernierTest(id, niveau.critere)).filter(v => v != null).map(Number)
       const moy = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null
       nouveauNiveau.valeur_ref = moy
-      await supabase.from('groupes_niveau').update({ valeur_ref: moy }).eq('id', niveau.id)
+      await ecrire(supabase.from('groupes_niveau').update({ valeur_ref: moy }).eq('id', niveau.id))
     }
     setNiveaux(prev => prev.map(n => n.id === niveau.id ? nouveauNiveau : n))
     setPickerNiveau(nouveauNiveau)
   }
 
   async function enregistrerRefManuelle(niveau) {
-    const valeur = parseFloat(refInput)
-    if (!valeur) return
-    await supabase.from('groupes_niveau').update({ valeur_ref: valeur, valeur_ref_auto: false }).eq('id', niveau.id)
+    const valeur = parseFloat(String(refInput).replace(',', '.'))
+    if (!(valeur > 0)) { setEditingRef(null); return }
+    if (!await ecrire(supabase.from('groupes_niveau').update({ valeur_ref: valeur, valeur_ref_auto: false }).eq('id', niveau.id))) return
     setNiveaux(prev => prev.map(n => n.id === niveau.id ? { ...n, valeur_ref: valeur, valeur_ref_auto: false } : n))
     setEditingRef(null)
   }
 
   async function reactiverAuto(niveau) {
     const moy = calculerMoyenne(niveau)
-    await supabase.from('groupes_niveau').update({ valeur_ref: moy, valeur_ref_auto: true }).eq('id', niveau.id)
+    if (!await ecrire(supabase.from('groupes_niveau').update({ valeur_ref: moy, valeur_ref_auto: true }).eq('id', niveau.id))) return
     setNiveaux(prev => prev.map(n => n.id === niveau.id ? { ...n, valeur_ref: moy, valeur_ref_auto: true } : n))
   }
 
   return (
     <div>
+      {erreur && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', fontWeight: 600 }}>Impossible de charger les groupes de niveau. <button onClick={fetchAll} style={{ background: 'none', border: 'none', color: '#374151', textDecoration: 'underline', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit' }}>Réessayer</button></p>}
       {niveaux.length > 0 && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
           <button onClick={() => setShowCalculateur(true)}
@@ -117,13 +151,29 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
           const membres = membresDe(niveau)
           return (
             <div key={niveau.id} style={{ width: 230, background: '#fff', borderRadius: 14, padding: 14, border: `1.5px solid ${niveau.couleur}33`, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+              {modif?.id === niveau.id ? (
+                <div style={{ marginBottom: 10 }}>
+                  <input autoFocus aria-label="Nom du groupe de niveau" value={modif.nom} onChange={e => setModif({ ...modif, nom: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') enregistrerModif() }} style={inputStyle} />
+                  <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                    {COULEURS.map(c => <button key={c} aria-label={`Couleur ${c}`} aria-pressed={modif.couleur === c} onClick={() => setModif({ ...modif, couleur: c })} style={{ width: 26, height: 26, borderRadius: '50%', background: c, border: modif.couleur === c ? '3px solid #1a1a1a' : '1px solid #e5e7eb', cursor: 'pointer', padding: 0 }} />)}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button onClick={() => setModif(null)} style={{ flex: 1, padding: 7, borderRadius: 8, border: '1.5px solid #e5e7eb', background: '#fff', color: '#6b7280', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}>Annuler</button>
+                    <button onClick={enregistrerModif} style={{ flex: 1, padding: 7, borderRadius: 8, border: 'none', background: '#1a1a1a', color: '#e4f816', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}>Enregistrer</button>
+                  </div>
+                </div>
+              ) : (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ width: 10, height: 10, borderRadius: '50%', background: niveau.couleur, flexShrink: 0 }} />
                   <span style={{ fontWeight: 800, fontSize: '0.88rem', color: '#1f2937' }}>{niveau.nom}</span>
                 </div>
-                <button onClick={() => supprimerNiveau(niveau.id)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', lineHeight: 1 }}>✕</button>
+                <span style={{ display: 'flex', gap: 10, flexShrink: 0 }}>
+                  <button onClick={() => setModif({ id: niveau.id, nom: niveau.nom, couleur: niveau.couleur })} style={{ background: 'none', border: 'none', color: '#374151', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, textDecoration: 'underline', padding: 0 }}>Modifier</button>
+                  <button onClick={() => supprimerNiveau(niveau.id)} aria-label={`Supprimer ${niveau.nom}`} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', lineHeight: 1 }}>✕</button>
+                </span>
               </div>
+              )}
               <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
                 {niveau.critere.toUpperCase()} de référence
               </div>
@@ -136,18 +186,18 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
               ) : (
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
                   <span style={{ fontSize: '1.3rem', fontWeight: 900, color: '#1f2937' }}>
-                    {niveau.valeur_ref != null ? `${niveau.valeur_ref}` : '—'}
+                    {niveau.valeur_ref != null ? String(niveau.valeur_ref).replace('.', ',') : '—'}
                   </span>
                   <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>km/h</span>
                   <button onClick={() => { setEditingRef(niveau.id); setRefInput(niveau.valeur_ref || '') }}
-                    style={{ background: 'none', border: 'none', color: '#6366f1', fontSize: '0.68rem', fontWeight: 700, cursor: 'pointer', marginLeft: 'auto' }}>
-                    ✎ ajuster
+                    style={{ background: 'none', border: 'none', color: '#374151', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', marginLeft: 'auto', textDecoration: 'underline' }}>
+                    Ajuster
                   </button>
                 </div>
               )}
               {!niveau.valeur_ref_auto && (
                 <button onClick={() => reactiverAuto(niveau)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '0.65rem', cursor: 'pointer', padding: 0, marginBottom: 8, textDecoration: 'underline' }}>
-                  ajusté à la main · recalculer auto
+                  Ajusté à la main · revenir à la moyenne des tests
                 </button>
               )}
               <div style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
@@ -155,7 +205,7 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
                 {membres.slice(0, 6).map(id => {
-                  const j = joueurs.find(x => x.id === id)
+                  const j = joueurDe(id)
                   return j ? <span key={id} style={{ fontSize: '0.68rem', background: '#f3f4f6', borderRadius: 6, padding: '2px 6px', color: '#374151' }}>{j.prenom}</span> : null
                 })}
                 {membres.length > 6 && <span style={{ fontSize: '0.68rem', color: '#6b7280' }}>+{membres.length - 6}</span>}
@@ -192,7 +242,7 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
           ) : (
             <button onClick={() => setCreating(true)}
               style={{ width: '100%', height: '100%', minHeight: 90, background: 'none', border: 'none', color: '#6b7280', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer' }}>
-              ＋ Nouveau groupe de niveau
+              + Nouveau groupe de niveau
             </button>
           )}
         </div>
@@ -205,15 +255,15 @@ export function GroupesNiveauView({ groupeId, groupColor }) {
           <div style={{ background: '#fff', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 460, padding: '18px 18px 36px', maxHeight: '80vh', overflowY: 'auto' }}>
             <div style={{ width: 32, height: 4, background: '#e5e7eb', borderRadius: 2, margin: '0 auto 16px' }} />
             <div style={{ fontWeight: 900, fontSize: '0.95rem', color: '#1f2937', marginBottom: 2 }}>{pickerNiveau.nom}</div>
-            <div style={{ fontSize: '0.75rem', color: '#6b7280', marginBottom: 14 }}>Tape un joueur pour l'ajouter/retirer</div>
-            {joueurs.slice().sort((a, b) => a.nom.localeCompare(b.nom)).map(j => {
-              const dans = membresDe(pickerNiveau).includes(j.id)
+            <div style={{ fontSize: '0.75rem', color: '#6b7280', marginBottom: 14 }}>Clique sur un joueur pour l'ajouter ou le retirer</div>
+            {joueurs.slice().sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr')).map(j => {
+              const dans = membresDe(pickerNiveau).some(id => (j.fiches || []).includes(id))
               const val = dernierTest(j.id, pickerNiveau.critere)
               return (
-                <div role="button" tabIndex={0} key={j.id} onClick={() => toggleMembre(pickerNiveau, j.id)}
+                <div role="button" tabIndex={0} key={j.id} onClick={() => toggleMembre(pickerNiveau, j)}
                   style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 10px', borderRadius: 10,
-                    background: dans ? '#eef2ff' : 'transparent', cursor: 'pointer', marginBottom: 2 }}>
-                  <span style={{ fontSize: '0.85rem', fontWeight: dans ? 800 : 600, color: dans ? '#4338ca' : '#374151' }}>
+                    background: dans ? '#f3f4f6' : 'transparent', cursor: 'pointer', marginBottom: 2 }}>
+                  <span style={{ fontSize: '0.85rem', fontWeight: dans ? 800 : 600, color: dans ? '#1a1a1a' : '#374151' }}>
                     {j.prenom} {j.nom}
                   </span>
                   <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>

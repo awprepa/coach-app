@@ -58,9 +58,9 @@ export default function BilanClub() {
   const [erreur, setErreur] = useState('')
 
   useEffect(() => {
-    supabase.from('groupes').select('id, nom, type, parent_id').in('type', ['equipe', 'sous_groupe']).order('nom')
+    supabase.from('groupes').select('id, nom, type, parent_id').order('nom')
       .then(({ data }) => {
-        setGroupes((data || []).filter(g => (g.type || 'equipe') === 'equipe'))
+        setGroupes((data || []).filter(g => g.type === 'equipe' || (!g.type && !g.parent_id)))
       })
   }, [])
 

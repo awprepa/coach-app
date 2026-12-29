@@ -4,6 +4,7 @@ import {
   ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts'
 import { enLots } from '../utils/toutesLesLignes'
+import { isoLocal } from '../utils/dates'
 
 // Couleur d'une note 0-10 (vert → rouge)
 function noteColor(n) {
@@ -63,12 +64,14 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
       setLoading(true)
       setErreur(false)
       // Séances terrain du groupe
-      const { data: evs } = await supabase
+      const { data: evs, error: e1 } = await supabase
         .from('groupe_evenements')
         .select('id, titre, date, type, adversaire')
         .eq('groupe_id', groupeId)
         .in('type', ['entrainement', 'match'])
+        .lte('date', isoLocal())
         .order('date', { ascending: true })
+      if (e1) throw e1
       if (!evs?.length) { setSessions([]); setLoading(false); return }
 
       // Notes RPE + noms des joueurs. client_id sert à repérer qui n'a pas répondu.
@@ -76,7 +79,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
         enLots('groupe_seance_rpe', 'evenement_id, client_id, rpe_cardio, rpe_jambes, rpe_contact, absent, commentaire, clients(prenom, nom)', 'evenement_id', evs.map(e => e.id)),
         supabase
           .from('groupe_membres')
-          .select('client_id, clients(prenom, nom)')
+          .select('client_id, clients(prenom, nom, created_at)')
           .eq('groupe_id', groupeId),
       ])
       setMembres((mbs || []).map(m => ({ id: m.client_id, ...(m.clients || {}) })))
@@ -125,6 +128,8 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
     load().catch(e => { console.error('[GroupeIntensite]', e); setErreur(true); setLoading(false) })
   }, [groupeId])
 
+  // Un joueur inscrit après la séance n'avait pas à la noter
+  const attendus = s => membres.filter(m => !m.created_at || isoLocal(new Date(m.created_at)) <= s.date || s.notes.some(n => n.client_id === m.id))
   const fmtDate = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
   const selectedSession = sessions.find(s => s.evId === selected)
 
@@ -251,7 +256,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
                 fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', fontFamily: 'inherit',
               }}>
               {fmtDate(s.date)}
-              <span style={{ opacity: 0.65, fontWeight: 600 }}> · {s.nbNotes}{membres.length ? `/${membres.length}` : ''}</span>
+              <span style={{ opacity: 0.65, fontWeight: 600 }}> · {s.nbNotes}{attendus(s).length ? `/${attendus(s).length}` : ''}</span>
             </button>
           )
         })}
@@ -307,7 +312,7 @@ export default function GroupeIntensite({ groupeId, accent = '#333333' }) {
           {/* Qui n'a pas répondu — utile pour relancer */}
           {(() => {
             const repondus = new Set(selectedSession.notes.map(n => n.client_id))
-            const manquants = membres.filter(m => !repondus.has(m.id))
+            const manquants = attendus(selectedSession).filter(m => !repondus.has(m.id))
             if (!membres.length || !manquants.length) return null
             return (
               <div style={{ marginTop: '0.7rem', borderTop: '1px dashed #e5e7eb', paddingTop: '0.6rem' }}>

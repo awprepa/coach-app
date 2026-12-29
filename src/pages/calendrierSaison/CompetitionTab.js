@@ -1,5 +1,6 @@
 import React from 'react'
-import { iso, localISO } from './constants'
+import { localISO } from './constants'
+import { isLight } from './couleurs'
 
 // ── CompetitionTab ─────────────────────────────────────────────────────────────
 export function CompetitionTab({ matchs, classement, groupColor, groupeNom, syncing, lastSync, onSync }) {
@@ -13,14 +14,20 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
   const ourTeamName = ourNames.length > 0
     ? ourNames.reduce((best, name) => ourNames.filter(v => v === name).length >= ourNames.filter(v => v === best).length ? name : best)
     : null
-  const notreEquipe = ourTeamName
-    ? classement.find(c => c.equipe.toLowerCase() === ourTeamName.toLowerCase())
-    : null
+  const estNous = nom => !!ourTeamName && nom.toLowerCase() === ourTeamName.toLowerCase()
+  // Un tableau par compétition (seniors, espoirs…)
+  const tableaux = Object.values(classement.reduce((acc, c) => {
+    const t = acc[c.competition || ''] ||= { nom: c.competition_label || (c.competition || '').replace(/-/g, ' '), lignes: [] }
+    t.lignes.push(c)
+    return acc
+  }, {}))
+  const texteClub = isLight(groupColor) ? '#1a1a1a' : '#fff'
 
   // Prochains matchs (futurs)
-  const prochains = matchs.filter(m => m.date_match >= today)
+  const prochains = matchs.filter(m => m.date_match >= today && m.score_dom == null)
   // Tous les résultats (passés), du plus récent au plus ancien
-  const resultats = matchs.filter(m => m.date_match < today).reverse()
+  const resultats = matchs.filter(m => m.date_match && (m.date_match < today || m.score_dom != null)).reverse()
+  const sansDate = matchs.filter(m => !m.date_match)
 
   const fmtDate = iso => {
     if (!iso) return ''
@@ -50,29 +57,29 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, padding: '10px 0' }}>
         <div style={{ flex: 1 }}>
           <p style={{ margin: 0, fontSize: '0.7rem', color: '#6b7280' }}>
-            {lastSync ? `Dernière sync : ${new Date(lastSync).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Pas encore synchronisé'}
+            {lastSync ? `Mis à jour le ${new Date(lastSync).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Pas encore mis à jour'}
           </p>
         </div>
         <button onClick={onSync} disabled={syncing}
           style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 20,
-            border: 'none', background: groupColor, color: '#fff', fontWeight: 700, fontSize: '0.8rem',
+            border: 'none', background: groupColor, color: texteClub, fontWeight: 700, fontSize: '0.8rem',
             cursor: syncing ? 'wait' : 'pointer', opacity: syncing ? 0.7 : 1 }}>
-          {syncing ? 'Sync...' : 'Synchroniser'}
+          {syncing ? 'Mise à jour…' : 'Mettre à jour'}
         </button>
       </div>
 
       {classement.length === 0 && matchs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#6b7280' }}>
           <p style={{ fontWeight: 700, color: '#374151', marginBottom: 4 }}>Aucune donnée chargée</p>
-          <p style={{ fontSize: '0.82rem' }}>Clique sur "Synchroniser" pour charger les matchs et le classement depuis monclubhouse.ffr.fr</p>
+          <p style={{ fontSize: '0.82rem' }}>Clique sur « Mettre à jour » pour charger les matchs et le classement depuis monclubhouse.ffr.fr</p>
         </div>
       ) : (<>
 
         {/* ── Prochain match ── */}
         {prochain && (
-          <div style={{ background: `linear-gradient(135deg, ${groupColor}, color-mix(in srgb, ${groupColor} 70%, #1e1b4b))`,
-            borderRadius: 14, padding: '16px 18px', marginBottom: 20, color: '#fff' }}>
-            <p style={{ margin: '0 0 8px', fontSize: '0.62rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.1em', opacity: 0.75 }}>
+          <div style={{ background: groupColor,
+            borderRadius: 14, padding: '16px 18px', marginBottom: 20, color: texteClub }}>
+            <p style={{ margin: '0 0 8px', fontSize: '0.62rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.1em', opacity: 0.85 }}>
               Prochain match{prochain.journee ? ` · J${prochain.journee}` : ''}
             </p>
             <p style={{ margin: '0 0 4px', fontSize: '1.1rem', fontWeight: 900 }}>{opponent(prochain)}</p>
@@ -84,9 +91,9 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
         )}
 
         {/* ── Classement ── */}
-        {classement.length > 0 && (
-          <div style={{ marginBottom: 24 }}>
-            <p style={{ margin: '0 0 10px', fontSize: '0.72rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Classement</p>
+        {tableaux.map(t => (
+          <div key={t.nom} style={{ marginBottom: 24 }}>
+            <p style={{ margin: '0 0 10px', fontSize: '0.75rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Classement{t.nom ? ` · ${t.nom}` : ''}</p>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem' }}>
                 <thead>
@@ -99,8 +106,8 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
                   </tr>
                 </thead>
                 <tbody>
-                  {classement.map(c => {
-                    const isOurs = notreEquipe?.equipe === c.equipe
+                  {t.lignes.map(c => {
+                    const isOurs = estNous(c.equipe)
                     return (
                       <tr key={c.equipe}
                         style={{ background: isOurs ? `color-mix(in srgb, ${groupColor} 10%, #fff)` : 'transparent',
@@ -133,7 +140,7 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
               </table>
             </div>
           </div>
-        )}
+        ))}
 
         {/* ── Résultats récents ── */}
         {resultats.length > 0 && (
@@ -169,6 +176,20 @@ export function CompetitionTab({ matchs, classement, groupColor, groupeNom, sync
                   <span style={{ flex: 1, fontWeight: 700, fontSize: '0.78rem', color: '#1f2937' }}>{opponent(m)}</span>
                   {m.heure && <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>{m.heure}</span>}
                   <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#6b7280' }}>{m.est_domicile ? 'Dom.' : m.est_domicile === false ? 'Ext.' : ''}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── Date à fixer ── */}
+        {sansDate.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <p style={{ margin: '0 0 10px', fontSize: '0.75rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '.08em', color: '#6b7280' }}>Date à fixer</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {sansDate.map(m => (
+                <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10, background: '#f9fafb', border: '1px solid #e5e7eb', fontWeight: 700, fontSize: '0.8rem', color: '#1f2937' }}>
+                  {opponent(m)} <span style={{ color: '#6b7280', fontWeight: 600 }}>{m.journee ? `· J${m.journee} ` : ''}{m.est_domicile ? '· domicile' : m.est_domicile === false ? '· extérieur' : ''}</span>
                 </div>
               ))}
             </div>

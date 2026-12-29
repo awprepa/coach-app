@@ -263,7 +263,7 @@ export default function BlessureForm({ joueurs = [], joueurId: joueurIdInit = ''
         {erreur && <p style={S.erreur} role="alert">{erreur}</p>}
 
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-          <button onClick={onClose} style={S.btnSecondary}>Annuler</button>
+          <button onClick={fermer} style={S.btnSecondary}>Annuler</button>
           <button onClick={enregistrer} disabled={saving} style={{ ...S.btnPrimary, opacity: saving ? 0.7 : 1 }}>
             {saving ? 'Enregistrement…' : episode?.a_confirmer ? 'Confirmer la blessure' : 'Enregistrer'}
           </button>

@@ -4,6 +4,7 @@ import ReactCrop from 'react-image-crop'
 import 'react-image-crop/dist/ReactCrop.css'
 import * as pdfjs from 'pdfjs-dist'
 import { supabase } from '../supabase'
+import { confirmer } from './Dialogue'
 import useEscape from '../hooks/useEscape'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.js', import.meta.url).toString()
@@ -34,17 +35,19 @@ function lireImage(file) {
  * un entraîneur). PDF ou capture : on choisit les pages, on recadre chacune,
  * et seules les images recadrées sont stockées.
  */
-export default function DocumentsEvenement({ evenementId }) {
+export default function DocumentsEvenement({ evenementId, lectureSeule = false }) {
   const [docs, setDocs] = useState([])
   const [flux, setFlux] = useState(null) // { pdf, nbPages, miniatures, choisies:Set } | { pages:[dataUrl] }
   const [aRecadrer, setARecadrer] = useState([]) // dataUrl restants à recadrer
   const [erreur, setErreur] = useState('')
   const [envoi, setEnvoi] = useState(false)
+  const [lecture, setLecture] = useState(false)
   const inputRef = useRef(null)
 
   async function charger() {
-    const { data } = await supabase.from('groupe_evenement_documents')
+    const { data, error } = await supabase.from('groupe_evenement_documents')
       .select('*').eq('evenement_id', evenementId).order('ordre')
+    if (error) { setErreur('Impossible de charger les documents.'); return }
     setDocs(data || [])
   }
   useEffect(() => { if (evenementId) charger() }, [evenementId]) // eslint-disable-line
@@ -53,7 +56,7 @@ export default function DocumentsEvenement({ evenementId }) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    setErreur('')
+    setErreur(''); setLecture(true)
     try {
       if (file.type === 'application/pdf') {
         const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise
@@ -72,7 +75,7 @@ export default function DocumentsEvenement({ evenementId }) {
     } catch (err) {
       console.error('[DocumentsEvenement]', err)
       setErreur('Impossible de lire ce fichier.')
-    }
+    } finally { setLecture(false) }
   }
 
   function basculerPage(i) {
@@ -107,8 +110,10 @@ export default function DocumentsEvenement({ evenementId }) {
   }
 
   async function supprimer(d) {
+    if (!await confirmer('Retirer ce document ?\n\nIl sera effacé définitivement.', { action: 'Retirer', danger: true })) return
+    const { error } = await supabase.from('groupe_evenement_documents').delete().eq('id', d.id)
+    if (error) { setErreur('Le document n’a pas été retiré : ' + error.message); return }
     await supabase.storage.from(BUCKET).remove([d.storage_path])
-    await supabase.from('groupe_evenement_documents').delete().eq('id', d.id)
     charger()
   }
 
@@ -116,6 +121,12 @@ export default function DocumentsEvenement({ evenementId }) {
     const ok = await enregistrer(blob)
     if (ok) setARecadrer(r => r.slice(1))
   }
+
+  if (lectureSeule) return docs.length === 0 ? null : (
+    <div style={{ ...S.liste, marginBottom: 0 }}>
+      {docs.map(d => <a key={d.id} href={d.image_url} target="_blank" rel="noreferrer" style={{ width: 140 }}><img loading="lazy" src={d.image_url} alt="Document joint, ouvrir en grand" style={S.img} /></a>)}
+    </div>
+  )
 
   return (
     <div>
@@ -125,13 +136,13 @@ export default function DocumentsEvenement({ evenementId }) {
       <div style={S.liste}>
         {docs.map(d => (
           <div key={d.id} style={S.vignette}>
-            <img loading="lazy" src={d.image_url} alt="Document joint" style={S.img} />
+            <a href={d.image_url} target="_blank" rel="noreferrer"><img loading="lazy" src={d.image_url} alt="Document joint, ouvrir en grand" style={S.img} /></a>
             <button onClick={() => supprimer(d)} style={S.suppr}>Retirer</button>
           </div>
         ))}
       </div>
       <input ref={inputRef} type="file" accept="application/pdf,image/*" onChange={choisirFichier} style={{ display: 'none' }} />
-      <button onClick={() => inputRef.current?.click()} style={S.btn}>Joindre un PDF ou une capture</button>
+      <button onClick={() => inputRef.current?.click()} disabled={lecture} style={S.btn}>{lecture ? 'Lecture du fichier…' : 'Joindre un PDF ou une capture'}</button>
       {erreur && <p style={S.err}>{erreur}</p>}
 
       {flux && createPortal(
@@ -155,13 +166,14 @@ export default function DocumentsEvenement({ evenementId }) {
 
       {aRecadrer.length > 0 && (
         <Recadrage key={aRecadrer[0].length + '-' + aRecadrer.length} src={aRecadrer[0]} reste={aRecadrer.length}
-          envoi={envoi} onValide={recadrageValide} onCancel={() => setARecadrer([])} />
+          envoi={envoi} onValide={recadrageValide} onCancel={() => setARecadrer([])}
+          onIllisible={() => { setARecadrer([]); setErreur('Ce format d’image ne s’ouvre pas ici (photo HEIC de l’iPhone ?). Enregistre-la en JPEG puis réessaie.') }} />
       )}
     </div>
   )
 }
 
-function Recadrage({ src, reste, envoi, onValide, onCancel }) {
+function Recadrage({ src, reste, envoi, onValide, onCancel, onIllisible }) {
   const imgRef = useRef(null)
   const [crop, setCrop] = useState()
   const [fait, setFait] = useState()
@@ -188,7 +200,7 @@ function Recadrage({ src, reste, envoi, onValide, onCancel }) {
       <p style={S.aide}>Tire le cadre sur la partie à garder. Sans cadre, la page entière est gardée.</p>
       <div style={{ maxHeight: '58vh', overflow: 'auto', display: 'flex', justifyContent: 'center', background: '#f3f4f6', borderRadius: 12, marginBottom: '1rem' }}>
         <ReactCrop crop={crop} onChange={c => setCrop(c)} onComplete={c => setFait(c)} minWidth={30} minHeight={30}>
-          <img ref={imgRef} src={src} alt="Page à recadrer" onLoad={auChargement} style={{ maxWidth: '100%', display: 'block' }} />
+          <img ref={imgRef} src={src} alt="Page à recadrer" onLoad={auChargement} onError={onIllisible} style={{ maxWidth: '100%', display: 'block' }} />
         </ReactCrop>
       </div>
       <Actions onCancel={onCancel} onOk={valider} okLabel={envoi ? 'Envoi…' : 'Valider ce recadrage'} okDisabled={envoi} />
@@ -219,13 +231,13 @@ function Actions({ onCancel, onOk, okLabel, okDisabled }) {
 }
 
 const S = {
-  vide: { fontSize: '.72rem', color: '#9aa1ac', fontStyle: 'italic', margin: '0 0 8px' },
+  vide: { fontSize: '.75rem', color: '#6b7280', margin: '0 0 8px' },
   liste: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   vignette: { width: 96, display: 'flex', flexDirection: 'column', gap: 4 },
   img: { width: '100%', borderRadius: 6, border: '1px solid #e0e3e8', display: 'block' },
   suppr: { background: 'none', border: 'none', color: '#b42318', fontSize: '.75rem', fontWeight: 700, cursor: 'pointer', padding: '10px 0', minHeight: 44, textAlign: 'left' },
-  btn: { background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 7, padding: '6px 12px', fontSize: '.7rem', fontWeight: 800, cursor: 'pointer' },
-  err: { fontSize: '.7rem', color: '#b42318', margin: '6px 0 0' },
+  btn: { background: '#1a1a1a', color: '#e4f816', border: 'none', borderRadius: 7, padding: '6px 12px', fontSize: '.78rem', fontWeight: 800, cursor: 'pointer' },
+  err: { fontSize: '.78rem', color: '#b42318', margin: '6px 0 0' },
   fond: { position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 },
   boite: { background: '#fff', borderRadius: 16, padding: '1.25rem', width: '100%', maxWidth: 640, maxHeight: '92vh', overflow: 'auto', boxSizing: 'border-box' },
   titre: { fontWeight: 800, fontSize: '.95rem', color: '#1a1a1a', margin: '0 0 .4rem' },
