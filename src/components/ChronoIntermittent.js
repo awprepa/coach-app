@@ -11,14 +11,21 @@ import { PLOTS, passagesPlots, formatIR, distanceNavette } from '../utils/interm
 const PREPA = 5
 
 function phasesDe(info) {
-  const ph = [{ type: 'prepa', dur: PREPA, rep: 1 }]
-  for (let r = 1; r <= info.reps; r++) {
-    ph.push({ type: 'effort', dur: info.effort, rep: r })
-    if (r < info.reps && info.recup > 0) ph.push({ type: 'recup', dur: info.recup, rep: r })
+  const ph = [{ type: 'prepa', dur: PREPA, rep: 1, serie: 1 }]
+  for (let s = 1; s <= info.series; s++) {
+    for (let r = 1; r <= info.reps; r++) {
+      ph.push({ type: 'effort', dur: info.effort, rep: r, serie: s })
+      if (r < info.reps && info.recup > 0) ph.push({ type: 'recup', dur: info.recup, rep: r, serie: s })
+    }
+    if (s < info.series) {
+      const dur = info.recupSeries || info.recup
+      if (dur > 0) ph.push({ type: 'recup', dur, rep: info.reps, serie: s, finSerie: true })
+    }
   }
   return ph
 }
 
+const enClair = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`
 const virgule = v => String(Math.round(v * 10) / 10).replace('.', ',')
 
 export default function ChronoIntermittent({ titre, info, onClose, onTermine }) {
@@ -82,9 +89,13 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
     setTimeout(SONS.depart, 3000)
   }
 
+  async function garderAllume() {
+    try { wakeRef.current = await navigator.wakeLock?.request('screen') } catch (e) { /* écran non maintenu */ }
+  }
+
   async function demarrer() {
     await initAudio()
-    try { wakeRef.current = await navigator.wakeLock?.request('screen') } catch (e) { /* écran non maintenu */ }
+    await garderAllume()
     debutRef.current = performance.now()
     precedentRef.current = 0
     setDemarre(true)
@@ -95,6 +106,14 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
     try { audioRef.current?.close() } catch (e) { /* déjà fermé */ }
   }, [])
 
+  // Le téléphone relâche l'écran allumé dès qu'on change d'appli : on le redemande au retour
+  useEffect(() => {
+    if (!demarre || fini) return
+    const retour = () => { if (document.visibilityState === 'visible') garderAllume() }
+    document.addEventListener('visibilitychange', retour)
+    return () => document.removeEventListener('visibilitychange', retour)
+  }, [demarre, fini])
+
   // Horloge
   useEffect(() => {
     if (!demarre || pause || fini) return
@@ -102,7 +121,9 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
       const ph = phases[idx]
       const t = (performance.now() - debutRef.current) / 1000
       const avant = precedentRef.current
-      const franchi = s => avant < s && t >= s
+      // Retour d'une autre appli : on se recale sans rafale de bips
+      const enRetard = t > ph.dur + 1
+      const franchi = s => !enRetard && avant < s && t >= s
       if (ph.type === 'effort') passages.forEach(p => { if (franchi(p)) SONS.plot() })
       // Décompte 3-2-1 avant chaque départ et avant la fin de l'effort
       ;[ph.dur - 3, ph.dur - 2, ph.dur - 1].forEach(s => { if (s > 0 && franchi(s)) SONS.decompte() })
@@ -114,7 +135,7 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
           return
         }
         const suivante = phases[idx + 1]
-        if (suivante.type === 'effort') SONS.depart(); else SONS.fin()
+        if (!enRetard) { if (suivante.type === 'effort') SONS.depart(); else SONS.fin() }
         debutRef.current += ph.dur * 1000
         precedentRef.current = 0
         setIdx(idx + 1); setEcoule(0)
@@ -136,7 +157,7 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
   // Recommencer l'effort de la navette en cours
   function recommencer() {
     const ph = phases[idx]
-    allerA(ph.type === 'effort' ? idx : phases.findIndex(p => p.type === 'effort' && p.rep === ph.rep))
+    allerA(ph.type === 'effort' ? idx : phases.findIndex(p => p.type === 'effort' && p.rep === ph.rep && p.serie === ph.serie))
   }
   function passer() {
     if (idx + 1 < phases.length) allerA(idx + 1)
@@ -159,11 +180,11 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
 
   let ensuite = null
   if (ph.type === 'effort') {
-    const apres = idx + 1 < phases.length ? `puis ${phases[idx + 1].dur} s de récup` : 'dernière navette'
+    const apres = idx + 1 < phases.length ? phases[idx + 1].type === 'recup' ? `puis ${enClair(phases[idx + 1].dur)} de récup` : 'puis on enchaîne' : 'dernière navette'
     ensuite = prochain != null
       ? <>Plot {couleurPlot(trajet + 1).nom} dans <b style={S.blanc}>{Math.max(0, Math.ceil(prochain - ecoule))} s</b> · {apres}</>
       : <>{apres.charAt(0).toUpperCase() + apres.slice(1)}</>
-  } else if (ph.type === 'recup') ensuite = <>Navette {ph.rep + 1} au plot <b style={S.blanc}>{couleurPlot(info.cdd + 1).nom}</b></>
+  } else if (ph.type === 'recup') ensuite = <>{ph.finSerie ? `Série ${ph.serie + 1}` : `Navette ${ph.rep + 1}`} au plot <b style={S.blanc}>{(ph.finSerie ? PLOTS.depart : couleurPlot(info.cdd + 1)).nom}</b></>
   else ensuite = <>Place-toi au plot <b style={S.blanc}>{PLOTS.depart.nom}</b></>
 
   const contenu = (
@@ -178,7 +199,7 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
       {!demarre ? (
         <div style={S.intro}>
           <div>
-            <p style={S.introNb}>{info.reps} navette{info.reps > 1 ? 's' : ''} de</p>
+            <p style={S.introNb}>{info.series > 1 ? `${info.series} séries de ` : ''}{info.reps} navette{info.reps > 1 ? 's' : ''} de</p>
             <p style={S.introFormat}>{formatIR(info.effort, info.recup)}</p>
           </div>
 
@@ -203,13 +224,13 @@ export default function ChronoIntermittent({ titre, info, onClose, onTermine }) 
       ) : fini ? (
         <div style={S.accueil}>
           <p style={S.accueilGrand}>Bloc terminé</p>
-          <p style={S.accueilSous}>{info.reps} navette{info.reps > 1 ? 's' : ''} de {formatIR(info.effort, info.recup)}.</p>
+          <p style={S.accueilSous}>{info.series > 1 ? `${info.series} séries de ` : ''}{info.reps} navette{info.reps > 1 ? 's' : ''} de {formatIR(info.effort, info.recup)}.</p>
           <button onClick={() => { onTermine?.(); onClose() }} style={S.go}>Marquer le bloc terminé</button>
           <button onClick={onClose} style={S.secondaire}>Fermer</button>
         </div>
       ) : (
         <>
-          <div style={S.rep}>{ph.type === 'prepa' ? 'Départ dans' : `Navette ${ph.rep} sur ${info.reps}`}</div>
+          <div style={S.rep}>{ph.type === 'prepa' ? 'Départ dans' : `${info.series > 1 ? `Série ${ph.serie} sur ${info.series} · ` : ''}${ph.finSerie ? 'récup entre les séries' : `Navette ${ph.rep} sur ${info.reps}`}`}</div>
           <div style={S.reps}>
             {Array.from({ length: info.reps }, (_, i) => {
               const r = i + 1

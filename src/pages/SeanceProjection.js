@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
+import { semaineDepuis } from '../utils/dates'
+import { consignesSemaine, intensiteTexte } from '../utils/progressions'
 
 // ── Utilitaires couleur ────────────────────────────────────────────────────────
 function hexToHSL(hex) {
@@ -127,7 +129,7 @@ function makeBlockColor(palette, letter) {
 // Extrait l'id d'une vidéo YouTube depuis une URL (même logique que côté client)
 function youtubeId(url) {
   if (!url) return null
-  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/)
+  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)
   return m ? m[1] : null
 }
 
@@ -147,33 +149,6 @@ function thumbFromMedia(url) {
   return yt ? `https://img.youtube.com/vi/${yt}/mqdefault.jpg` : url
 }
 
-// Même calcul que côté client (SeanceClient.js) : la semaine réelle du cycle
-// dépend de la date de début du programme, pas d'un champ fixe sur la séance.
-function getSemaineActuelle(dateDebut) {
-  if (!dateDebut) return 1
-  const debut = new Date(dateDebut)
-  const diffJours = Math.floor((new Date() - debut) / (1000 * 60 * 60 * 24))
-  return Math.max(1, Math.ceil((diffJours + 1) / 7))
-}
-
-// Valeurs effectives d'un exercice pour la semaine en cours : la progression
-// (variante, séries, reps, intensité) prime sur les valeurs par défaut —
-// exactement la logique de renderExContent côté client, dupliquée ici pour
-// que la projection affiche la bonne variante (ex: goblet squat en S1 sur un
-// cycle de squat à la barre) plutôt que le nom générique de l'exercice.
-function resolveEffectif(ex, semaineActuelle) {
-  const progActif = (ex.progressions || []).find(p =>
-    semaineActuelle >= (p.semaine_debut || 1) && semaineActuelle <= (p.semaine_fin || 999)
-  )
-  return {
-    nom: progActif?.nom_variante || ex.nom,
-    series: progActif?.series || ex.series,
-    repetitions: progActif?.repetitions || ex.repetitions,
-    valeurIntensite: progActif?.valeur_intensite || ex.valeur_intensite,
-    progActif,
-  }
-}
-
 export default function SeanceProjection() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -184,6 +159,7 @@ export default function SeanceProjection() {
   const [scale, setScale] = useState(1)
   const [variantImageMap, setVariantImageMap] = useState({}) // { nom_lower: image_url }
   const [mediaModal, setMediaModal] = useState(null) // { nom, url }
+  const [semaineChoisie, setSemaineChoisie] = useState(null) // null = semaine en cours
   const contentRef = useRef(null)
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -204,7 +180,7 @@ export default function SeanceProjection() {
     computeScale()
     window.addEventListener('resize', computeScale)
     return () => window.removeEventListener('resize', computeScale)
-  }, [loading, exercices, seance])
+  }, [loading, exercices, seance, semaineChoisie])
 
   async function load() {
     const [{ data: s }, { data: exs }] = await Promise.all([
@@ -252,12 +228,32 @@ export default function SeanceProjection() {
       <p style={{ color: 'rgba(255,255,255,0.45)', fontFamily: 'sans-serif' }}>Chargement...</p>
     </div>
   )
-  if (!seance) return null
+  if (!seance) return (
+    <div style={{ minHeight: '100vh', background: '#3d3d3d', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center', justifyContent: 'center', fontFamily: 'sans-serif' }}>
+      <p style={{ color: '#fff', margin: 0 }}>Séance introuvable.</p>
+      <button onClick={() => navigate(-1)} style={{ background: '#e4f816', color: '#1a1a1a', border: 'none', borderRadius: 10, padding: '0.6rem 1.2rem', fontWeight: 700, cursor: 'pointer' }}>Retour</button>
+    </div>
+  )
 
   // ── Semaine réelle du cycle (détermine la variante/progression affichée) ──────
   const dateDebutCycle = seance.programmes?.date_debut || seance.programmes?.created_at
   const totalSemaines = seance.programmes?.semaines
-  const semaineActuelle = Math.min(getSemaineActuelle(dateDebutCycle), totalSemaines || Infinity)
+  const semaineEnCours = Math.min(semaineDepuis(dateDebutCycle), totalSemaines || Infinity)
+  const semaineActuelle = semaineChoisie || semaineEnCours
+
+  const cardioDe = c => c?.[semaineActuelle]?.type ? c[semaineActuelle] : null
+  const cardioDebut = cardioDe(seance.cardio_debut)
+  const cardioFin = cardioDe(seance.cardio_fin)
+  const cardioBlocs = (Array.isArray(seance.cardio_blocs) ? seance.cardio_blocs : []).filter(b => b.titre || b.texte)
+  const carteCardio = (cle, titre, c) => (
+    <div key={cle} style={{ borderRadius: 8, background: '#383838', border: '1.5px solid rgba(255,255,255,0.25)', padding: '12px 16px' }}>
+      <div style={{ fontSize: '0.75rem', fontWeight: 800, letterSpacing: '1px', color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', marginBottom: 4 }}>{titre}</div>
+      <div style={{ fontSize: '1.05rem', fontWeight: 600, color: '#fff' }}>
+        {[c.type, c.duree_min && `${c.duree_min} min`, c.intensite].filter(Boolean).join(' · ')}
+      </div>
+      {(c.note || c.texte) && <div style={{ fontSize: '0.95rem', color: 'rgba(255,255,255,0.8)', marginTop: 4, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>{c.note || c.texte}</div>}
+    </div>
+  )
 
   // ── Couleurs ──────────────────────────────────────────────────────────────────
   const PRIMARY   = club?.couleur            || '#FFD600'
@@ -350,9 +346,12 @@ export default function SeanceProjection() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}>
             <div style={{ textAlign: 'right' }}>
               {dateDebutCycle && (
-                <div style={{ fontSize: '0.7rem', fontWeight: '700', color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 3 }}>
-                  Semaine {semaineActuelle}{totalSemaines ? ` / ${totalSemaines}` : ''}
-                </div>
+                <select aria-label="Semaine affichée" value={semaineActuelle} onChange={e => setSemaineChoisie(Number(e.target.value))}
+                  style={{ background: '#383838', color: '#fff', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 8, padding: '0.45rem 0.7rem', fontSize: '0.9rem', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>
+                  {Array.from({ length: totalSemaines || semaineEnCours }, (_, i) => i + 1).map(s => (
+                    <option key={s} value={s}>Semaine {s}{totalSemaines ? ` sur ${totalSemaines}` : ''}{s === semaineEnCours ? ' (en cours)' : ''}</option>
+                  ))}
+                </select>
               )}
               {seance.date && (
                 <div style={{ fontSize: '1.5rem', fontWeight: '800', color: LIGHT_COLOR }}>
@@ -362,9 +361,9 @@ export default function SeanceProjection() {
             </div>
             <button onClick={() => navigate(-1)} style={{
               background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)',
-              color: 'rgba(255,255,255,0.4)', borderRadius: 10, padding: '0.5rem 1rem',
+              color: 'rgba(255,255,255,0.85)', borderRadius: 10, padding: '0.6rem 1rem',
               cursor: 'pointer', fontSize: '0.85rem', fontWeight: '600', fontFamily: 'inherit',
-            }}>✕</button>
+            }}>Fermer</button>
           </div>
         </div>
 
@@ -374,8 +373,10 @@ export default function SeanceProjection() {
           {/* ── Programme ── */}
           <div style={{ flex: 1, minWidth: 0 }}>
 
+            {cardioDebut && <div style={{ marginBottom: 16 }}>{carteCardio('debut', 'Cardio avant séance', cardioDebut)}</div>}
+
             {/* En-têtes colonnes — une seule fois, neutres */}
-            <div style={{
+            {groups.length > 0 && <div style={{
               display: 'grid', gridTemplateColumns: COLS, gap: '8px',
               padding: '0 16px 8px 16px',
             }}>
@@ -386,7 +387,7 @@ export default function SeanceProjection() {
                   textAlign: i > 1 ? 'center' : 'left',
                 }}>{label}</span>
               ))}
-            </div>
+            </div>}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {groups.map((g, gi) => {
@@ -410,7 +411,7 @@ export default function SeanceProjection() {
 
                     {/* Lignes exercices — fond neutre, couleur en accents seulement */}
                     {g.items.map((ex, i) => {
-                      const eff = resolveEffectif(ex, semaineActuelle)
+                      const eff = consignesSemaine(ex, semaineActuelle)
                       return (
                       <div key={ex.id} style={{
                         display: 'grid', gridTemplateColumns: COLS, gap: '8px',
@@ -422,7 +423,7 @@ export default function SeanceProjection() {
                         {/* Vignette — média de la variante active si la progression en définit une,
                             jamais celui de l'exercice de base (induirait en erreur sur le mouvement à faire) */}
                         {(() => {
-                          const media = resolveExerciseMedia(ex, variantImageMap, eff.progActif)
+                          const media = resolveExerciseMedia(ex, variantImageMap, eff.prog)
                           const thumb = thumbFromMedia(media)
                           return (
                             <div role="button" tabIndex={0} onClick={() => thumb && setMediaModal({ nom: eff.nom, url: media })}
@@ -442,12 +443,13 @@ export default function SeanceProjection() {
 
                         {/* Nom — variante de la semaine en cours si une progression s'applique */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          <span style={{ fontSize: '1.05rem', fontWeight: '600', color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ fontSize: '1.05rem', fontWeight: '600', color: '#fff', lineHeight: 1.25 }}>
                             {eff.nom}
+                            {eff.prog?.detail && <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, color: 'rgba(255,255,255,0.75)' }}>{eff.prog.detail}</span>}
                           </span>
-                          {eff.progActif && (
+                          {eff.prog && (
                             <span style={{ flexShrink: 0, fontSize: '0.62rem', fontWeight: 800, color: blockColor, background: blockColor + '22', border: `1px solid ${blockColor}55`, borderRadius: 5, padding: '1px 6px' }}>
-                              {eff.progActif.label || `S${eff.progActif.semaine_debut}-${eff.progActif.semaine_fin}`}
+                              {eff.prog.label || `S${eff.prog.semaine_debut}-${eff.prog.semaine_fin}`}
                             </span>
                           )}
                         </div>
@@ -475,7 +477,7 @@ export default function SeanceProjection() {
                         {/* Intensité */}
                         <span style={{ fontSize: '0.95rem', fontWeight: '600', color: 'rgba(255,255,255,0.7)', textAlign: 'center' }}>
                           {ex.type_intensite
-                            ? `${ex.type_intensite}${eff.valeurIntensite ? ' · ' + eff.valeurIntensite : ''}`
+                            ? intensiteTexte(ex.type_intensite, eff.valeurIntensite)
                             : <span style={{ color: 'rgba(255,255,255,0.3)' }}>—</span>}
                         </span>
                       </div>
@@ -484,6 +486,8 @@ export default function SeanceProjection() {
                   </div>
                 )
               })}
+              {cardioBlocs.map((b, i) => carteCardio(`bloc${i}`, b.titre || `Bloc cardio ${i + 1}`, { texte: b.texte }))}
+              {cardioFin && carteCardio('fin', 'Cardio après séance', cardioFin)}
             </div>
           </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { PageLoading } from '../components/Skeleton'
+import { semaineDepuis } from '../utils/dates'
 
 const MAX_SEMAINES_AFFICHEES = 8
 const TAILLE_LOT_IN = 150 // un filtre .in() avec trop d'ids dépasse la limite de
@@ -21,13 +22,6 @@ async function selectEnLots(table, selectCols, colonne, valeurs, { eq } = {}) {
     return data || []
   }))
   return resultats.flat()
-}
-
-function getSemaineActuelle(dateDebut) {
-  if (!dateDebut) return 1
-  const debut = new Date(dateDebut)
-  const diffJours = Math.floor((new Date() - debut) / (1000 * 60 * 60 * 24))
-  return Math.max(1, Math.ceil((diffJours + 1) / 7))
 }
 
 function initiales(prenom, nom) {
@@ -274,7 +268,7 @@ export default function ChargesGroupes() {
     raw.clientIds.forEach(cid => {
       const p = progByClient[cid]
       if (!p) return
-      const sActuelle = Math.min(getSemaineActuelle(p.date_debut), p.semaines || 999)
+      const sActuelle = Math.min(semaineDepuis(p.date_debut), p.semaines || 999)
       if (sActuelle > semaineMax) semaineMax = sActuelle
     })
     semaineMax = Math.min(semaineMax, MAX_SEMAINES_AFFICHEES)

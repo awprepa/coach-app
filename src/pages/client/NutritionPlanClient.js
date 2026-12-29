@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../../supabase'
 import ClientBottomNav from '../../components/ClientBottomNav'
 import usePageFade from '../../hooks/usePageFade'
-import { isoLocal } from '../../utils/dates'
+import { isoLocal, joursEntre } from '../../utils/dates'
 import EnTeteClient, { boutonEnTete } from '../../components/EnTeteClient'
 import { BlocsSkeleton } from '../../components/Skeleton'
 
@@ -76,9 +76,7 @@ const fmtG = g => `${Math.round(g).toLocaleString('fr-FR')} g`
 
 function getPlanDayNumber(dateISO, plan) {
   if (!plan.date_debut) return 1
-  const debut = new Date(plan.date_debut + 'T00:00:00')
-  const target = new Date(dateISO + 'T00:00:00')
-  const diffDays = Math.floor((target - debut) / 86400000)
+  const diffDays = joursEntre(plan.date_debut, dateISO)
   if (diffDays < 0) return null
   return (diffDays % 7) + 1
 }

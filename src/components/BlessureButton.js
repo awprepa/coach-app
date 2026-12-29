@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { getCoachId, sendNotif } from '../notifs'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 
 export const ZONES = [
   { v: 'haut',    label: 'Haut du corps' },
@@ -33,7 +33,7 @@ export function parseDureeToDate(text) {
 
 export function formatRetour(dateRetour) {
   if (!dateRetour) return null
-  const j = Math.ceil((new Date(dateRetour + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000)
+  const j = joursEntre(new Date(), dateRetour)
   if (j < 0) return `Retour prévu dépassé de ${-j} jour${j < -1 ? 's' : ''}`
   if (j === 0) return 'Retour prévu aujourd\'hui'
   if (j === 1) return 'Reprend demain'

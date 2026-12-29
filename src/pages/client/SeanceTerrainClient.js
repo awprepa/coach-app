@@ -8,25 +8,19 @@ import { Jauge, RANGE_CSS } from '../../components/RpeGate'
 import { autoPlacerSeanceSurCalendrier } from '../../utils/autoPlacerSeance'
 import { getCoachId, sendNotif } from '../../notifs'
 import { isoLocal } from '../../utils/dates'
-import { lireIntermittent, passagesPlots, PLOTS, formatIR, nomIR, distanceNavette } from '../../utils/intermittents'
+import { lireIntermittent, passagesPlots, PLOTS, nomIR, seriesReps, distanceNavette } from '../../utils/intermittents'
 import { arrondiDemi } from '../../utils/courseVmi'
 import EnTeteClient from '../../components/EnTeteClient'
 import { BlocsSkeleton } from '../../components/Skeleton'
 
-function getSemaineActuelle(dateDebut) {
-  if (!dateDebut) return 1
-  const debut = new Date(dateDebut)
-  const diffJours = Math.floor((new Date() - debut) / (1000 * 60 * 60 * 24))
-  return Math.max(1, Math.ceil((diffJours + 1) / 7))
-}
-
 const virgule = v => String(Math.round(v * 10) / 10).replace('.', ',')
 const metres = v => `${virgule(arrondiDemi(v))} m`
 const milliers = v => Math.round(v).toLocaleString('fr-FR')
-// Durée d'un bloc d'intermittent (navettes × (effort + récup))
+const duree = sec => sec < 60 ? `${sec} s` : sec % 60 === 0 ? `${sec / 60} min` : `${Math.floor(sec / 60)} min ${sec % 60} s`
+// Durée d'un bloc d'intermittent (séries × navettes × (effort + récup), récup entre séries)
 const dureeBloc = i => {
-  const sec = i.reps * (i.effort + i.recup)
-  return sec % 60 === 0 ? `${sec / 60} min` : `${Math.floor(sec / 60)} min ${sec % 60} s`
+  const sec = i.series * i.reps * (i.effort + i.recup) + (i.series - 1) * i.recupSeries
+  return duree(sec)
 }
 const aDessin = s => s && (s.plots?.length > 0 || s.arrows?.length > 0)
 // Plot vers lequel mène le trajet k (1 = premier aller)
@@ -39,7 +33,7 @@ const consignesCoach = bloc => (bloc.contenu || []).filter(l => l.texte && !/% V
 // d'intermittent avec chiffres recalculés à la VMI du joueur, plots de couleurs
 // différentes, fiche détaillée, chrono, puis RPE (même jauge que les
 // entraînements de groupe), commentaire et bouton « Séance terminée ».
-export default function SeanceTerrainClient({ id, seance }) {
+export default function SeanceTerrainClient({ id, seance, semaineActuelle }) {
   const navigate = useNavigate()
   const [blocs, setBlocs] = useState([])
   const [validations, setValidations] = useState({}) // exercice_id -> true
@@ -55,7 +49,6 @@ export default function SeanceTerrainClient({ id, seance }) {
   const [detail, setDetail] = useState(null) // bloc affiché en détail
   const [chrono, setChrono] = useState(null) // bloc dont le chrono est ouvert
 
-  const semaineActuelle = getSemaineActuelle(seance?.programmes?.date_debut)
   const clientId = seance?.programmes?.client_id
 
   useEffect(() => {
@@ -155,7 +148,7 @@ export default function SeanceTerrainClient({ id, seance }) {
 
   if (loading) return <div style={S.page}><EnTeteClient retour /><BlocsSkeleton /></div>
 
-  const infos = Object.fromEntries(blocs.map(b => [b.id, lireIntermittent(b.schema, vmiJoueur)]))
+  const infos = Object.fromEntries(blocs.map(b => [b.id, lireIntermittent(b.schema, vmiJoueur, b.contenu)]))
 
   const btnTermine = (bloc) => (
     <button onClick={() => validerBloc(bloc.id, !validations[bloc.id])} style={{ ...S.btnFini, ...(validations[bloc.id] ? S.btnFiniOn : null) }}>
@@ -204,14 +197,15 @@ export default function SeanceTerrainClient({ id, seance }) {
                     <>
                       <Cases items={[
                         [`${distanceNavette(info)} en ${info.effort}″`, info.cdd > 0 ? 'entre les 2 plots' : 'en ligne droite', true],
-                        [`${info.reps} × ${formatIR(info.effort, info.recup)}`, `${dureeBloc(info)} au total`],
+                        [seriesReps(info), `${dureeBloc(info)} au total`],
                         info.vitesse && [`${virgule(info.vitesse * 3.6)} km/h`, 'ton allure'],
                       ]} />
                       <button onClick={() => setDetail(bloc)} style={S.miniBtn} aria-label="Voir le détail du bloc">
                         <MiniNavette ligne={info.ligne} cdd={info.cdd} />
                       </button>
                       <p style={S.repere}>
-                        <b>{info.reps} navette{info.reps > 1 ? 's' : ''}</b> : {info.effort}″ de course, {info.recup}″ de récup.
+                        <b>{info.series > 1 ? `${info.series} séries de ` : ''}{info.reps} navette{info.reps > 1 ? 's' : ''}</b> : {info.effort}″ de course, {info.recup}″ de récup.
+                        {info.recupSeries > 0 && ` ${duree(info.recupSeries)} entre les séries.`}
                       </p>
                     </>
                   ) : (
@@ -400,8 +394,9 @@ function DetailBloc({ bloc, info, onClose, onChrono }) {
           <div style={S.section}>
             <p style={S.sectionTitre}>Au total</p>
             <Cases marge={0} items={[
-              [`${info.reps} navette${info.reps > 1 ? 's' : ''}`, `${dureeBloc(info)} au total`],
-              [info.total != null ? `${milliers(info.total * info.reps)} m` : '—', 'de course'],
+              [`${info.series > 1 ? `${info.series} × ` : ''}${info.reps} navette${info.reps > 1 ? 's' : ''}`, `${dureeBloc(info)} au total`],
+              [info.total != null ? `${milliers(info.total * info.reps * info.series)} m` : '—', 'de course'],
+              info.recupSeries > 0 && [duree(info.recupSeries), 'entre les séries'],
               info.vitesse && [`${virgule(info.vitesse * 3.6)} km/h`, 'ton allure'],
               info.vmi && [`${virgule(info.vmi)} km/h`, 'ta VMI'],
             ]} />

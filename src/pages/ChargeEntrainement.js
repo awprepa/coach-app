@@ -2,7 +2,7 @@ import { Fragment, useState, useEffect, useCallback } from 'react'
 import { supabase } from '../supabase'
 import { sendNotif } from '../notifs'
 import ClientPicker from '../components/ClientPicker'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, semaineDepuis } from '../utils/dates'
 
 // Références scientifiques :
 // - ACWR (Acute:Chronic Workload Ratio) — Gabbett TJ (2016) : zone optimale 0.8–1.3
@@ -540,7 +540,7 @@ export default function ChargeEntrainement() {
                   const currentSem = lastRow.date_debut
                     ? Math.min(
                         lastRow.prog_semaines || 99,
-                        Math.max(1, Math.floor((Date.now() - new Date(lastRow.date_debut + 'T00:00:00')) / (7 * 86400000)) + 1)
+                        semaineDepuis(lastRow.date_debut)
                       )
                     : null
                   return <>
@@ -991,7 +991,7 @@ async function loadExerciseWeights(cid, progId = null) {
   // Semaine en cours du cycle : sa colonne s'affiche même vide, comme toute semaine
   // sautée, pour voir d'un coup d'œil ce qui n'a pas été fait
   const semEnCours = prog.date_debut
-    ? Math.min(totalSemaines, Math.floor((Date.now() - new Date(prog.date_debut + 'T00:00:00')) / (7 * 86400000)) + 1)
+    ? Math.min(totalSemaines, semaineDepuis(prog.date_debut))
     : null
   const derniere = Math.max(lastWeek, semEnCours || 0)
   const semaines = Array.from({ length: derniere }, (_, i) => i + 1)

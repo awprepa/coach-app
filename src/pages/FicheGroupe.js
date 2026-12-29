@@ -11,7 +11,7 @@ import GroupeBlessuresView from '../components/GroupeBlessuresView'
 import GroupeClassementView from '../components/GroupeClassementView'
 import ClubEquipes from '../components/ClubEquipes'
 import Icon from '../components/Icon'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 import { rangerParPoste } from '../utils/rangerParPoste'
 import { MESSAGE_RETRAIT, retirerDuGroupe } from '../utils/effectif'
 import { lireSeancesProgramme, mettreAJourCopieGroupe, remplirNouveauProgramme } from '../utils/cyclesModeles'
@@ -824,9 +824,7 @@ export default function FicheGroupe() {
   // ── Helpers ────────────────────────────────────────────────────────────────
   function subInfo(date_fin) {
     if (!date_fin) return null
-    const today = new Date(); today.setHours(0,0,0,0)
-    const fin = new Date(date_fin + 'T00:00:00')
-    const days = Math.ceil((fin - today) / 86400000)
+    const days = joursEntre(new Date(), date_fin)
     if (days < 0)  return { color: '#6b7280', bg: '#f3f4f6', label: 'Expiré' }
     if (days <= 7) return { color: '#dc2626', bg: '#fef2f2', label: `${days}j` }
     if (days <= 30)return { color: '#d97706', bg: '#fffbeb', label: `${days}j` }

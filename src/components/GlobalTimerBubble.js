@@ -10,7 +10,7 @@ function fmt(secs) {
 }
 
 export default function GlobalTimerBubble() {
-  const { timerSecs, timerTotal, isRunning, isDone, seanceId, stopTimer } = useTimer()
+  const { timerSecs, timerTotal, isRunning, isDone, lien, stopTimer } = useTimer()
   const navigate = useNavigate()
 
   if (!isRunning && !isDone) return null
@@ -19,7 +19,7 @@ export default function GlobalTimerBubble() {
 
   return (
     <div
-      onClick={() => seanceId && navigate(`/client/seance/${seanceId}`)}
+      onClick={() => lien && lien !== window.location.pathname + window.location.search && navigate(lien)}
       role="timer" aria-live="off"
       style={{
         position: 'fixed',
@@ -33,7 +33,7 @@ export default function GlobalTimerBubble() {
         alignItems: 'center',
         gap: 10,
         boxShadow: T.shadow.float,
-        cursor: seanceId ? 'pointer' : 'default',
+        cursor: lien ? 'pointer' : 'default',
         userSelect: 'none',
         fontFamily: T.font.body,
       }}

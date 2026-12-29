@@ -4,7 +4,7 @@ import { estParti, membresDuGroupe } from '../utils/effectif'
 import { formatRetour } from './BlessureButton'
 import BlessureForm, { TYPES_LESION, GRAVITES } from './BlessureForm'
 import Icon from './Icon'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 
 const GRAVITE_COLOR = { grade_1: '#d97706', grade_2: '#dc2626', grade_3: '#991b1b' }
 const NIVEAUX = [
@@ -61,7 +61,7 @@ function timelineFor(episode, protocoles) {
 }
 function joursDepuis(dateStr) {
   if (!dateStr) return 0
-  return Math.max(0, Math.round((new Date() - new Date(dateStr + 'T00:00:00')) / 86400000))
+  return Math.max(0, joursEntre(dateStr))
 }
 // Fin d'un épisode : date de fin réelle ; à défaut, s'il est clôturé (statut ok),
 // le jour de sa dernière mise à jour ; sinon il est toujours en cours.
@@ -95,7 +95,7 @@ function metaLesion(ep) {
 }
 function joursAvantRetour(ep) {
   if (!ep.date_retour_prevue) return null
-  return Math.ceil((new Date(ep.date_retour_prevue + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000)
+  return joursEntre(new Date(), ep.date_retour_prevue)
 }
 
 // Page "Suivi blessures" d'un groupe : blessés actuels avec palier de reprise,
@@ -179,7 +179,7 @@ export default function GroupeBlessuresView({ groupeId, accent }) {
     const dureeMoyenne = allEpisodes.length ? Math.round(joursCumules / allEpisodes.length) : 0
     const retourProche = currentCases.filter(({ ep }) => {
       if (!ep.date_retour_prevue) return false
-      const j = Math.ceil((new Date(ep.date_retour_prevue + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000)
+      const j = joursEntre(new Date(), ep.date_retour_prevue)
       return j >= 0 && j <= 7
     }).length
     // Récidive = même joueur, même zone, plus d'un épisode

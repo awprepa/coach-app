@@ -1,4 +1,4 @@
-import { echelleDe, REGLAGES_DEFAUT, arrondiDemi, metresFleche } from './courseVmi'
+import { echelleDe, REGLAGES_DEFAUT, arrondiDemi, analyser, calculer, metresFleche } from './courseVmi'
 
 // Intermittents prédéfinis (30-30, 15-15…) : à partir du format, du nombre de
 // changements de direction (des demi-tours, en navette entre 2 plots), de
@@ -59,7 +59,7 @@ export function libelleIntermittent({ effort, recup, cdd, intensite, reps, serie
 }
 
 // Schéma : 2 plots, une flèche par ligne, sens alterné (demi-tours)
-export function genererSchema({ effort, recup, cdd, intensite, vmi, reps, surface = 'gazon' }, ligne) {
+export function genererSchema({ effort, recup, cdd, intensite, vmi, reps, series, recupSeries, surface = 'gazon' }, ligne) {
   const e = echelleDe(surface)
   const L = ligne * e
   let taille
@@ -86,39 +86,57 @@ export function genererSchema({ effort, recup, cdd, intensite, vmi, reps, surfac
     plots: [p1, p2],
     arrows,
     zones: [],
-    course: { effort, intensite, reps: reps || null, recup, vmi },
+    course: { effort, intensite, reps: reps || null, recup, vmi, ...(series > 1 ? { series, recupSeries: recupSeries || 0 } : {}) },
   }
 }
 
-// Lecture côté joueur d'un bloc réglé à la VMI. Navette (2 plots) : distance
-// recalculée avec la VMI du schéma, sinon celle du joueur, sinon mesurée sur
-// le dessin. `tTrajet` : secondes de course par trajet (demi-tours déduits).
-export function lireIntermittent(schema, vmiJoueur) {
+// Séries d'un bloc créé avant qu'elles soient rangées dans le schéma : elles ne
+// sont que dans la ligne générée (« 3 × 10 × 30″/30″ à … », repos « r = 3' »)
+function seriesDuTexte(contenu) {
+  for (const l of contenu || []) {
+    const m = /^(\d+) × \d+ × \d+[″"]\/\d+[″"]/.exec(l.texte || '')
+    if (m) return { series: Number(m[1]), recupSeries: parseFloat((/r = ([\d.,]+)/.exec(l.repos || '')?.[1] || '0').replace(',', '.')) }
+  }
+  return null
+}
+
+// Lecture côté joueur d'un bloc réglé à la VMI. Navette (2 plots) : distances
+// du dessin du coach ; s'il n'a pas fixé de VMI, le dessin est mis à l'échelle
+// de celle du joueur. `tTrajet` : secondes de course par trajet (temps perdus déduits).
+export function lireIntermittent(schema, vmiJoueur, contenu) {
   const c = schema?.course
   if (!(c?.effort > 0)) return null
   const arrows = schema.arrows || []
   const navette = (schema.plots || []).length === 2 && arrows.length > 0
   const cdd = navette ? arrows.length - 1 : 0
-  const surface = schema.surface === 'vierge' ? 'vierge' : 'gazon'
   const vmi = c.vmi || vmiJoueur || null
-  let ligne = null, vitesse = null
-  if (navette && vmi) {
-    const r = calculerIntermittent({ effort: c.effort, cdd, intensite: c.intensite, vmi, surface })
-    if (!r.erreur) { ligne = r.ligne; vitesse = r.vitesse }
+  const { perteTotale } = analyser(schema)
+  const tCourse = Math.max(c.effort - perteTotale, 0)
+  let ligne = null, total = null, vitesse = null
+  if (navette) {
+    const r = !c.vmi && vmiJoueur ? calculer(schema, { vmi: vmiJoueur, effort: c.effort, intensite: c.intensite }) : null
+    const k = r?.k || 1
+    ligne = metresFleche(arrows[0], schema.surface) * k
+    total = arrows.reduce((s, a) => s + metresFleche(a, schema.surface), 0) * k
+    if (vmi && tCourse > 0) vitesse = total / tCourse
   }
-  if (navette && ligne == null) ligne = metresFleche(arrows[0], surface)
+  const { series, recupSeries } = c.series ? c : seriesDuTexte(contenu) || {}
   return {
     effort: c.effort, recup: c.recup || 0, reps: c.reps || 1, intensite: c.intensite || 100,
-    navette, cdd, ligne, vitesse, vmi,
-    total: ligne != null ? ligne * (cdd + 1) : null,
-    tTrajet: (c.effort - cdd * REGLAGES_DEFAUT.cdd180) / (cdd + 1),
+    series: series > 1 ? series : 1, recupSeries: series > 1 ? Math.round((recupSeries || 0) * 60) : 0, // s
+    navette, cdd, ligne, vitesse, vmi, total,
+    tTrajet: tCourse / (cdd + 1),
+    tDemiTour: cdd > 0 ? perteTotale / cdd : 0,
   }
 }
 
 // Instants (s depuis le début de l'effort) où le joueur passe chaque plot de demi-tour
-export function passagesPlots({ cdd, tTrajet }) {
-  return Array.from({ length: cdd }, (_, i) => (i + 1) * tTrajet + i * REGLAGES_DEFAUT.cdd180)
+export function passagesPlots({ cdd, tTrajet, tDemiTour }) {
+  return Array.from({ length: cdd }, (_, i) => (i + 1) * tTrajet + i * tDemiTour)
 }
+
+// « 3 × 10 × 30″/30″ »
+export const seriesReps = i => `${i.series > 1 ? `${i.series} × ` : ''}${i.reps} × ${formatIR(i.effort, i.recup)}`
 
 // « 13,5 m aller-retour × 2 » : les trajets d'une navette, dits simplement
 export function distanceNavette(i) {

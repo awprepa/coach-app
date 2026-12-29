@@ -7,7 +7,7 @@ import FilNotifications, { LogoGroupe } from '../components/FilNotifications'
 import AgendaSemaine, { LogoMini } from '../components/AgendaSemaine'
 import SuiviClients, { ResumeEquipes } from '../components/SuiviClients'
 import Icon from '../components/Icon'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 import { idsAvecProgrammePerso } from '../utils/programmePerso'
 
 // Tableau de bord coach, sur une seule page :
@@ -132,11 +132,11 @@ export default function Dashboard() {
   const expirations = clientsActifs.filter(c => {
     if (!c.date_fin) return false
     const fin = new Date(c.date_fin + 'T00:00:00')
-    const days = Math.ceil((fin - todayDate) / (1000 * 60 * 60 * 24))
+    const days = joursEntre(todayDate, fin)
     return days >= 0 && days <= 7
   }).map(c => {
     const fin = new Date(c.date_fin + 'T00:00:00')
-    return { ...c, daysLeft: Math.ceil((fin - todayDate) / (1000 * 60 * 60 * 24)) }
+    return { ...c, daysLeft: joursEntre(todayDate, fin) }
   })
 
   // Programmes se terminant dans les 7 prochains jours (client actif uniquement)
@@ -145,12 +145,12 @@ export default function Dashboard() {
     if (!clientsActifs.find(c => c.id === p.client_id)) return false
     const fin = new Date(p.date_debut + 'T00:00:00')
     fin.setDate(fin.getDate() + p.semaines * 7)
-    const days = Math.ceil((fin - todayDate) / (1000 * 60 * 60 * 24))
+    const days = joursEntre(todayDate, fin)
     return days >= 0 && days <= 7
   }).map(p => {
     const fin = new Date(p.date_debut + 'T00:00:00')
     fin.setDate(fin.getDate() + p.semaines * 7)
-    const daysLeft = Math.ceil((fin - todayDate) / (1000 * 60 * 60 * 24))
+    const daysLeft = joursEntre(todayDate, fin)
     const client = clientsActifs.find(c => c.id === p.client_id)
     return { ...p, daysLeft, clientNom: `${client.prenom} ${client.nom}`, clientId: p.client_id }
   })

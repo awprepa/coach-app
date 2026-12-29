@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '../supabase'
 import { getCoachId, sendNotif } from '../notifs'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 import Icon from './Icon'
 import T from '../theme/tokens'
 import { fmtAllure, fmtDistance, fmtDuree, lireFichierCourse } from '../utils/fichierCourse'
@@ -67,8 +67,7 @@ function getCycleWeek(date, programmeDebut, programmeSemaines) {
   const debut = new Date(programmeDebut + 'T00:00:00')
   const debutDay = debut.getDay()
   debut.setDate(debut.getDate() + (debutDay === 0 ? -6 : 1 - debutDay))
-  const d = new Date(date); d.setHours(0, 0, 0, 0)
-  const diff = Math.floor((d - debut) / (1000 * 60 * 60 * 24))
+  const diff = joursEntre(debut, date)
   if (diff < 0) return null
   const w = Math.floor(diff / 7) + 1
   return w > programmeSemaines ? null : w

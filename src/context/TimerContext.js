@@ -7,14 +7,13 @@ export function TimerProvider({ children }) {
   const [timerEndsAt, setTimerEndsAt] = useState(null) // timestamp ms
   const [timerTotal, setTimerTotal]   = useState(0)    // durée initiale (s)
   const [timerSecs, setTimerSecs]     = useState(0)    // restant (s)
-  const [seanceId, setSeanceId]       = useState(null)
+  const [lien, setLien]               = useState(null) // page de la séance, semaine comprise
   const [clientIdRef] = useState({ current: null })    // ref mutable pour annulation
 
   const intervalRef    = useRef(null)
-  const seanceIdRef    = useRef(null)
   const timerPushIdRef = useRef(null)  // id de la ligne timer_pushes en cours
 
-  async function startTimer(secs, cId, sId) {
+  async function startTimer(secs, cId, sId, lienSeance = `/client/seance/${sId}`) {
     clearInterval(intervalRef.current)
     // Annuler toute push serveur précédente pour ce client/séance
     if (timerPushIdRef.current) {
@@ -24,11 +23,10 @@ export function TimerProvider({ children }) {
 
     const endsAt = Date.now() + secs * 1000
     clientIdRef.current = cId
-    seanceIdRef.current = sId
     setTimerEndsAt(endsAt)
     setTimerTotal(secs)
     setTimerSecs(secs)
-    setSeanceId(sId)
+    setLien(lienSeance)
 
     // ── Push serveur (fiable même si iOS tue l'app) ───────────────────────
     // Une Edge Function cron lit cette table toutes les minutes et envoie la push
@@ -40,7 +38,7 @@ export function TimerProvider({ children }) {
         send_at:   sendAt,
         titre:     'Récupération terminée',
         corps:     "C'est reparti !",
-        lien:      `/client/seance/${sId}`,
+        lien:      lienSeance,
       }).select('id').single().then(({ data }) => {
         if (data?.id) timerPushIdRef.current = data.id
       })
@@ -94,7 +92,7 @@ export function TimerProvider({ children }) {
   const isDone    = timerEndsAt !== null && timerSecs === 0
 
   return (
-    <TimerCtx.Provider value={{ timerSecs, timerTotal, isRunning, isDone, seanceId, startTimer, stopTimer }}>
+    <TimerCtx.Provider value={{ timerSecs, timerTotal, isRunning, isDone, lien, startTimer, stopTimer }}>
       {children}
     </TimerCtx.Provider>
   )

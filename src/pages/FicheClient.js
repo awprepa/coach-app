@@ -15,7 +15,7 @@ import NotesSeancesClient from '../components/NotesSeancesClient'
 import TestsClientPanel from '../components/TestsClientPanel'
 import ClientListSidebar from '../components/ClientListSidebar'
 import { ensureJoueurId, getActiveBlessure, ZONES, NIVEAUX, formatRetour } from '../components/BlessureButton'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre, semaineDepuis } from '../utils/dates'
 import { inviterClient } from '../utils/inviterClient'
 import { lireSeancesProgramme, remplirNouveauProgramme } from '../utils/cyclesModeles'
 import { toutesLesLignes } from '../utils/toutesLesLignes'
@@ -438,7 +438,7 @@ export default function FicheClient() {
 
     function getDayNum(dateISO) {
       if (!plan.date_debut) return 1
-      const diff = Math.floor((new Date(dateISO + 'T00:00:00') - new Date(plan.date_debut + 'T00:00:00')) / 86400000)
+      const diff = joursEntre(plan.date_debut, dateISO)
       if (diff < 0) return null
       return (diff % 7) + 1
     }
@@ -899,7 +899,7 @@ export default function FicheClient() {
           })
         const cycleActif = vraisActifs[0]
         const semaineActuelle = cycleActif?.date_debut
-          ? Math.min(cycleActif.semaines, Math.max(1, Math.floor((todayD - new Date(cycleActif.date_debut + 'T00:00:00')) / (7 * 86400000)) + 1))
+          ? Math.min(cycleActif.semaines, semaineDepuis(cycleActif.date_debut))
           : null
         const todayISO = isoLocal(todayD)
         const latestW = wellness[0]

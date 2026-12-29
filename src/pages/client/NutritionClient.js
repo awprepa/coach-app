@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabase'
 import ClientBottomNav from '../../components/ClientBottomNav'
 import usePageFade from '../../hooks/usePageFade'
-import { isoLocal } from '../../utils/dates'
+import { isoLocal, joursEntre } from '../../utils/dates'
 import EnTeteClient, { boutonEnTete } from '../../components/EnTeteClient'
 import { BlocsSkeleton } from '../../components/Skeleton'
 import { useAuRetourOnglet } from '../../context/OngletContext'
@@ -26,7 +26,7 @@ const REPAS_ORDRE = ['petit_dej', 'dejeuner', 'collation', 'collation_2', 'diner
 // Jour du plan (cycle de 7 jours depuis sa date de début)
 function numeroJourPlan(dateISO, plan) {
   if (!plan?.date_debut) return 1
-  const diff = Math.floor((new Date(dateISO + 'T00:00:00') - new Date(plan.date_debut + 'T00:00:00')) / 86400000)
+  const diff = joursEntre(plan.date_debut, dateISO)
   return diff < 0 ? null : (diff % 7) + 1
 }
 const MACROS = [

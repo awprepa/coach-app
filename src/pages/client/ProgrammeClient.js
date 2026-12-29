@@ -8,13 +8,10 @@ import T from '../../theme/tokens'
 import EnTeteClient from '../../components/EnTeteClient'
 import useEtatMemorise from '../../hooks/useEtatMemorise'
 import { useAuRetourOnglet } from '../../context/OngletContext'
+import { semaineDepuis } from '../../utils/dates'
 
 function getSemaineActuelle(dateDebut, totalSemaines) {
-  const debut = new Date(dateDebut)
-  const aujourd_hui = new Date()
-  const diffJours = Math.floor((aujourd_hui - debut) / (1000 * 60 * 60 * 24))
-  const semaine = Math.ceil((diffJours + 1) / 7)
-  return Math.min(Math.max(semaine, 1), totalSemaines)
+  return Math.min(semaineDepuis(dateDebut), totalSemaines)
 }
 
 export default function ProgrammeClient(props) {
@@ -51,16 +48,23 @@ export default function ProgrammeClient(props) {
 
     const { data: seancesData, error: errSeances } = await supabase
       .from('seances')
-      .select('id, nom, ordre, type, exercices(charges(semaine)), rpe_seances(semaine, rpe_reel)')
+      .select('id, nom, ordre, type, exercices(id), rpe_seances(semaine, rpe_reel)')
       .eq('programme_id', id)
       .order('ordre', { ascending: true })
     if (errSeances) { console.error(errSeances); setLoading(false); return }
 
     setSeances(seancesData)
 
+    // Faite = séries ou blocs validés par le joueur (les charges prévues par le coach ne comptent pas)
+    const exIds = seancesData.flatMap(s => s.exercices.map(ex => ex.id))
+    const [{ data: series }, { data: blocs }] = exIds.length ? await Promise.all([
+      supabase.from('serie_tracking').select('exercice_id').in('exercice_id', exIds).eq('semaine', semaine).eq('is_done', true).lt('serie', 1000),
+      supabase.from('bloc_terrain_validations').select('exercice_id').in('exercice_id', exIds).eq('semaine', semaine).eq('valide', true),
+    ]) : [{ data: [] }, { data: [] }]
+    const faits = new Set([...(series || []), ...(blocs || [])].map(r => r.exercice_id))
     const renseignees = {}
     seancesData.forEach(s => {
-      const aCharge = s.exercices.some(ex => ex.charges.some(c => c.semaine === semaine))
+      const aCharge = s.exercices.some(ex => faits.has(ex.id))
       const aRpe = s.rpe_seances.some(r => r.semaine === semaine && r.rpe_reel != null)
       renseignees[s.id] = aCharge || aRpe
     })

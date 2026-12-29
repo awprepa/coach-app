@@ -392,6 +392,13 @@ function WithNav({ children }) {
   )
 }
 
+// Une séance (ou une semaine) = une page neuve : sans clé, passer d'une séance à
+// l'autre gardait l'ancienne à l'écran, et la saisie partait dans la mauvaise
+function ParSeance({ Page }) {
+  const { pathname, search } = useLocation()
+  return <Page key={pathname + search} />
+}
+
 function WithNotifs({ children }) {
   // NotifProvider : un seul pour toute l'app (dans App), partagé avec les onglets
   return <WellnessGate><ProfilJoueurGate><RpeGate>{children}</RpeGate></ProfilJoueurGate></WellnessGate>
@@ -626,7 +633,7 @@ function App() {
               {/* ancienne adresse, encore présente dans des notifications déjà envoyées */}
               <Route path="/client/programme"            element={<Navigate to="/client/mon-programme" replace />} />
               <Route path="/client/programme/:id"        element={<WithNotifs><ProgrammeClient /></WithNotifs>} />
-              <Route path="/client/seance/:id"           element={<WithNotifs><SeanceClient /></WithNotifs>} />
+              <Route path="/client/seance/:id"           element={<WithNotifs><ParSeance Page={SeanceClient} /></WithNotifs>} />
               <Route path="/client/tests"                element={<WithNotifs><TestsClient /></WithNotifs>} />
               <Route path="/client/wellness"             element={<WithNotifs><WellnessClient /></WithNotifs>} />
               <Route path="/client/bilan"                element={<WithNotifs><BilanMois /></WithNotifs>} />
@@ -674,7 +681,7 @@ function App() {
               <Route path="/client/:id/nouveau-programme" element={<WithNav><NouveauProgramme /></WithNav>} />
               <Route path="/client/:id/import-excel"     element={<WithNav><ImportClientExcel /></WithNav>} />
               <Route path="/programme/:id"               element={<WithNav><Programme /></WithNav>} />
-              <Route path="/seance/:id"                  element={<WithNav><Seance /></WithNav>} />
+              <Route path="/seance/:id"                  element={<WithNav><ParSeance Page={Seance} /></WithNav>} />
               <Route path="/seance/:id/projection"       element={<SeanceProjection />} />
               <Route path="/bibliotheque"                element={<WithNav><Bibliotheque /></WithNav>} />
               <Route path="/bibliotheque/schemas/nouveau" element={<WithNav><SchemaTypePage /></WithNav>} />

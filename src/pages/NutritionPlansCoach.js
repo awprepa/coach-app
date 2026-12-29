@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 import AdherenceSemaines from '../components/AdherenceSemaines'
 import { chargerPlanComplet, dupliquerPlan, datesActivation } from '../utils/plansNutrition'
 
@@ -33,9 +33,7 @@ function formatShort(iso) {
 
 function getPlanDayNumber(dateISO, plan) {
   if (!plan?.date_debut) return 1
-  const debut  = new Date(plan.date_debut + 'T00:00:00')
-  const target = new Date(dateISO + 'T00:00:00')
-  const diff   = Math.floor((target - debut) / 86400000)
+  const diff = joursEntre(plan.date_debut, dateISO)
   if (diff < 0) return null
   return (diff % 7) + 1
 }

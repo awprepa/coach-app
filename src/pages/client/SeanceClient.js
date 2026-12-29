@@ -14,19 +14,14 @@ import XpBulle, { useXpBulle } from '../../components/XpBulle'
 import { useAutoRefresh } from '../../hooks/useAutoRefresh'
 import { autoPlacerSeanceSurCalendrier } from '../../utils/autoPlacerSeance'
 import SeanceTerrainClient from './SeanceTerrainClient'
-import { isoLocal } from '../../utils/dates'
+import { isoLocal, joursEntre, semaineDepuis } from '../../utils/dates'
+import { consignesSemaine, intensiteLisible, nbSeriesSemaine } from '../../utils/progressions'
 import { testPourExercice, cleTest } from '../../utils/testsMax'
 import EnTeteClient from '../../components/EnTeteClient'
 
 // Test max demandé par le coach : échauffement progressif avant les essais à 1 rep
 const ECHAUFF_MAX = [{ reps: 5, pct: 50 }, { reps: 3, pct: 70 }, { reps: 2, pct: 80 }, { reps: 1, pct: 90 }]
 const kgFr = v => String(v).replace('.', ',')
-
-function getSemaineActuelle(dateDebut) {
-  const debut = new Date(dateDebut)
-  const diffJours = Math.floor((new Date() - debut) / (1000 * 60 * 60 * 24))
-  return Math.max(1, Math.ceil((diffJours + 1) / 7))
-}
 
 // Semaine du cycle correspondant à une date de calendrier donnée — même
 // logique que getCycleWeek dans Calendrier.js (dupliquée ici volontairement,
@@ -37,8 +32,7 @@ function getCycleWeekForDate(date, programmeDebut, programmeSemaines) {
   const debut = new Date(programmeDebut + 'T00:00:00')
   const debutDay = debut.getDay()
   debut.setDate(debut.getDate() + (debutDay === 0 ? -6 : 1 - debutDay))
-  const d = new Date(date); d.setHours(0, 0, 0, 0)
-  const diff = Math.floor((d - debut) / (1000 * 60 * 60 * 24))
+  const diff = joursEntre(debut, date)
   if (diff < 0) return null
   const w = Math.floor(diff / 7) + 1
   return w > programmeSemaines ? null : w
@@ -292,9 +286,7 @@ export default function SeanceClient() {
           const letter = ex.code?.match(/^([A-Za-z]+)/)?.[1]
           if (!letter) return
           const group = exercices.filter(e => e.code?.match(/^([A-Za-z]+)/)?.[1] === letter)
-          const expectedN = group.length > 1
-            ? Math.max(...group.map(m => Math.max(parseInt(m.series) || 0, 1)))
-            : Math.max(parseInt(ex.series) || 0, 1)
+          const expectedN = nbSeriesSemaine(group, sem)
           const allDone = group.every(e => {
             const exRows = rows.filter(r => r.exercice_id === e.id && r.serie < 1000)
             return exRows.length >= expectedN && exRows.every(r => r.is_done)
@@ -440,7 +432,7 @@ export default function SeanceClient() {
     setSemaines(total)
     const dateDebut = data.programmes.date_debut || data.programmes.created_at
     const paramSemaine = parseInt(searchParams.get('semaine'))
-    const semaineNaturelle = dateDebut ? getSemaineActuelle(dateDebut) : 1
+    const semaineNaturelle = dateDebut ? semaineDepuis(dateDebut) : 1
     let semAct = (paramSemaine >= 1) ? paramSemaine : semaineNaturelle
     if (dateDebut) setSemaineActuelle(semAct)
     setRattrapageDeSemaine((paramSemaine >= 1 && paramSemaine !== semaineNaturelle) ? semaineNaturelle : null)
@@ -532,7 +524,7 @@ export default function SeanceClient() {
     })
     setCharges(map)
 
-    let sem = semAct ?? (dateDebut ? getSemaineActuelle(dateDebut) : 1)
+    let sem = semAct ?? (dateDebut ? semaineDepuis(dateDebut) : 1)
     const exIds = data.map(e => e.id)
     const maxMap = {}
     if (exIds.length) {
@@ -575,9 +567,9 @@ export default function SeanceClient() {
     data.forEach(ex => {
       const letter = ex.code?.match(/^([A-Za-z]+)/)?.[1]
       const group = letter ? groupMap[letter] : [ex]
-      const n = group.length > 1
-        ? Math.max(...group.map(e => Math.max(parseInt(e.series) || 0, 1)))
-        : Math.max(parseInt(ex.series) || 0, 1)
+      // Séries prévues cette semaine, sans cacher une série déjà validée au-delà
+      const n = Math.max(nbSeriesSemaine(group, sem),
+        ...rows.filter(r => r.exercice_id === ex.id && r.serie < 1000 && (r.is_done || r.valide)).map(r => r.serie))
       if (maxMap[ex.id]) {
         // Test max : les séries sont les essais à 1 rep (série 1, 2, 3…)
         const essais = rows.filter(r => r.exercice_id === ex.id && r.serie < 1000).sort((a, b) => a.serie - b.serie)
@@ -933,7 +925,7 @@ export default function SeanceClient() {
 
   async function lancerTimer(secs) {
     const { data: { session } } = await supabase.auth.getSession()
-    startTimer(secs, session?.user?.id || null, id)
+    startTimer(secs, session?.user?.id || null, id, window.location.pathname + window.location.search)
   }
 
   function updateTrackingField(exId, serieIdx, field, value) {
@@ -1103,7 +1095,7 @@ export default function SeanceClient() {
     const { error } = await supabase.from('serie_tracking').upsert({
       exercice_id: exId, semaine: semaineActuelle, serie: serieIdx + 1,
       poids: serie.poids || null,
-      reps_reelles: serie.reps_reelles ? parseInt(serie.reps_reelles) : parseTargetReps(exoSSF?.repetitions),
+      reps_reelles: serie.reps_reelles ? parseInt(serie.reps_reelles) : parseTargetReps(consignesSemaine(exoSSF, semaineActuelle).repetitions),
     }, { onConflict: 'exercice_id,semaine,serie' })
     if (error) { console.error('[saveSerieField]', error.message); return }  // pas de flash « sauvegardé » si échec réel
     flashSaved()
@@ -1520,7 +1512,7 @@ export default function SeanceClient() {
 
   if (loading) return <PageLoading entete />
   if (!seance) return <div style={S.centered}><p style={{ color: '#888' }}>Séance introuvable.</p></div>
-  if (seance.type === 'terrain') return <SeanceTerrainClient id={id} seance={seance} />
+  if (seance.type === 'terrain') return <SeanceTerrainClient id={id} seance={seance} semaineActuelle={semaineActuelle} />
 
   const cols = Array.from({ length: semaines }, (_, i) => i + 1)
   const graphData = cols.map(s => ({
@@ -1544,9 +1536,9 @@ export default function SeanceClient() {
   // Résumé d'un bloc terminé (ex: "4×6 · 80 kg")
   function blocSummary(groupItems) {
     const ex = groupItems[0]
-    const progActif = (ex.progressions || []).find(p => semaineActuelle >= (p.semaine_debut || 1) && semaineActuelle <= (p.semaine_fin || 999))
-    const series = progActif?.series || ex.series || '?'
-    const reps = progActif?.repetitions || ex.repetitions || '?'
+    const consigne = consignesSemaine(ex, semaineActuelle)
+    const series = consigne.series || '?'
+    const reps = consigne.repetitions || '?'
     const lastTracked = tracking[ex.id]?.find(s => s.is_done && s.poids)
     const kg = lastTracked?.poids ? `· ${lastTracked.poids} kg` : ''
     return `${series}×${reps} ${kg}`.trim()
@@ -1593,14 +1585,8 @@ export default function SeanceClient() {
   function isTemps(reps) { return typeof reps === 'string' && reps.includes('"') }
 
   function renderExContent(ex, showRecup, showSeries = true, groupLetter = null, groupItems = null) {
-    // ── Progression : trouver le bloc actif pour la semaine courante ──
-    const progActif = (ex.progressions || []).find(p =>
-      semaineActuelle >= (p.semaine_debut || 1) && semaineActuelle <= (p.semaine_fin || 999)
-    )
-    // Valeurs effectives : progression > défaut
-    const effSeries    = progActif?.series          || ex.series
-    const effReps      = progActif?.repetitions     || ex.repetitions
-    const effIntensity = progActif?.valeur_intensite || ex.valeur_intensite
+    // Valeurs de la semaine courante : progression > défaut
+    const { prog: progActif, series: effSeries, repetitions: effReps, valeurIntensite } = consignesSemaine(ex, semaineActuelle)
 
     const tempsMode = isTemps(effReps)
     const seriesList = tracking[ex.id] || []
@@ -1613,7 +1599,7 @@ export default function SeanceClient() {
         {/* Titre exercice */}
         {(() => {
           const variantImg = progActif?.nom_variante ? variantImageMap[progActif.nom_variante.toLowerCase()] : null
-          const mediaUrl = ex.media_url || variantImg || ex.bibliotheque_exercices?.image_url || null
+          const mediaUrl = variantImg || ex.media_url || ex.bibliotheque_exercices?.image_url || null
           const isYt = mediaUrl && youtubeId(mediaUrl)
           const ytId = isYt ? youtubeId(mediaUrl) : null
           return (
@@ -1779,7 +1765,7 @@ export default function SeanceClient() {
             effReps                        ? { label: tempsMode ? 'Durée' : 'Reps', val: effReps }                     : null,
             ex.tempo                       ? { label: 'Tempo',               val: ex.tempo }                           : null,
             showRecup && ex.recuperation   ? { label: 'Récup',               val: ex.recuperation }                    : null,
-            ex.type_intensite              ? { label: 'Intensité',           val: effIntensity || ex.type_intensite }   : null,
+            intensiteLisible(ex.type_intensite, valeurIntensite),
           ].filter(Boolean)
           if (!params.length) return null
           return (
@@ -1872,8 +1858,17 @@ export default function SeanceClient() {
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
                     Série de chauffe
                   </button>
-                  {warmups.map((ws, wi) => (
-                    <div key={ws.serie} style={{ ...S.serieRow, background: '#fafafa' }}>
+                  {warmups.map((ws, wi) => {
+                    const prevu = ws.fromCoach ? ex.series_echauffement?.[ws.serie - 1000] : null
+                    return (
+                    <div key={ws.serie}>
+                    {prevu?.nom && (
+                      <div style={S.chauffeNom}>
+                        {prevu.image_url && <img loading="lazy" src={prevu.image_url} alt="" style={S.chauffeImg} />}
+                        {prevu.nom}
+                      </div>
+                    )}
+                    <div style={{ ...S.serieRow, background: '#fafafa' }}>
                       <span style={S.serieNumChauffe}>É{wi + 1}</span>
                       <input type="text" inputMode="decimal" value={ws.poids}
                         onChange={e => updateWarmupField(ex.id, wi, 'poids', e.target.value)}
@@ -1894,7 +1889,9 @@ export default function SeanceClient() {
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
                       </button>
                     </div>
-                  ))}
+                    </div>
+                    )
+                  })}
                 </>
               )
             })()}
@@ -1947,7 +1944,7 @@ export default function SeanceClient() {
                           : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M12 7v6M12 17v.5"/></svg>}
                       </button>
                   : <button
-                      onClick={e => validerSerie(ex.id, si, groupLetter, groupItems, ex.repetitions, e.currentTarget)}
+                      onClick={e => validerSerie(ex.id, si, groupLetter, groupItems, effReps, e.currentTarget)}
                       disabled={validatingSet.has(`${ex.id}-${si}`)}
                       style={{ ...S.serieValBtn, ...(canCopy ? { marginLeft: 0 } : {}), opacity: validatingSet.has(`${ex.id}-${si}`) ? 0.5 : 1 }}
                     >{validatingSet.has(`${ex.id}-${si}`) ? '…' : 'Valider'}</button>
@@ -2665,6 +2662,8 @@ const S = {
   supersetTag:    { fontSize: '0.7rem', fontWeight: '800', color: '#a16207', whiteSpace: 'nowrap' },
   // Timer (styles inlinés directement dans le JSX)
   serieInputWarn: { border: '1px solid #fde68a', color: '#92400e' },
+  chauffeNom: { display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0 4px', fontSize: '0.82rem', fontWeight: 600, color: '#374151' },
+  chauffeImg: { width: 36, height: 36, borderRadius: 8, objectFit: 'cover' },
   serieNumChauffe:{ fontSize: '0.7rem', fontWeight: '800', color: '#6b7280', background: '#e5e7eb', width: 24, height: 24, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   serieIconBtn:{ marginLeft: 'auto', width: 30, height: 30, background: 'none', border: 'none', borderRadius: 6, color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 },
   ajoutChauffe:{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', padding: '0 0 8px', fontSize: '0.8rem', fontWeight: 600, color: '#374151', cursor: 'pointer' },

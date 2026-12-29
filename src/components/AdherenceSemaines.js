@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, joursEntre } from '../utils/dates'
 
 // ── Adhérence semaine par semaine, depuis le premier plan du client ──
 // Pour chaque jour couvert par un plan (actif ou archivé), on compte les repas
@@ -36,7 +36,7 @@ export default function AdherenceSemaines({ client, onClose }) {
         // Plan en vigueur ce jour : le plus récent commencé, non terminé
         const plan = ps.filter(p => p.date_debut <= iso && (!p.date_fin || p.date_fin >= iso)).pop()
         if (!plan) continue
-        const n = Math.floor((new Date(iso + 'T00:00:00') - new Date(plan.date_debut + 'T00:00:00')) / 86400000) % 7 + 1
+        const n = joursEntre(plan.date_debut, iso) % 7 + 1
         const meals = plan.nutrition_plan_days?.find(j => j.jour_numero === n)?.nutrition_plan_meals || []
         const sem = (parSemaine[lundiDe(iso)] ||= { lundi: lundiDe(iso), prevus: 0, faits: 0, sautes: 0, plans: new Set() })
         sem.plans.add(plan.nom)

@@ -18,7 +18,7 @@ import ModaleContratASigner from '../components/ModaleContratASigner'
 import { CURRENT_CONDITIONS_VERSION } from './Conditions'
 import { loadClientAllSets, loadClientBodyweight } from '../data/exerciseHistory'
 import { computeExerciseXp, levelFromXp } from '../data/xpSystem'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, semaineDepuis } from '../utils/dates'
 import EnTeteClient from '../components/EnTeteClient'
 import CarteBilan from '../components/CarteBilan'
 import useEtatMemorise from '../hooks/useEtatMemorise'
@@ -273,7 +273,7 @@ export default function AccueilClient() {
     }
     const cycle = programmes.find(p => p.date_debut && !isCycleTermine(p) && new Date(p.date_debut + 'T00:00:00') <= new Date())
     if (!cycle) return null
-    const semaine = Math.floor((new Date(todayStr + 'T00:00:00') - new Date(cycle.date_debut + 'T00:00:00')) / (7 * 86400000)) + 1
+    const semaine = semaineDepuis(cycle.date_debut)
     return `Semaine ${semaine} sur ${cycle.semaines}`
   })()
 
