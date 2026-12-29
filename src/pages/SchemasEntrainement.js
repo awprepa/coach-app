@@ -4,6 +4,10 @@ import { supabase } from '../supabase'
 import SchemaSVG from '../components/SchemaSVG'
 import SchemaTerrainView from '../components/SchemaTerrainView'
 import AjouterIntermittentModal from '../components/AjouterIntermittentModal'
+import Icon from '../components/Icon'
+import { confirmer, demander, informer } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { sansAccent } from '../utils/texte'
 
 export default function SchemasEntrainement() {
   const navigate = useNavigate()
@@ -20,33 +24,38 @@ export default function SchemasEntrainement() {
 
   async function fetchAll() {
     setLoading(true)
-    const [{ data: s }, { data: d }] = await Promise.all([
+    const [{ data: s, error }, { data: d, error: e2 }] = await Promise.all([
       supabase.from('schemas_entrainement').select('*').order('created_at', { ascending: false }),
       supabase.from('dossiers_schemas').select('*').order('nom'),
     ])
-    setSchemas(s || [])
-    setDossiers(d || [])
+    if (error || e2) pasEnregistre(error || e2, "Les schémas n'ont pas pu être chargés.")
+    if (!error) setSchemas(s || [])
+    if (!e2) setDossiers(d || [])
     setLoading(false)
   }
 
   async function creerDossier() {
     const nom = (nouveauDossier || '').trim()
     if (!nom) { setNouveauDossier(null); return }
-    const { error } = await supabase.from('dossiers_schemas').insert({ nom })
     setNouveauDossier(null)
-    if (error) { alert(error.message); return }
-    fetchAll()
+    if (await ecrire(supabase.from('dossiers_schemas').insert({ nom }), "Le dossier n'a pas été créé.")) fetchAll()
+  }
+
+  async function renommerDossier(d) {
+    const nom = (await demander('Nom du dossier', d.nom, { action: 'Renommer' }))?.trim()
+    if (!nom || nom === d.nom) return
+    if (await ecrire(supabase.from('dossiers_schemas').update({ nom }).eq('id', d.id), "Le dossier n'a pas été renommé.")) setDossiers(prev => prev.map(x => x.id === d.id ? { ...x, nom } : x))
   }
 
   async function supprimerDossier(id) {
-    if (!window.confirm('Supprimer ce dossier ? Les schémas qu\'il contient ne seront pas supprimés.')) return
-    await supabase.from('dossiers_schemas').delete().eq('id', id)
+    if (!await confirmer("Supprimer ce dossier ? Les schémas qu'il contient sont gardés, dans « Sans dossier ».", { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('dossiers_schemas').delete().eq('id', id), "Le dossier n'a pas été supprimé.")) return
     if (dossierActif === id) setDossierActif('tous')
     fetchAll()
   }
 
   async function deplacerVersDossier(schemaId, dossierId) {
-    await supabase.from('schemas_entrainement').update({ dossier_id: dossierId || null }).eq('id', schemaId)
+    if (!await ecrire(supabase.from('schemas_entrainement').update({ dossier_id: dossierId || null }).eq('id', schemaId), "Le déplacement n'a pas été enregistré.")) return
     setSchemas(prev => prev.map(s => s.id === schemaId ? { ...s, dossier_id: dossierId || null } : s))
   }
 
@@ -60,20 +69,27 @@ export default function SchemasEntrainement() {
       dossier_id: schema.dossier_id,
     })
     setDupliquant(null)
-    if (error) { alert(error.message); return }
+    if (error) { pasEnregistre(error, "Le schéma n'a pas été dupliqué."); return }
+    informer('Schéma dupliqué')
     fetchAll()
   }
 
-  async function supprimer(id) {
-    if (!window.confirm('Supprimer ce schéma de la bibliothèque ?')) return
-    await supabase.from('schemas_entrainement').delete().eq('id', id)
+  async function supprimer({ id, nom }) {
+    // Les séances de joueurs gardent leur copie ; celles de groupe pointent vers le schéma
+    const { count, error } = await supabase.from('exercice_groupe_schemas').select('id', { count: 'exact', head: true }).eq('schema_id', id)
+    if (error) { pasEnregistre(error, "Le schéma n'a pas été supprimé."); return }
+    const detail = count
+      ? `Il est utilisé ${count} fois dans tes séances de groupe : le dessin en disparaîtra aussi.`
+      : "Il n'est utilisé dans aucune séance de groupe. Les séances de tes clients gardent leur copie."
+    if (!await confirmer(`Supprimer le schéma « ${nom} » ?\n\n${detail}`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('schemas_entrainement').delete().eq('id', id), "Le schéma n'a pas été supprimé.")) return
     setSchemas(prev => prev.filter(s => s.id !== id))
   }
 
   const filtres = schemas.filter(s => {
     if (dossierActif === 'sans' && s.dossier_id) return false
     if (dossierActif !== 'tous' && dossierActif !== 'sans' && s.dossier_id !== dossierActif) return false
-    if (search.trim() && !s.nom.toLowerCase().includes(search.trim().toLowerCase())) return false
+    if (search.trim() && !sansAccent(`${s.nom} ${s.description || ''}`).includes(sansAccent(search.trim()))) return false
     return true
   })
 
@@ -84,7 +100,7 @@ export default function SchemasEntrainement() {
       nom, type_exercice: 'terrain', dossier_id: ['tous', 'sans'].includes(dossierActif) ? null : dossierActif,
       donnees: { bloc_nom: nom, contenu, schema: { ...schema, course: { ...schema.course, vmi: null } } },
     }).select('id').single()
-    if (error) { alert('Le schéma n’a pas été créé. Réessaie.'); return }
+    if (error) { pasEnregistre(error, "Le schéma n'a pas été créé."); return }
     navigate(`/bibliotheque/schemas/${data.id}`)
   }
 
@@ -118,14 +134,17 @@ export default function SchemasEntrainement() {
           </span>
         )}
         {dossierActif !== 'tous' && dossierActif !== 'sans' && (
-          <button onClick={() => supprimerDossier(dossierActif)} style={S.filterBtnDelete}>✕ Supprimer ce dossier</button>
+          <>
+            <button onClick={() => renommerDossier(dossiers.find(d => d.id === dossierActif))} style={S.filterBtn}>Renommer ce dossier</button>
+            <button onClick={() => supprimerDossier(dossierActif)} style={S.filterBtnDelete}>Supprimer ce dossier</button>
+          </>
         )}
       </div>
 
       {loading ? (
         <p style={S.empty}>Chargement…</p>
       ) : filtres.length === 0 ? (
-        <p style={S.empty}>Aucun schéma. Crée-en un pour commencer.</p>
+        <p style={S.empty}>{schemas.length ? 'Aucun schéma ne correspond.' : 'Aucun schéma. Crée-en un pour commencer.'}</p>
       ) : (
         <div style={S.grid}>
           {filtres.map(s => (
@@ -146,11 +165,11 @@ export default function SchemasEntrainement() {
                 </div>
                 {s.description && <p style={S.cardDesc}>{s.description}</p>}
                 <div style={S.cardActions}>
-                  <button onClick={() => navigate(`/bibliotheque/schemas/${s.id}`)} style={S.actionBtn}>✎ Modifier</button>
+                  <button onClick={() => navigate(`/bibliotheque/schemas/${s.id}`)} style={S.actionBtn}><Icon name="edit" size={14} /> Modifier</button>
                   <button onClick={() => dupliquer(s)} disabled={dupliquant === s.id} style={S.actionBtn}>
-                    {dupliquant === s.id ? '…' : '⧉ Dupliquer'}
+                    <Icon name="copy" size={14} /> {dupliquant === s.id ? 'Copie…' : 'Dupliquer'}
                   </button>
-                  <button onClick={() => supprimer(s.id)} style={{ ...S.actionBtn, color: '#dc2626' }}>✕</button>
+                  <button onClick={() => supprimer(s)} style={{ ...S.actionBtn, color: '#dc2626', marginLeft: 'auto' }} title="Supprimer" aria-label="Supprimer"><Icon name="trash" size={14} /></button>
                 </div>
               </div>
             </div>
@@ -170,19 +189,19 @@ const S = {
   filterBtn: { padding: '5px 12px', borderRadius: 999, border: '1.5px solid #e5e7eb', background: '#fff', color: '#6b7280', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' },
   filterBtnActive: { background: '#333333', color: '#e4f816', borderColor: '#333333' },
   filterBtnAdd: { padding: '5px 12px', borderRadius: 999, border: '1.5px dashed #d1d5db', background: '#fff', color: '#374151', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' },
-  filterBtnDelete: { padding: '5px 12px', borderRadius: 999, border: '1.5px solid #fecaca', background: '#fff', color: '#dc2626', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' },
+  filterBtnDelete: { padding: '5px 12px', borderRadius: 999, border: '1.5px solid #fecaca', background: '#fff', color: '#dc2626', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' },
   newDossierRow: { display: 'flex', gap: 4, alignItems: 'center' },
   newDossierInput: { padding: '5px 10px', borderRadius: 999, border: '1.5px solid #e5e7eb', fontSize: '0.75rem', outline: 'none', width: 130 },
-  newDossierValider: { padding: '5px 10px', borderRadius: 999, border: 'none', background: '#333333', color: '#e4f816', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' },
+  newDossierValider: { padding: '5px 10px', borderRadius: 999, border: 'none', background: '#333333', color: '#e4f816', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' },
   empty: { color: '#6b7280', fontSize: '0.85rem', padding: '2rem 0', textAlign: 'center' },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14 },
   card: { background: '#fff', borderRadius: 14, overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.08)', border: '1px solid #f0f0f0' },
   thumb: { cursor: 'pointer', borderBottom: '1px solid #f0f0f0', height: 140, overflow: 'hidden' },
   cardBody: { padding: '0.7rem 0.85rem' },
   cardNom: { fontWeight: 800, fontSize: '0.88rem', color: '#1f2937', margin: '0 0 4px' },
-  dossierSelect: { fontSize: '0.68rem', fontWeight: 700, color: '#374151', background: '#f3f4f6', border: 'none', borderRadius: 6, padding: '2px 4px', maxWidth: 130 },
-  cardDate: { fontSize: '0.68rem', color: '#6b7280', whiteSpace: 'nowrap' },
-  cardDesc: { fontSize: '0.74rem', color: '#6b7280', margin: '6px 0 0', lineHeight: 1.4 },
+  dossierSelect: { fontSize: '0.75rem', fontWeight: 700, color: '#374151', background: '#f3f4f6', border: 'none', borderRadius: 6, padding: '2px 4px', maxWidth: 130 },
+  cardDate: { fontSize: '0.75rem', color: '#6b7280', whiteSpace: 'nowrap' },
+  cardDesc: { fontSize: '0.75rem', color: '#6b7280', margin: '6px 0 0', lineHeight: 1.4 },
   cardActions: { display: 'flex', gap: 10, marginTop: 8, borderTop: '1px solid #f3f4f6', paddingTop: 7 },
-  actionBtn: { background: 'none', border: 'none', color: '#374151', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', padding: 0 },
+  actionBtn: { background: 'none', border: 'none', color: '#374151', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', padding: '6px 0', display: 'inline-flex', alignItems: 'center', gap: 5 },
 }

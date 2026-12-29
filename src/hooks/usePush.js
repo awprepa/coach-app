@@ -3,6 +3,16 @@ import { supabase } from '../supabase'
 
 const VAPID_PUBLIC_KEY = process.env.REACT_APP_VAPID_PUBLIC_KEY
 
+// Une inscription par compte et par appareil. Tant que la base n'a pas reçu cette
+// règle, on garde l'ancienne (une seule par compte).
+async function enregistrerAppareil(userId, sub) {
+  const ligne = [{ user_id: userId, subscription: sub.toJSON() }]
+  let { error } = await supabase.from('push_subscriptions').upsert(ligne, { onConflict: 'user_id,endpoint' })
+  if (['42P10', '42703', 'PGRST204'].includes(error?.code)) ({ error } = await supabase.from('push_subscriptions').upsert(ligne, { onConflict: 'user_id' }))
+  if (error) console.error('[usePush] Erreur sauvegarde subscription :', error.message, error)
+  return !error
+}
+
 export function usePush() {
   // Notification n'est pas défini sur iOS Safari < 16.4 → guard obligatoire
   const [permission, setPermission] = useState(
@@ -19,15 +29,10 @@ export function usePush() {
           // Vérifier que la subscription est bien enregistrée en base (peut être perdue après update SW)
           const { data: { user } } = await supabase.auth.getUser()
           if (user) {
-            const { data: existing } = await supabase
-              .from('push_subscriptions').select('id').eq('user_id', user.id)
-            if (!existing?.length) {
-              // Subscription présente dans le browser mais absente en base → re-sauvegarder
-              await supabase.from('push_subscriptions').upsert([{
-                user_id: user.id,
-                subscription: sub.toJSON()
-              }], { onConflict: 'user_id' })
-            }
+            const { data: existing, error } = await supabase
+              .from('push_subscriptions').select('subscription').eq('user_id', user.id)
+            // Inscription présente dans le navigateur mais absente en base : on la remet
+            if (!error && !existing?.some(x => x.subscription?.endpoint === sub.endpoint)) await enregistrerAppareil(user.id, sub)
           }
         } else {
           setSubscribed(false)
@@ -45,13 +50,7 @@ export function usePush() {
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
       })
       const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        const { error } = await supabase.from('push_subscriptions').upsert([{
-          user_id: user.id,
-          subscription: sub.toJSON()
-        }], { onConflict: 'user_id' })
-        if (error) console.error('[usePush] Erreur sauvegarde subscription :', error.message, error)
-      }
+      if (!user || !await enregistrerAppareil(user.id, sub)) return false
       setPermission('granted')
       setSubscribed(true)
       return true

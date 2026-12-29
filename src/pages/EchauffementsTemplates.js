@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import Icon from '../components/Icon'
+import { confirmer, informer, quitterSaisie } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { lireEchauffementColle } from '../utils/echauffementColle'
+import { sansAccent } from '../utils/texte'
 
 function newId() { return Math.random().toString(36).slice(2) }
 
@@ -50,41 +54,66 @@ export default function EchauffementsTemplates() {
   const [showPaste, setShowPaste]         = useState(false)
   const [pasteText, setPasteText]         = useState('')
   const [parsedPreview, setParsedPreview] = useState(null)
+  const [recherche, setRecherche]         = useState('')
+  const [erreurChargement, setErreurChargement] = useState(false)
+  const [depart, setDepart]               = useState('') // contenu à l'ouverture, pour savoir si on a modifié
 
   useEffect(() => { load() }, [])
 
   async function load() {
-    const { data } = await supabase.from('echauffements_templates').select('*').order('created_at', { ascending: false })
-    setTemplates(data || [])
+    const { data, error } = await supabase.from('echauffements_templates').select('*').order('created_at', { ascending: false })
+    setErreurChargement(!!error)
+    if (!error) setTemplates(data || [])
     setLoading(false)
   }
 
-  function startCreate() {
-    setCreating(true); setEditingId(null)
-    setFormNom(''); setFormLignes([])
+  function ouvrirForm(t) {
+    setCreating(!t); setEditingId(t?.id || null)
+    setFormNom(t?.nom || ''); setFormLignes(t?.lignes || [])
+    setDepart(JSON.stringify([t?.nom || '', t?.lignes || []]))
     setNewLigne({ nom: '', reps: '', groupe: '', tours: '' })
+    setEditingLineId(null); setShowPaste(false); setParsedPreview(null); setPasteText('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const modifie = (creating || !!editingId) && (JSON.stringify([formNom, formLignes]) !== depart || !!newLigne.nom.trim() || !!parsedPreview || !!editingLineId)
+  const startCreate = () => ouvrirForm(null)
+  const startEdit = t => quitterSaisie(modifie, () => ouvrirForm(t))
+
+  function fermerForm() { setCreating(false); setEditingId(null) }
+  const cancelForm = () => quitterSaisie(modifie, fermerForm)
+
+  async function dupliquer(t) {
+    const { data, error } = await supabase.from('echauffements_templates')
+      .insert([{ nom: `${t.nom} (copie)`, lignes: (t.lignes || []).map(l => ({ ...l, id: newId() })) }]).select().single()
+    if (error) { pasEnregistre(error, "L'échauffement n'a pas été dupliqué."); return }
+    setTemplates(prev => [data, ...prev])
+    informer('Échauffement dupliqué')
   }
 
-  function startEdit(t) {
-    setEditingId(t.id); setCreating(false)
-    setFormNom(t.nom); setFormLignes(t.lignes || [])
-    setNewLigne({ nom: '', reps: '', groupe: '', tours: '' })
+  // Lignes avec la saisie en cours (nouvelle ligne écrite sans cliquer « Ajouter »)
+  function avecNouvelle(lignes) {
+    if (!newLigne.nom.trim()) return lignes
+    const g = newLigne.groupe.trim().toUpperCase() || null
+    const tours = g ? lignes.find(l => l.groupe === g)?.tours || parseInt(newLigne.tours) || null : null
+    // le nombre de tours vaut pour tout le bloc
+    return [...lignes, { id: newId(), nom: newLigne.nom.trim(), reps: newLigne.reps.trim(), groupe: g, tours }]
+      .map(l => g && l.groupe === g ? { ...l, tours } : l)
   }
 
-  function cancelForm() { setCreating(false); setEditingId(null) }
+  // Idem pour une ligne en cours de modification
+  function avecEdition(lignes) {
+    if (!editingLineId || !editLineForm.nom.trim()) return lignes
+    const g = editLineForm.groupe.trim().toUpperCase() || null
+    const tours = g ? parseInt(editLineForm.tours) || null : null
+    return lignes.map(l => {
+      if (l.id === editingLineId) return { ...l, nom: editLineForm.nom.trim(), reps: editLineForm.reps.trim(), groupe: g, tours }
+      return g && l.groupe === g ? { ...l, tours } : l
+    })
+  }
 
   function addLigne() {
     if (!newLigne.nom.trim()) return
-    const g = newLigne.groupe.trim().toUpperCase() || null
-    const existingTours = g ? (formLignes.find(l => l.groupe === g)?.tours || null) : null
-    const formTours = g && newLigne.tours ? parseInt(newLigne.tours) || null : null
-    const tours = existingTours ?? formTours
-    setFormLignes(prev => {
-      const next = [...prev, { id: newId(), nom: newLigne.nom.trim(), reps: newLigne.reps.trim(), groupe: g, tours }]
-      // propager tours saisi à tout le groupe si nouveau groupe
-      if (g && formTours && !existingTours) return next.map(l => l.groupe === g ? { ...l, tours: formTours } : l)
-      return next
-    })
+    setFormLignes(avecNouvelle(formLignes))
     setNewLigne(n => ({ nom: '', reps: '', groupe: n.groupe, tours: n.tours })) // garde bloc+tours pour enchaîner
   }
 
@@ -105,80 +134,13 @@ export default function EchauffementsTemplates() {
 
   function saveEditLine() {
     if (!editLineForm.nom.trim()) return
-    const g = editLineForm.groupe.trim().toUpperCase() || null
-    const tours = g && editLineForm.tours ? parseInt(editLineForm.tours) || null : null
-    setFormLignes(prev => prev.map(l => {
-      if (l.id === editingLineId) return { ...l, nom: editLineForm.nom.trim(), reps: editLineForm.reps.trim(), groupe: g, tours: g ? tours : null }
-      if (g && l.groupe === g) return { ...l, tours }   // propager tours aux autres lignes du même bloc
-      return l
-    }))
+    setFormLignes(avecEdition(formLignes))
     setEditingLineId(null)
   }
 
   function parsePaste(text) {
-    const raw = (text || pasteText).trim()
-    if (!raw) return
-
-    function splitNomReps(str) {
-      const m = str.match(/^(.*?)\s+(\d*[xX]\d+(?:[/.]\w)?|\d+\s*(?:s|min|sec|reps?))\s*$/i)
-      return m ? { nom: m[1].trim(), reps: m[2].trim() } : { nom: str.trim(), reps: '' }
-    }
-
-    const rows = raw.split('\n').map(r => r.trim())
-    const result = []
-    let pending = []   // lignes accumulées en attente d'un "X tours"
-    let groupIdx = 0
-
-    const flushPending = (tours) => {
-      if (!pending.length) return
-      if (tours) {
-        const letter = String.fromCharCode(65 + groupIdx)
-        pending.forEach(l => { l.groupe = letter; l.tours = tours })
-        groupIdx++
-      }
-      result.push(...pending)
-      pending = []
-    }
-
-    for (const row of rows) {
-      if (!row || /^[-–—]+$/.test(row) || /^(échauffement|echauffement|début)/i.test(row)) continue
-
-      // Ligne "X tours" seule → applique aux lignes en attente
-      const toursOnly = row.match(/^(\d+)\s*tours?\s*$/i)
-      if (toursOnly) { flushPending(parseInt(toursOnly[1])); continue }
-
-      // Colonnes séparées par tabulation
-      const cols = row.split('\t').map(c => c.trim()).filter(Boolean)
-      if (cols.length >= 2) {
-        flushPending(null)
-        let nom = cols[0], reps = cols[1], groupe = null, tours = null
-        if (cols[2] && /^[A-Za-z]{1,2}$/.test(cols[2])) { groupe = cols[2].toUpperCase(); tours = cols[3] ? parseInt(cols[3]) || null : null }
-        result.push({ id: newId(), nom, reps, groupe: groupe || null, tours })
-        continue
-      }
-
-      // Pattern "exercice ] X tours" inline
-      const bracketMatch = row.match(/^(.+?)\s*\]\s*(\d+)\s*tours?\s*$/i)
-      if (bracketMatch) {
-        flushPending(null)
-        const { nom, reps } = splitNomReps(bracketMatch[1])
-        const letter = String.fromCharCode(65 + groupIdx)
-        result.push({ id: newId(), nom, reps, groupe: letter, tours: parseInt(bracketMatch[2]) })
-        groupIdx++
-        continue
-      }
-
-      // Ligne simple → accumule pour le prochain "X tours"
-      const { nom, reps } = splitNomReps(row)
-      pending.push({ id: newId(), nom, reps, groupe: null, tours: null })
-    }
-
-    flushPending(null)
-
-    // Propager tours dans chaque groupe
-    const toursByGroup = {}
-    result.forEach(l => { if (l.groupe && l.tours) toursByGroup[l.groupe] = l.tours })
-    setParsedPreview(result.map(l => l.groupe ? { ...l, tours: toursByGroup[l.groupe] || l.tours || null } : l))
+    const lignes = lireEchauffementColle(text || pasteText)
+    if (lignes.length) setParsedPreview(lignes)
   }
 
   function confirmPaste() {
@@ -188,28 +150,26 @@ export default function EchauffementsTemplates() {
   }
 
   async function saveTemplate() {
-    if (!formNom.trim()) return
+    if (saving || !formNom.trim()) return
+    // Tout ce qui est écrit à l'écran est enregistré, même sans avoir cliqué « Ajouter »
+    const nom = formNom.trim(), lignes = [...avecNouvelle(avecEdition(formLignes)), ...(parsedPreview || [])]
     setSaving(true)
-    if (editingId) {
-      const { error } = await supabase.from('echauffements_templates')
-        .update({ nom: formNom.trim(), lignes: formLignes }).eq('id', editingId)
-      if (error) { alert(error.message); setSaving(false); return }
-      setTemplates(prev => prev.map(t => t.id === editingId ? { ...t, nom: formNom.trim(), lignes: formLignes } : t))
-    } else {
-      const { data, error } = await supabase.from('echauffements_templates')
-        .insert([{ nom: formNom.trim(), lignes: formLignes }]).select().single()
-      if (error) { alert(error.message); setSaving(false); return }
-      setTemplates(prev => [data, ...prev])
-    }
+    const { data, error } = editingId
+      ? await supabase.from('echauffements_templates').update({ nom, lignes }).eq('id', editingId).select().single()
+      : await supabase.from('echauffements_templates').insert([{ nom, lignes }]).select().single()
     setSaving(false)
-    cancelForm()
+    if (error) { pasEnregistre(error, "L'échauffement n'a pas été enregistré."); return }
+    setTemplates(prev => editingId ? prev.map(t => t.id === editingId ? data : t) : [data, ...prev])
+    fermerForm()
   }
 
-  async function deleteTemplate(id) {
-    if (!window.confirm('Supprimer ce template d\'échauffement ?')) return
-    await supabase.from('echauffements_templates').delete().eq('id', id)
-    setTemplates(prev => prev.filter(t => t.id !== id))
+  async function deleteTemplate(t) {
+    if (!await confirmer(`Supprimer l'échauffement « ${t.nom} » ?\n\nLes séances où tu l'as déjà mis ne changent pas.`, { action: 'Supprimer', danger: true })) return
+    if (await ecrire(supabase.from('echauffements_templates').delete().eq('id', t.id), "L'échauffement n'a pas été supprimé.")) setTemplates(prev => prev.filter(x => x.id !== t.id))
   }
+
+  const q = sansAccent(recherche.trim())
+  const visibles = templates.filter(t => !q || sansAccent(`${t.nom} ${(t.lignes || []).map(l => l.nom).join(' ')}`).includes(q))
 
   return (
     <div style={S.page}>
@@ -218,21 +178,21 @@ export default function EchauffementsTemplates() {
       <div style={S.header}>
         <div>
           <h1 style={S.title}>Échauffements</h1>
-          <p style={S.subtitle}>Templates réutilisables, applicables à n'importe quelle séance</p>
+          <p style={S.subtitle}>Modèles réutilisables dans n'importe quelle séance</p>
         </div>
         {!creating && !editingId && (
-          <button onClick={startCreate} style={S.btnPrimary}>+ Nouveau template</button>
+          <button onClick={startCreate} style={S.btnPrimary}>+ Nouvel échauffement</button>
         )}
       </div>
 
       {/* ── Formulaire création / édition ── */}
       {(creating || editingId) && (
         <div style={S.formCard}>
-          <p style={S.sectionLabel}>{editingId ? 'Modifier le template' : 'Nouveau template'}</p>
+          <p style={S.sectionLabel}>{editingId ? "Modifier l'échauffement" : 'Nouvel échauffement'}</p>
 
           <input
             value={formNom} onChange={e => setFormNom(e.target.value)}
-            placeholder="Nom du template (ex : Échauff. bas du corps)"
+            placeholder="Nom (ex : Échauffement bas du corps)"
             style={{ ...S.input, width: '100%', boxSizing: 'border-box', marginBottom: '1rem' }}
             autoFocus
           />
@@ -241,18 +201,18 @@ export default function EchauffementsTemplates() {
           <div style={{ marginBottom: '0.875rem' }}>
             <button onClick={() => { setShowPaste(v => !v); setParsedPreview(null); setPasteText('') }}
               style={{ ...S.btnSecondary, fontSize: '0.78rem', padding: '0.4rem 0.75rem' }}>
-              Coller depuis Excel {showPaste ? '▲' : '▼'}
+              {showPaste ? 'Fermer le collage' : 'Coller depuis Excel'}
             </button>
             {showPaste && (
               <div style={{ marginTop: '0.5rem', background: '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 12, padding: '0.875rem' }}>
-                <p style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', color: '#6b7280', lineHeight: 1.5 }}>
+                <p style={{ margin: '0 0 0.5rem', fontSize: '0.75rem', color: '#6b7280', lineHeight: 1.5 }}>
                   Colle directement depuis Excel. Colonnes détectées automatiquement.<br />
                   Format conseillé : <span style={{ fontFamily: 'monospace', background: '#e5e7eb', padding: '1px 5px', borderRadius: 4 }}>Exercice · Reps · Bloc · Tours</span> (tabulation entre chaque)
                 </p>
                 <textarea
                   value={pasteText}
                   onChange={e => { setPasteText(e.target.value); setParsedPreview(null) }}
-                  onPaste={e => { setTimeout(() => parsePaste(e.target.value + '\n' + (e.clipboardData?.getData('text') || '')), 0) }}
+                  onPaste={e => { const zone = e.target; setTimeout(() => parsePaste(zone.value), 0) }}
                   placeholder={"Squat\t3x10\nFentes\t3x12\nGainage\t30s\nPompes\t3x15\tA\t3\nTraction\t3x8\tA"}
                   rows={6}
                   style={{ width: '100%', boxSizing: 'border-box', padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 8, fontSize: '0.82rem', fontFamily: 'monospace', resize: 'vertical', outline: 'none', background: 'white' }}
@@ -269,7 +229,7 @@ export default function EchauffementsTemplates() {
 
                 {parsedPreview && parsedPreview.length > 0 && (
                   <div style={{ marginTop: '0.75rem' }}>
-                    <p style={{ margin: '0 0 0.4rem', fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Aperçu</p>
+                    <p style={{ margin: '0 0 0.4rem', fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Aperçu</p>
                     <div style={{ background: 'white', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.625rem 0.875rem' }}>
                       <WarmupDisplay lignes={parsedPreview} />
                     </div>
@@ -370,24 +330,30 @@ export default function EchauffementsTemplates() {
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
             <button onClick={saveTemplate} disabled={saving || !formNom.trim()}
               style={{ ...S.btnPrimary, opacity: !formNom.trim() || saving ? 0.5 : 1 }}>
-              {saving ? 'Enregistrement…' : editingId ? 'Enregistrer' : 'Créer le template'}
+              {saving ? 'Enregistrement…' : editingId ? 'Enregistrer' : "Créer l'échauffement"}
             </button>
             <button onClick={cancelForm} style={S.btnSecondary}>Annuler</button>
           </div>
         </div>
       )}
 
-      {/* ── Liste des templates ── */}
+      {templates.length > 0 && (
+        <input value={recherche} onChange={e => setRecherche(e.target.value)} placeholder="Rechercher un échauffement ou un exercice" aria-label="Rechercher"
+          style={{ ...S.input, width: '100%', maxWidth: 420, boxSizing: 'border-box', marginBottom: '1rem', background: 'white' }} />
+      )}
+      {templates.length > 0 && !visibles.length && <p style={{ color: '#6b7280', fontSize: '0.85rem' }}>Aucun échauffement ne correspond.</p>}
+
+      {/* ── Liste des échauffements ── */}
       {loading ? (
         <p style={{ color: '#6b7280', textAlign: 'center', padding: '3rem' }}>Chargement…</p>
       ) : templates.length === 0 && !creating ? (
         <div style={S.empty}>
-          <p style={{ fontWeight: '700', color: '#374151', margin: '0 0 0.35rem' }}>Aucun template</p>
-          <p style={{ color: '#6b7280', fontSize: '0.85rem', margin: 0 }}>Crée ton premier template d'échauffement pour le réutiliser dans tes séances.</p>
+          <p style={{ fontWeight: '700', color: '#374151', margin: '0 0 0.35rem' }}>{erreurChargement ? 'Chargement impossible' : 'Aucun échauffement'}</p>
+          <p style={{ color: '#6b7280', fontSize: '0.85rem', margin: 0 }}>{erreurChargement ? <button onClick={load} style={S.btnSecondary}>Réessayer</button> : 'Crée ton premier échauffement pour le réutiliser dans tes séances.'}</p>
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem', alignItems: 'start' }}>
-          {templates.map(t => (
+          {visibles.map(t => (
             <div key={t.id} style={S.templateCard}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 12 }}>
                 <div style={{ minWidth: 0 }}>
@@ -396,7 +362,8 @@ export default function EchauffementsTemplates() {
                 </div>
                 <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                   <button onClick={() => startEdit(t)} style={S.iconBtn} title="Modifier" aria-label="Modifier"><Icon name="edit" size={14} /></button>
-                  <button onClick={() => deleteTemplate(t.id)} style={{ ...S.iconBtn, color: '#dc2626' }} title="Supprimer" aria-label="Supprimer"><Icon name="trash" size={14} /></button>
+                  <button onClick={() => dupliquer(t)} style={S.iconBtn} title="Dupliquer" aria-label="Dupliquer"><Icon name="copy" size={14} /></button>
+                  <button onClick={() => deleteTemplate(t)} style={{ ...S.iconBtn, color: '#dc2626' }} title="Supprimer" aria-label="Supprimer"><Icon name="trash" size={14} /></button>
                 </div>
               </div>
               {(t.lignes || []).length === 0 ? (
@@ -417,7 +384,7 @@ const S = {
   header:       { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '1.75rem', flexWrap: 'wrap', gap: '1rem' },
   title:        { fontSize: '1.75rem', fontWeight: '800', color: '#333333', margin: '0 0 0.25rem' },
   subtitle:     { color: '#6b7280', fontSize: '0.85rem', margin: 0 },
-  sectionLabel: { fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.875rem' },
+  sectionLabel: { fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 0.875rem' },
   btnPrimary:   { background: '#333333', color: '#e4f816', border: 'none', borderRadius: 10, padding: '0.65rem 1.1rem', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' },
   btnSecondary: { background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.65rem 1rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer', whiteSpace: 'nowrap' },
   iconBtn:      { width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'white', border: '1.5px solid #e5e7eb', borderRadius: 8, padding: 0, cursor: 'pointer', color: '#374151', flexShrink: 0 },
@@ -434,5 +401,5 @@ const S = {
   wBloc:        { background: '#f3f4f6', borderRadius: 10, padding: '6px 0' },
   wBlocTete:    { display: 'flex', alignItems: 'center', gap: 8, padding: '2px 10px 4px' },
   wTours:       { fontSize: '0.75rem', fontWeight: '700', color: '#374151' },
-  blocPuce:     { background: '#333333', color: '#e4f816', padding: '2px 8px', borderRadius: 999, fontSize: '0.7rem', fontWeight: '800', letterSpacing: '0.02em', whiteSpace: 'nowrap' },
+  blocPuce:     { background: '#333333', color: '#e4f816', padding: '2px 8px', borderRadius: 999, fontSize: '0.75rem', fontWeight: '800', letterSpacing: '0.02em', whiteSpace: 'nowrap' },
 }

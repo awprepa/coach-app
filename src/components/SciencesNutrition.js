@@ -349,7 +349,7 @@ export default function SciencesNutrition({ coachMode = false }) {
                   <div>
                     <p style={S.libelle}>Référence</p>
                     <p style={S.texte}>{etude.auteurs}. <i>{etude.journal}</i>, {etude.annee}.</p>
-                    {coachMode && <p style={{ ...S.texte, color: '#6b7280', marginTop: 4 }}>DOI : {etude.doi}</p>}
+                    {coachMode && <p style={{ ...S.texte, color: '#6b7280', marginTop: 4 }}>DOI : <a href={etude.doi.startsWith('10.') ? `https://doi.org/${etude.doi}` : `https://${etude.doi}`} target="_blank" rel="noreferrer" style={{ color: '#374151', fontWeight: 600 }}>{etude.doi}</a></p>}
                   </div>
                 </div>
               )}

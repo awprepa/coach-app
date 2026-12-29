@@ -3,15 +3,17 @@ import { supabase } from '../supabase'
 import { findMuscles, MUSCLES } from '../data/muscleData'
 import { findBiblioMatch } from '../utils/exerciceMatch'
 import { searchFreeExDB } from '../utils/freeExerciseDB'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
+import { sansAccent } from '../utils/texte'
+import { imageRefusee, youtubeId } from '../utils/media'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { confirmer, informer, prevenir } from '../components/Dialogue'
+import ClientPicker from '../components/ClientPicker'
+import useEscape from '../hooks/useEscape'
 import Icon from '../components/Icon'
 import { Cadre, TitrePanneau, Recherche, GroupeTri, ItemTri, LienTri, SousTitreTri, Segment, PuceFiltre, BIB } from '../components/BiblioCadre'
 
 // ── Helpers média ──────────────────────────────────────────────────────────
-function youtubeId(url) {
-  if (!url) return null
-  const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{11})/)
-  return m ? m[1] : null
-}
 function isImage(url) {
   return url && /\.(jpg|jpeg|png|gif|webp|svg)(\?|$)/i.test(url)
 }
@@ -44,6 +46,9 @@ function parseMuscles(ex) {
   return { primary: [], secondary: [] }
 }
 
+// Colonnes des muscles absentes de la base (ancienne version)
+const colonneAbsente = error => ['PGRST204', '42703'].includes(error?.code)
+
 function encodeMusclesInDescription(primary, secondary) {
   return JSON.stringify({ p: primary, s: secondary })
 }
@@ -65,7 +70,7 @@ function MusclePicker({ primary, secondary, onChange }) {
 
   return (
     <div>
-      <p style={{ fontSize: '0.7rem', color: '#6b7280', margin: '0 0 0.6rem', lineHeight: 1.5 }}>
+      <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '0 0 0.6rem', lineHeight: 1.5 }}>
         1 clic = <span style={{ color: '#dc2626', fontWeight: 700 }}>primaire</span> · 2 clics = <span style={{ color: '#f97316', fontWeight: 700 }}>secondaire</span> · 3 clics = retirer
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
@@ -88,7 +93,7 @@ function MusclePicker({ primary, secondary, onChange }) {
                 background: isPrimary   ? '#dc2626'
                            : isSecondary ? '#f97316'
                            : 'white',
-                color: (isPrimary || isSecondary) ? 'white' : '#9ca3af',
+                color: (isPrimary || isSecondary) ? 'white' : '#6b7280',
               }}
             >
               {MUSCLES[k].label}
@@ -214,7 +219,9 @@ export default function BibliothequeExercices({ onVoir3D }) {
   const [saving, setSaving]             = useState(false)
   const [enEdition, setEnEdition]       = useState(null)
   const [formEdit, setFormEdit]         = useState({})
-  const [seances, setSeances]           = useState([])
+  const [cycles, setCycles]             = useState(null) // cycles du client choisi, avec leurs séances
+  const [addClient, setAddClient]       = useState(null)
+  const [erreurChargement, setErreurChargement] = useState(false)
   const [addingToSeance, setAddingToSeance] = useState(null)
   const [addForm, setAddForm]           = useState({ seance_id: '', code: '', series: '', repetitions: '', tempo: '', recuperation: '', type_intensite: '', valeur_intensite: '' })
   const [addSaving, setAddSaving]       = useState(false)
@@ -235,22 +242,33 @@ export default function BibliothequeExercices({ onVoir3D }) {
   const [menuOuvert, setMenuOuvert]       = useState(false)
   const [filtreSansMedia, setFiltreSansMedia] = useState(false) // exercices sans image, GIF ni vidéo
   const [filtreSansInfos, setFiltreSansInfos] = useState(false) // exercices sans muscles ou sans catégorie
-  const fileRef = useRef()
+  const musclesChoisis = useRef(false) // muscles cochés à la main : on n'y touche plus
 
-  useEffect(() => { fetchExercices(); fetchSeances() }, [])
+  useEffect(() => { fetchExercices() }, [])
+  useEscape(() => {
+    if (gifModal) { if (!gifSearching) { setGifModal(null); setGifResults([]) } }
+    else if (mediaModal) setMediaModal(null)
+    else if (backfillState === 'preview' || backfillState === 'done') { setBackfillState(null); setBackfillResult(null) }
+    else setMenuOuvert(false)
+  })
 
   async function fetchExercices() {
-    const { data, error } = await supabase.from('bibliotheque_exercices').select('*').order('nom')
+    const { data, error } = await toutesLesLignes(() => supabase.from('bibliotheque_exercices').select('*').order('nom').order('id'))
+    setErreurChargement(!!error)
     if (!error) setExercices(data)
     setLoading(false)
   }
 
-  async function fetchSeances() {
-    const { data } = await supabase
-      .from('seances')
-      .select('id, nom, programmes(nom, clients(prenom, nom))')
-      .order('nom')
-    setSeances(data || [])
+  // Cycles et séances du client choisi, pour « Ajouter à une séance »
+  async function choisirClient(clientId) {
+    setAddClient(clientId)
+    setAddForm(f => ({ ...f, seance_id: '' }))
+    setCycles(null)
+    if (!clientId) return
+    const { data, error } = await supabase.from('programmes')
+      .select('id, nom, seances(id, nom, ordre, type)').eq('client_id', clientId).order('created_at', { ascending: false })
+    if (error) pasEnregistre(error, "Les séances de ce client n'ont pas pu être chargées.")
+    setCycles((data || []).map(p => ({ ...p, seances: (p.seances || []).filter(s => s.type !== 'terrain').sort((a, b) => (a.ordre || 0) - (b.ordre || 0)) })).filter(p => p.seances.length))
   }
 
   // ── Upload fichier image/GIF ──────────────────────────────────────────
@@ -261,14 +279,17 @@ export default function BibliothequeExercices({ onVoir3D }) {
     setUploadingFor(target)
     const { error: upErr } = await supabase.storage.from('exercices').upload(path, file, { upsert: true })
     setUploadingFor(null)
-    if (upErr) { alert('Erreur upload : ' + upErr.message); return null }
+    if (upErr) { pasEnregistre(upErr, "L'image n'a pas été envoyée."); return null }
     const { data: { publicUrl } } = supabase.storage.from('exercices').getPublicUrl(path)
     return publicUrl
   }
 
   async function handleFileChange(e, target) {
     const file = e.target.files[0]
+    e.target.value = '' // le même fichier peut être rechoisi après un échec
     if (!file) return
+    const refus = imageRefusee(file)
+    if (refus) { prevenir(refus); return }
     const url = await uploadMedia(file, target)
     if (!url) return
     if (target === 'create') {
@@ -276,35 +297,37 @@ export default function BibliothequeExercices({ onVoir3D }) {
     } else {
       setFormEdit(prev => ({ ...prev, image_url: url }))
     }
-    e.target.value = ''
   }
 
-  // Auto-remplissage muscles au changement de nom
-  function applyAutoMuscles(nom, isEdit) {
+  // En quittant le nom : propose les muscles, sans jamais remplacer un choix fait à la main
+  function proposerMuscles(nom, isEdit) {
+    if (musclesChoisis.current) return
     const m = findMuscles(nom)
-    if (isEdit) {
-      setFormEdit(prev => ({ ...prev, nom, ...(m ? { primary: m.primary, secondary: m.secondary } : {}) }))
-    } else {
-      setForm(prev => ({ ...prev, nom, ...(m ? { primary: m.primary, secondary: m.secondary } : {}) }))
-    }
+    if (!m) return
+    ;(isEdit ? setFormEdit : setForm)(prev => ({ ...prev, primary: m.primary, secondary: m.secondary }))
   }
+
+  // Autre fiche au même nom (accents et majuscules ignorés)
+  const memeNom = (nom, saufId) => exercices.find(ex => ex.id !== saufId && !!ex.is_echauffement === modeEchauff && sansAccent(ex.nom.trim()) === sansAccent(nom.trim()))
 
   async function ajouterExercice(e) {
     e.preventDefault()
-    if (!form.nom.trim()) return
+    if (saving || !form.nom.trim()) return
+    if (memeNom(form.nom)) { prevenir(`« ${memeNom(form.nom).nom} » existe déjà dans ta bibliothèque.`); return }
     setSaving(true)
     const payload = { nom: form.nom.trim(), categorie: form.categorie || null, image_url: form.image_url || null, is_echauffement: modeEchauff }
     const { data, error } = await supabase
       .from('bibliotheque_exercices')
       .insert({ ...payload, muscles_primaires: form.primary, muscles_secondaires: form.secondary })
       .select().single()
+    if (error && !colonneAbsente(error)) { pasEnregistre(error, "L'exercice n'a pas été créé."); setSaving(false); return }
     if (error) {
       // Fallback : colonnes muscles absentes → stockage JSON dans description
       const { data: d2, error: e2 } = await supabase
         .from('bibliotheque_exercices')
         .insert({ ...payload, description: encodeMusclesInDescription(form.primary, form.secondary) })
         .select().single()
-      if (e2) { alert(e2.message); setSaving(false); return }
+      if (e2) { pasEnregistre(e2, "L'exercice n'a pas été créé."); setSaving(false); return }
       setExercices(prev => [...prev, d2].sort((a, b) => a.nom.localeCompare(b.nom)))
     } else {
       setExercices(prev => [...prev, data].sort((a, b) => a.nom.localeCompare(b.nom)))
@@ -315,18 +338,23 @@ export default function BibliothequeExercices({ onVoir3D }) {
   }
 
   async function sauvegarderEdition(exId) {
+    const nom = formEdit.nom.trim()
+    const ancienNom = exercices.find(ex => ex.id === exId)?.nom
+    if (!nom) { prevenir('Donne un nom à cet exercice.'); return }
+    if (nom !== ancienNom && memeNom(nom, exId)) { prevenir(`« ${memeNom(nom, exId).nom} » existe déjà dans ta bibliothèque.`); return }
     setSaving(true)
-    const payload = { nom: formEdit.nom, categorie: formEdit.categorie || null, image_url: formEdit.image_url || null }
+    const payload = { nom, categorie: formEdit.categorie || null, image_url: formEdit.image_url || null }
     const { error } = await supabase
       .from('bibliotheque_exercices')
       .update({ ...payload, muscles_primaires: formEdit.primary, muscles_secondaires: formEdit.secondary })
       .eq('id', exId)
+    if (error && !colonneAbsente(error)) { pasEnregistre(error, "L'exercice n'a pas été enregistré."); setSaving(false); return }
     if (error) {
       const { error: e2 } = await supabase
         .from('bibliotheque_exercices')
         .update({ ...payload, description: encodeMusclesInDescription(formEdit.primary, formEdit.secondary) })
         .eq('id', exId)
-      if (e2) { alert(e2.message); setSaving(false); return }
+      if (e2) { pasEnregistre(e2, "L'exercice n'a pas été enregistré."); setSaving(false); return }
       setExercices(prev => prev.map(ex => ex.id === exId
         ? { ...ex, ...payload, description: encodeMusclesInDescription(formEdit.primary, formEdit.secondary) } : ex))
     } else {
@@ -335,23 +363,34 @@ export default function BibliothequeExercices({ onVoir3D }) {
     }
     setEnEdition(null)
     setSaving(false)
+    if (nom === ancienNom) return
+    // Séances où l'exercice porte encore l'ancien nom
+    const { count } = await supabase.from('exercices').select('id', { count: 'exact', head: true }).eq('bibliotheque_id', exId).eq('nom', ancienNom)
+    if (count && await confirmer(`Renommer aussi dans les séances ?\n\n« ${ancienNom} » apparaît ${count} fois dans tes séances. Les charges déjà saisies sont gardées.`, { action: 'Renommer partout', annuler: 'Laisser tel quel' })) {
+      if (await ecrire(supabase.from('exercices').update({ nom }).eq('bibliotheque_id', exId).eq('nom', ancienNom), "Les séances n'ont pas été renommées.")) informer('Exercice renommé partout')
+    }
   }
 
-  async function supprimerExercice(exId) {
-    if (!window.confirm('Supprimer cet exercice de la bibliothèque ?')) return
-    const { error } = await supabase.from('bibliotheque_exercices').delete().eq('id', exId)
-    if (error) alert(error.message)
-    else setExercices(prev => prev.filter(ex => ex.id !== exId))
+  async function supprimerExercice(ex) {
+    const { count, error } = await supabase.from('exercices').select('id', { count: 'exact', head: true }).eq('bibliotheque_id', ex.id)
+    if (error) { pasEnregistre(error, "L'exercice n'a pas été supprimé."); return }
+    const detail = count
+      ? `Il est utilisé ${count} fois dans tes séances. L'exercice y reste avec ses charges, mais perd son image et ses muscles.`
+      : "Il n'est utilisé dans aucune séance."
+    if (!await confirmer(`Supprimer « ${ex.nom} » de la bibliothèque ?\n\n${detail}`, { action: 'Supprimer', danger: true })) return
+    if (await ecrire(supabase.from('bibliotheque_exercices').delete().eq('id', ex.id), "L'exercice n'a pas été supprimé.")) setExercices(prev => prev.filter(x => x.id !== ex.id))
   }
 
   async function ajouterASeance(ex) {
-    if (!addForm.seance_id || !addForm.code.trim()) return
+    if (addSaving || !addForm.seance_id || !addForm.code.trim()) return
+    if (addForm.series && !/^\d+$/.test(addForm.series.trim())) { prevenir('Le nombre de séries doit être un nombre entier, par exemple 4.'); return }
     setAddSaving(true)
-    const { data: existing } = await supabase.from('exercices').select('id').eq('seance_id', addForm.seance_id)
-    const ordre = (existing?.length || 0) + 1
+    const { data: existing, error: e1 } = await supabase.from('exercices').select('ordre').eq('seance_id', addForm.seance_id)
+    if (e1) { setAddSaving(false); pasEnregistre(e1, "L'exercice n'a pas été ajouté."); return }
+    const ordre = Math.max(0, ...existing.map(x => x.ordre || 0)) + 1
     const { error } = await supabase.from('exercices').insert([{
       seance_id: addForm.seance_id, bibliotheque_id: ex.id, nom: ex.nom,
-      code: addForm.code,
+      code: addForm.code.trim().toUpperCase(),
       series:           addForm.series        ? parseInt(addForm.series) : null,
       repetitions:      addForm.repetitions   || null,
       tempo:            addForm.tempo         || null,
@@ -361,9 +400,11 @@ export default function BibliothequeExercices({ onVoir3D }) {
       ordre,
     }])
     setAddSaving(false)
-    if (error) { alert(error.message); return }
+    if (error) { pasEnregistre(error, "L'exercice n'a pas été ajouté."); return }
+    informer(`« ${ex.nom} » ajouté à la séance`)
     setAddingToSeance(null)
-    setAddForm({ seance_id: '', code: '', series: '', repetitions: '', tempo: '', recuperation: '', type_intensite: '', valeur_intensite: '' })
+    // Client et séance restent choisis, pour enchaîner plusieurs exercices
+    setAddForm({ seance_id: addForm.seance_id, code: '', series: '', repetitions: '', tempo: '', recuperation: '', type_intensite: '', valeur_intensite: '' })
   }
 
   // ── WorkoutX GIF search ────────────────────────────────────────────────────
@@ -438,7 +479,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
       scored.sort((a, b) => b._score - a._score)
       setGifResults(scored.slice(0, 9))
     } catch (e) {
-      alert('Erreur WorkoutX : ' + e.message + '\nVérifie ta clé API.')
+      prevenir(`La recherche n'a pas marché.\n\n${e.message}. Vérifie ta clé GIF.`)
     }
     setGifSearching(false)
   }
@@ -470,7 +511,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
       setGifModal(null)
       setGifResults([])
     } catch (e) {
-      alert('Erreur lors de la récupération du GIF : ' + e.message)
+      prevenir(`L'image n'a pas été récupérée.\n\n${e.message}`)
     }
     setGifSearching(false)
   }
@@ -479,11 +520,11 @@ export default function BibliothequeExercices({ onVoir3D }) {
   async function lancerBackfill() {
     setBackfillState('loading')
     // Récupère tous les exercices de séances sans bibliotheque_id
-    const { data: unlinked, error } = await supabase
+    const { data: unlinked, error } = await toutesLesLignes(() => supabase
       .from('exercices')
       .select('id, nom')
-      .is('bibliotheque_id', null)
-    if (error) { alert(error.message); setBackfillState(null); return }
+      .is('bibliotheque_id', null).order('id'))
+    if (error) { pasEnregistre(error, "L'analyse n'a pas pu se faire."); setBackfillState(null); return }
     if (!unlinked?.length) {
       setBackfillResult({ matched: [], skipped: 0 })
       setBackfillState('done')
@@ -494,9 +535,10 @@ export default function BibliothequeExercices({ onVoir3D }) {
     // 2e passe : fuzzy matching pour les noms proches
     const matched = []
     for (const ex of unlinked) {
-      const nomNorm = ex.nom.toLowerCase().trim()
+      const nomNorm = sansAccent((ex.nom || '').trim())
+      if (!nomNorm) continue
       // Exact match d'abord
-      const exact = exercices.find(b => b.nom.toLowerCase().trim() === nomNorm)
+      const exact = exercices.find(b => sansAccent(b.nom.trim()) === nomNorm)
       if (exact) {
         matched.push({ exercice_id: ex.id, exercice_nom: ex.nom, biblio_id: exact.id, biblio_nom: exact.nom, score: 1.0 })
         continue
@@ -521,11 +563,9 @@ export default function BibliothequeExercices({ onVoir3D }) {
       groups[m.biblio_id].push(m.exercice_id)
     }
     for (const [biblioId, ids] of Object.entries(groups)) {
-      const { error } = await supabase
-        .from('exercices')
-        .update({ bibliotheque_id: biblioId })
-        .in('id', ids)
-      if (error) { alert('Erreur : ' + error.message); setBackfillState('preview'); return }
+      for (let i = 0; i < ids.length; i += 150) {
+        if (!await ecrire(supabase.from('exercices').update({ bibliotheque_id: biblioId }).in('id', ids.slice(i, i + 150)), 'La liaison s\'est arrêtée. Relance-la : ce qui est déjà lié le reste.')) { setBackfillState('preview'); return }
+      }
     }
     setBackfillState('done')
   }
@@ -538,7 +578,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
   const filtered = exercices.filter(ex => {
     const matchMode   = !!ex.is_echauffement === modeEchauff
     const matchCat    = modeEchauff || catFilter === 'Tous' || ex.categorie === catFilter
-    const matchSearch = ex.nom.toLowerCase().includes(search.toLowerCase())
+    const matchSearch = sansAccent(ex.nom).includes(sansAccent(search.trim()))
     const matchMuscle = muscleFilter.length === 0 || (() => {
       const { primary, secondary } = parseMuscles(ex)
       return muscleFilter.some(k => primary.includes(k) || secondary.includes(k))
@@ -556,7 +596,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
           <div style={{ padding: '1rem' }}>
             <p style={{ ...S.formTitle, marginBottom: '0.875rem' }}>Modifier — {ex.nom}</p>
             <label style={S.label}>Nom</label>
-            <input value={formEdit.nom} onChange={e => applyAutoMuscles(e.target.value, true)} style={{ ...S.input, marginBottom: '0.75rem' }} />
+            <input value={formEdit.nom} onChange={e => { const nom = e.target.value; setFormEdit(prev => ({ ...prev, nom })) }} onBlur={e => proposerMuscles(e.target.value, true)} style={{ ...S.input, marginBottom: '0.75rem' }} />
             <label style={S.label}>Catégorie</label>
             <select value={formEdit.categorie || ''} onChange={e => setFormEdit({ ...formEdit, categorie: e.target.value })} style={{ ...S.select, marginBottom: '0.75rem' }}>
               <option value="">— Choisir —</option>
@@ -567,7 +607,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
               <MusclePicker
                 primary={formEdit.primary || []}
                 secondary={formEdit.secondary || []}
-                onChange={({ primary: p, secondary: s }) => setFormEdit(prev => ({ ...prev, primary: p, secondary: s }))}
+                onChange={({ primary: p, secondary: s }) => { musclesChoisis.current = true; setFormEdit(prev => ({ ...prev, primary: p, secondary: s })) }}
               />
             </div>
             {/* Média */}
@@ -640,14 +680,17 @@ export default function BibliothequeExercices({ onVoir3D }) {
 
               {addingToSeance === ex.id && (
                 <div style={S.addPanel}>
-                  <select value={addForm.seance_id} onChange={e => setAddForm({ ...addForm, seance_id: e.target.value })} style={S.addInput}>
-                    <option value="">— Choisir une séance —</option>
-                    {seances.map(s => (
-                      <option key={s.id} value={s.id}>
-                        {s.programmes?.clients?.prenom} {s.programmes?.clients?.nom} · {s.programmes?.nom} · {s.nom}
-                      </option>
-                    ))}
-                  </select>
+                  <ClientPicker value={addClient} onChange={choisirClient} />
+                  {addClient && (cycles?.length ? (
+                    <select value={addForm.seance_id} onChange={e => setAddForm({ ...addForm, seance_id: e.target.value })} aria-label="Séance" style={S.addInput}>
+                      <option value="">Choisir une séance</option>
+                      {cycles.map(p => (
+                        <optgroup key={p.id} label={p.nom}>
+                          {p.seances.map(s => <option key={s.id} value={s.id}>{s.nom}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  ) : <p style={S.musclesTexte}>{cycles ? "Ce client n'a pas encore de séance de musculation." : 'Chargement…'}</p>)}
                   <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                     {[
                       { key: 'code', ph: 'Code (A1)' }, { key: 'series', ph: 'Séries' },
@@ -667,8 +710,8 @@ export default function BibliothequeExercices({ onVoir3D }) {
                       onChange={e => setAddForm({ ...addForm, valeur_intensite: e.target.value })}
                       placeholder="Valeur" style={{ ...S.addInput, flex: 1 }} />
                   </div>
-                  <button onClick={() => ajouterASeance(ex)} disabled={addSaving || !addForm.seance_id || !addForm.code}
-                    style={{ ...S.btnPrimary, width: '100%', opacity: (!addForm.seance_id || !addForm.code) ? 0.5 : 1 }}>
+                  <button onClick={() => ajouterASeance(ex)} disabled={addSaving || !addForm.seance_id || !addForm.code.trim()}
+                    style={{ ...S.btnPrimary, width: '100%', opacity: (!addForm.seance_id || !addForm.code.trim()) ? 0.5 : 1 }}>
                     {addSaving ? 'Ajout…' : 'Ajouter à la séance'}
                   </button>
                 </div>
@@ -684,9 +727,10 @@ export default function BibliothequeExercices({ onVoir3D }) {
                 {!modeEchauff && <button onClick={() => onVoir3D(ex)} style={BIB.btnPetit} title="Voir les muscles en 3D" aria-label="Voir les muscles en 3D">3D</button>}
                 <button onClick={() => {
                   setEnEdition(ex.id); setAddingToSeance(null); setShowForm(false)
+                  musclesChoisis.current = primary.length + secondary.length > 0
                   setFormEdit({ nom: ex.nom, categorie: ex.categorie || '', primary, secondary, image_url: ex.image_url || '' })
                 }} style={{ ...BIB.btnPetit, width: 32, padding: 0 }} title="Modifier" aria-label="Modifier"><Icon name="edit" size={14} /></button>
-                <button onClick={() => supprimerExercice(ex.id)} style={{ ...BIB.btnPetit, width: 32, padding: 0, color: '#dc2626' }} title="Supprimer" aria-label="Supprimer"><Icon name="trash" size={14} /></button>
+                <button onClick={() => supprimerExercice(ex)} style={{ ...BIB.btnPetit, width: 32, padding: 0, color: '#dc2626' }} title="Supprimer" aria-label="Supprimer"><Icon name="trash" size={14} /></button>
               </div>
             </div>
           </>
@@ -704,7 +748,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
           <div onClick={e => e.stopPropagation()} style={{ background: '#111', borderRadius: 16, overflow: 'hidden', maxWidth: 720, width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem 1rem', background: '#1a1a1a' }}>
               <span style={{ color: '#e4f816', fontWeight: 700, fontSize: '0.9rem' }}>{mediaModal.nom}</span>
-              <button onClick={() => setMediaModal(null)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '1.2rem' }}>✕</button>
+              <button onClick={() => setMediaModal(null)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '1.2rem' }} title="Fermer" aria-label="Fermer"><Icon name="x" size={20} /></button>
             </div>
             {youtubeId(mediaModal.url)
               ? <iframe
@@ -770,7 +814,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
                       {backfillResult.skipped > 0 && ` · ${backfillResult.skipped} sans correspondance`}
                     </p>
                   </div>
-                  <button onClick={() => { setBackfillState(null); setBackfillResult(null) }} style={{ background: 'none', border: 'none', fontSize: '1.2rem', color: '#6b7280', cursor: 'pointer' }}>✕</button>
+                  <button onClick={() => { setBackfillState(null); setBackfillResult(null) }} style={{ background: 'none', border: 'none', fontSize: '1.2rem', color: '#6b7280', cursor: 'pointer' }} title="Fermer" aria-label="Fermer"><Icon name="x" size={18} /></button>
                 </div>
 
                 {backfillResult.matched.length === 0 ? (
@@ -783,16 +827,16 @@ export default function BibliothequeExercices({ onVoir3D }) {
                       <div key={m.exercice_id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 0', borderBottom: '1px solid #f3f4f6' }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <p style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, color: '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.exercice_nom}</p>
-                          <p style={{ margin: 0, fontSize: '0.72rem', color: '#6b7280' }}>→ {m.biblio_nom}</p>
+                          <p style={{ margin: 0, fontSize: '0.75rem', color: '#6b7280' }}>→ {m.biblio_nom}</p>
                         </div>
-                        <span style={{ flexShrink: 0, fontSize: '0.68rem', fontWeight: 700, background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0', borderRadius: 6, padding: '2px 7px' }}>
+                        <span style={{ flexShrink: 0, fontSize: '0.75rem', fontWeight: 700, background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0', borderRadius: 6, padding: '2px 7px' }}>
                           {Math.round(m.score * 100)}%
                         </span>
                         <button
                           onClick={() => setBackfillResult(r => ({ ...r, matched: r.matched.filter(x => x.exercice_id !== m.exercice_id), skipped: r.skipped + 1 }))}
                           title="Ignorer cette liaison"
                           style={{ flexShrink: 0, background: 'none', border: '1px solid #e5e7eb', borderRadius: 5, width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#6b7280', fontSize: '0.75rem', lineHeight: 1 }}>
-                          ✕
+                          <Icon name="x" size={12} />
                         </button>
                       </div>
                     ))}
@@ -823,7 +867,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
                 <p style={{ margin: 0, fontWeight: 800, color: '#333', fontSize: '0.95rem' }}>Choisir un GIF</p>
                 <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: '#6b7280' }}>Clique sur le GIF à utiliser pour cet exercice</p>
               </div>
-              <button onClick={() => { setGifModal(null); setGifResults([]) }} style={{ background: 'none', border: 'none', fontSize: '1.3rem', color: '#6b7280', cursor: 'pointer' }}>✕</button>
+              <button onClick={() => { setGifModal(null); setGifResults([]) }} style={{ background: 'none', border: 'none', fontSize: '1.3rem', color: '#6b7280', cursor: 'pointer' }} title="Fermer" aria-label="Fermer"><Icon name="x" size={18} /></button>
             </div>
             {/* Barre de recherche */}
             <div style={{ padding: '0.75rem 1.25rem', borderBottom: '1px solid #f3f4f6' }}>
@@ -840,8 +884,8 @@ export default function BibliothequeExercices({ onVoir3D }) {
                 </button>
               </div>
               {gifTranslated && gifTranslated !== gifQuery && (
-                <p style={{ margin: '0.4rem 0 0', fontSize: '0.7rem', color: '#6b7280' }}>
-                  Recherche en anglais : <strong style={{ color: '#6366f1' }}>{gifTranslated}</strong>
+                <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: '#6b7280' }}>
+                  Recherche en anglais : <strong style={{ color: '#333333' }}>{gifTranslated}</strong>
                   <span style={{ marginLeft: 6, color: '#6b7280' }}>· tape en EN directement pour affiner</span>
                 </p>
               )}
@@ -855,7 +899,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
               )}
               {gifSearching && gifResults.length > 0 && (
                 <div style={{ textAlign: 'center', padding: '0.75rem', background: '#fffbeb', borderRadius: 10, marginBottom: '0.75rem', fontSize: '0.82rem', color: '#92400e', fontWeight: 600 }}>
-                  ⬇️ Téléchargement du GIF en cours… (quelques secondes)
+                  Téléchargement de l'image… (quelques secondes)
                 </div>
               )}
               {!gifSearching && gifResults.length === 0 && (
@@ -879,7 +923,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
                         ? <img loading="lazy" src={r.imageUrl} alt={r.name} style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }} />
                         : <AuthGif url={r.gifUrl} apiKey={workoutxKey} alt={r.name} style={{ width: '100%', aspectRatio: '1' }} />
                       }
-                      <p style={{ margin: 0, padding: '0.4rem 0.5rem', fontSize: '0.65rem', fontWeight: 600, color: '#e5e7eb', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', background: '#1a1a1a' }}>{r.name}</p>
+                      <p style={{ margin: 0, padding: '0.4rem 0.5rem', fontSize: '0.75rem', fontWeight: 600, color: '#e5e7eb', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', background: '#1a1a1a' }}>{r.name}</p>
                     </button>
                   ))}
                 </div>
@@ -950,6 +994,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
               <button onClick={() => setMenuOuvert(v => !v)} style={{ ...BIB.btn, width: 38, padding: 0, justifyContent: 'center' }} title="Réglages" aria-label="Réglages" aria-expanded={menuOuvert}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
               </button>
+              {menuOuvert && <div onClick={() => setMenuOuvert(false)} style={{ position: 'fixed', inset: 0, zIndex: 10 }} />}
               {menuOuvert && (
                 <div style={BIB.menu}>
                   <button style={BIB.menuItem} onClick={() => { setShowKeyInput(v => !v); setMenuOuvert(false) }}>
@@ -963,7 +1008,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
                 </div>
               )}
             </div>
-            <button onClick={() => { if (!showForm) setForm({ nom: '', categorie: '', primary: [], secondary: [], image_url: '' }); setShowForm(!showForm); setEnEdition(null) }} style={showForm ? BIB.btn : BIB.btnP}>
+            <button onClick={() => { musclesChoisis.current = false; if (!showForm) setForm({ nom: '', categorie: '', primary: [], secondary: [], image_url: '' }); setShowForm(!showForm); setEnEdition(null) }} style={showForm ? BIB.btn : BIB.btnP}>
               {showForm ? 'Annuler' : modeEchauff ? '+ Nouvel échauffement' : '+ Nouvel exercice'}
             </button>
           </div>
@@ -1000,7 +1045,8 @@ export default function BibliothequeExercices({ onVoir3D }) {
                   <label style={S.label}>Nom *</label>
                   <input
                     value={form.nom}
-                    onChange={e => applyAutoMuscles(e.target.value, false)}
+                    onChange={e => { const nom = e.target.value; setForm(prev => ({ ...prev, nom })) }}
+                    onBlur={e => proposerMuscles(e.target.value, false)}
                     placeholder="ex : Squat barre"
                     style={S.input} required
                   />
@@ -1016,7 +1062,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
               <div style={{ marginBottom: '1.25rem' }}>
                 <label style={S.label}>
                   Muscles ciblés
-                  <span style={{ fontSize: '0.68rem', color: '#6b7280', fontWeight: 400, textTransform: 'none', marginLeft: 6 }}>
+                  <span style={{ fontSize: '0.75rem', color: '#6b7280', fontWeight: 400, textTransform: 'none', marginLeft: 6 }}>
                     (détecté auto · ajuste si besoin)
                   </span>
                 </label>
@@ -1024,7 +1070,7 @@ export default function BibliothequeExercices({ onVoir3D }) {
                   <MusclePicker
                     primary={form.primary}
                     secondary={form.secondary}
-                    onChange={({ primary, secondary }) => setForm(prev => ({ ...prev, primary, secondary }))}
+                    onChange={({ primary, secondary }) => { musclesChoisis.current = true; setForm(prev => ({ ...prev, primary, secondary })) }}
                   />
                 </div>
               </div>
@@ -1054,8 +1100,8 @@ export default function BibliothequeExercices({ onVoir3D }) {
           <p style={{ color: '#6b7280', textAlign: 'center', padding: '3rem' }}>Chargement…</p>
         ) : filtered.length === 0 ? (
           <div style={BIB.vide}>
-            <p style={{ fontWeight: 700, color: '#374151', margin: '0 0 0.35rem' }}>Aucun résultat.</p>
-            <p style={{ margin: 0 }}>{dansMode.length === 0 ? 'Ajoute ton premier exercice avec le bouton ci-dessus.' : 'Change ou retire un filtre.'}</p>
+            <p style={{ fontWeight: 700, color: '#374151', margin: '0 0 0.35rem' }}>{erreurChargement ? 'Chargement impossible' : 'Aucun résultat'}</p>
+            <p style={{ margin: 0 }}>{erreurChargement ? <button onClick={fetchExercices} style={BIB.btnPetit}>Réessayer</button> : dansMode.length === 0 ? 'Ajoute ton premier exercice avec le bouton ci-dessus.' : 'Change ou retire un filtre.'}</p>
           </div>
         ) : (
           <div style={S.grid}>
@@ -1075,8 +1121,8 @@ function MediaField({ value, onChange, onFile, uploading }) {
 
   return (
     <div style={{ marginBottom: '1.25rem' }}>
-      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
-        Média (YouTube · image · GIF)
+      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
+        Image ou vidéo (YouTube · image · GIF)
       </label>
 
       {/* Aperçu si URL renseignée */}
@@ -1094,7 +1140,8 @@ function MediaField({ value, onChange, onFile, uploading }) {
             type="button"
             onClick={() => onChange('')}
             style={{ position: 'absolute', top: 6, right: 6, background: 'rgba(0,0,0,0.6)', border: 'none', borderRadius: '50%', width: 24, height: 24, color: 'white', cursor: 'pointer', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >✕</button>
+            title="Retirer l'image" aria-label="Retirer l'image"
+          ><Icon name="x" size={12} /></button>
         </div>
       )}
 
@@ -1113,14 +1160,14 @@ function MediaField({ value, onChange, onFile, uploading }) {
           disabled={uploading}
           style={{ flex: '0 0 auto', background: uploading ? '#f3f4f6' : '#f9fafb', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.6rem 0.85rem', fontSize: '0.8rem', fontWeight: 600, color: '#374151', cursor: uploading ? 'wait' : 'pointer', whiteSpace: 'nowrap' }}
         >
-          {uploading ? 'Upload…' : 'Upload fichier'}
+          {uploading ? 'Envoi…' : 'Choisir une image'}
         </button>
       </div>
       {value && !thumb && (
-        <p style={{ fontSize: '0.7rem', color: '#6366f1', margin: '0.3rem 0 0', wordBreak: 'break-all' }}>{value}</p>
+        <p style={{ fontSize: '0.75rem', color: '#374151', margin: '0.3rem 0 0', wordBreak: 'break-all' }}>{value}</p>
       )}
-      <p style={{ fontSize: '0.65rem', color: '#6b7280', margin: '0.3rem 0 0' }}>
-        Lien YouTube · image directe (.jpg .png .gif .webp) · ou upload depuis ton appareil
+      <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: '0.3rem 0 0' }}>
+        Lien YouTube · adresse d'une image (.jpg .png .gif .webp) · ou image de ton appareil, 15 Mo maximum
       </p>
     </div>
   )
@@ -1128,20 +1175,20 @@ function MediaField({ value, onChange, onFile, uploading }) {
 
 const S = {
   formCard:   { background: 'white', borderRadius: '16px', padding: '1.5rem', boxShadow: '0 1px 4px rgba(0,0,0,0.08)', marginBottom: '1.75rem', border: '2px solid #e4f816' },
-  formTitle:  { fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 1.25rem' },
+  formTitle:  { fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 1.25rem' },
   formRow:    { display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' },
-  label:      { display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
+  label:      { display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.4rem' },
   input:      { width: '100%', padding: '0.7rem 0.875rem', border: '1.5px solid #e5e7eb', borderRadius: '10px', fontSize: '0.9rem', color: '#333333', outline: 'none', boxSizing: 'border-box' },
   select:     { width: '100%', padding: '0.7rem 0.875rem', border: '1.5px solid #e5e7eb', borderRadius: '10px', fontSize: '0.9rem', color: '#333333', outline: 'none', background: 'white', boxSizing: 'border-box' },
   grid:       { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14, alignItems: 'stretch' },
   card:       { background: 'white', borderRadius: '14px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)', display: 'flex', flexDirection: 'column' },
   cardName:   { fontWeight: '700', fontSize: '0.92rem', color: '#333333', margin: '0 0 0.3rem', lineHeight: 1.3 },
   // Muscles sur les cartes : principaux en anthracite, secondaires en gris
-  chipP:      { background: '#333333', color: 'white', padding: '2px 8px', borderRadius: 999, fontSize: '0.72rem', fontWeight: 700 },
-  chipS:      { background: 'white', color: '#374151', border: '1.5px solid #d1d5db', padding: '1px 7px', borderRadius: 999, fontSize: '0.72rem', fontWeight: 600 },
+  chipP:      { background: '#333333', color: 'white', padding: '2px 8px', borderRadius: 999, fontSize: '0.75rem', fontWeight: 700 },
+  chipS:      { background: 'white', color: '#374151', border: '1.5px solid #d1d5db', padding: '1px 7px', borderRadius: 999, fontSize: '0.75rem', fontWeight: 600 },
   musclesTexte: { fontSize: '0.75rem', color: '#6b7280', margin: 0, lineHeight: 1.5 },
   sansMedia:  { position: 'relative', height: 128, background: '#f3f4f6', borderRadius: '14px 14px 0 0', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280', fontSize: '0.75rem', fontWeight: 600 },
-  catSurMedia: { position: 'absolute', left: 10, top: 10, background: 'white', color: '#333333', fontSize: '0.7rem', fontWeight: 800, borderRadius: 999, padding: '3px 9px', boxShadow: '0 1px 3px rgba(0,0,0,0.12)' },
+  catSurMedia: { position: 'absolute', left: 10, top: 10, background: 'white', color: '#333333', fontSize: '0.75rem', fontWeight: 800, borderRadius: 999, padding: '3px 9px', boxShadow: '0 1px 3px rgba(0,0,0,0.12)' },
   btnPrimary:    { background: '#333333', color: '#e4f816', border: 'none', borderRadius: '10px', padding: '0.65rem 1.1rem', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap' },
   btnSecondary:  { background: 'white', color: '#374151', border: '1.5px solid #e5e7eb', borderRadius: '10px', padding: '0.65rem 1rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer' },
   addPanel:      { background: '#f9fafb', borderRadius: '10px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', border: '1.5px solid #e5e7eb' },

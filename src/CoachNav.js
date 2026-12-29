@@ -1,3 +1,6 @@
+import Icon from './components/Icon'
+import { informer, prevenir } from './components/Dialogue'
+import { usePush } from './hooks/usePush'
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
@@ -85,13 +88,11 @@ export default function CoachNav() {
     async function refreshUnread() {
       if (!coachId || !alive) return
       // Même logique éprouvée que la page CoachMessages (évite tout souci
-      // RLS lié au count/head) : on lit les messages du coach et on compte
-      // ceux reçus non lus, côté client.
-      const { data } = await supabase.from('messages')
-        .select('from_id, to_id, lu')
-        .or(`from_id.eq.${coachId},to_id.eq.${coachId}`)
-      const n = (data || []).filter(m => m.to_id === coachId && !m.lu).length
-      if (alive) setUnreadMsgs(n)
+      // RLS lié au count/head) : on ne lit que les messages reçus non lus.
+      const { data, error } = await supabase.from('messages')
+        .select('id')
+        .eq('to_id', coachId).eq('lu', false)
+      if (alive && !error) setUnreadMsgs((data || []).length)
     }
 
     function onFocus() { refreshUnread() }
@@ -125,6 +126,19 @@ export default function CoachNav() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
+
+  // Notifications de cet appareil (messages des clients, séances faites, blessures...)
+  const { permission, subscribed, requestAndSubscribe } = usePush()
+  const peutActiver = typeof Notification !== 'undefined' && 'serviceWorker' in navigator && !(permission === 'granted' && subscribed)
+  async function activerNotifs() {
+    setPlusOpen(false); setMenuOpen(false)
+    if (permission === 'denied' && Notification.permission === 'denied') {
+      prevenir("Les notifications sont bloquées sur cet appareil.\n\nAutorise-les dans les réglages du navigateur (ou de l'iPhone) pour AWprepa, puis reviens ici.")
+      return
+    }
+    if (await requestAndSubscribe()) informer('Notifications activées sur cet appareil')
+    else if (Notification.permission === 'granted') prevenir("Les notifications n'ont pas pu être activées. Réessaie dans un instant.")
+  }
 
   async function handleLogout() {
     try { await purgerCachePrive(); await supabase.auth.signOut({ scope: 'local' }) } catch (e) { console.error(e) }
@@ -167,9 +181,10 @@ export default function CoachNav() {
           </NavLink>
         ))}
 
+        {peutActiver && <button onClick={activerNotifs} className="coachnav-logout coachnav-logout-m" style={{ marginTop: 10 }}>Activer les notifications</button>}
         {switchEmail && (
           <button onClick={() => switchAccount(switchEmail)} className="coachnav-logout coachnav-logout-m" style={{ marginTop: 10, background: '#333', color: '#e4f816', borderColor: '#333' }}>
-            ⇄ Passer sur mon compte client
+            Passer sur mon compte client
           </button>
         )}
         <button onClick={handleLogout} className="coachnav-logout coachnav-logout-m">Déconnexion</button>
@@ -187,7 +202,7 @@ export default function CoachNav() {
         </svg>
       </button>
       {switchEmail && (
-        <button onClick={() => switchAccount(switchEmail)} className="coachnav-logout coachnav-logout-d" title="Passer sur mon compte client">⇄ Client</button>
+        <button onClick={() => switchAccount(switchEmail)} className="coachnav-logout coachnav-logout-d" title="Passer sur mon compte client">Compte client</button>
       )}
       <button onClick={handleLogout} className="coachnav-logout coachnav-logout-d">Déconnexion</button>
 
@@ -201,6 +216,12 @@ export default function CoachNav() {
                 {item.label}
               </NavLink>
             ))}
+            {peutActiver && (
+              <button className="coachnav-plus-item" onClick={activerNotifs} style={{ border: 'none', background: 'none', width: '100%', textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer' }}>
+                <span className="coachnav-ico"><Icon name="bell" size={16} /></span>
+                Activer les notifications
+              </button>
+            )}
           </div>
         </>,
         document.body
@@ -236,7 +257,7 @@ const CSS = `
 .coachnav-link.active .coachnav-ico svg{stroke:#e4f816;}
 .coachnav-badge{
   background:#333333;color:#e4f816;border-radius:999px;
-  font-size:0.62rem;font-weight:800;padding:1px 6px;margin-left:2px;
+  font-size:0.75rem;font-weight:800;padding:1px 6px;margin-left:2px;
 }
 .coachnav-link.active .coachnav-badge{background:#e4f816;color:#333333;}
 .coachnav-badge-msg{background:#e4f816;color:#333333;}

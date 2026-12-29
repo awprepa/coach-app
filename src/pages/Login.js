@@ -3,6 +3,18 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { purgerCachePrive } from '../utils/purgeCachePrive'
 
+// Erreurs de connexion en français ; `defaut` quand la cause n'est pas connue
+function messageAuth(error, defaut) {
+  const m = (error?.message || '').toLowerCase()
+  if (error?.status === 0 || /fetch|network|load failed/.test(m)) return 'Pas de connexion internet. Vérifie ton réseau et réessaie.'
+  if (error?.status === 429 || /rate limit|security purposes/.test(m)) return 'Trop de tentatives. Attends une minute et réessaie.'
+  if (/already registered|already exists/.test(m)) return 'Un compte existe déjà avec cet email. Connecte-toi.'
+  if (/different from the old/.test(m)) return 'Choisis un mot de passe différent de l’ancien.'
+  if (/password/.test(m) && /(least|weak|short)/.test(m)) return 'Mot de passe trop simple : 8 caractères minimum.'
+  if (/invalid.*email|email.*invalid/.test(m)) return 'Cette adresse email n’est pas valide.'
+  return defaut
+}
+
 export default function Login() {
   const navigate = useNavigate()
   const [mode, setMode]         = useState('connexion') // 'connexion' | 'inscription' | 'reset' | 'update-password'
@@ -39,7 +51,7 @@ export default function Login() {
       if (error.message?.toLowerCase().includes('email not confirmed'))
         setError('Confirme ton adresse email avant de te connecter (vérifie tes spams).')
       else
-        setError('Email ou mot de passe incorrect.')
+        setError(messageAuth(error, 'Email ou mot de passe incorrect.'))
     }
     setLoading(false)
   }
@@ -60,14 +72,14 @@ export default function Login() {
         },
       },
     })
-    if (authError) { setError(authError.message); setLoading(false); return }
+    if (authError) { setError(messageAuth(authError, "Le compte n'a pas pu être créé.")); setLoading(false); return }
 
     // L'insert clients est géré par le trigger Supabase handle_new_user
     // (évite les problèmes RLS quand l'email n'est pas encore confirmé)
 
-    setSuccess('Compte créé ! Vérifie ta boîte mail pour confirmer ton adresse, puis connecte-toi.')
     setLoading(false)
     switchMode('connexion')
+    setSuccess('Compte créé ! Vérifie ta boîte mail pour confirmer ton adresse, puis connecte-toi.')
     setPrenom(''); setNom(''); setEmail(''); setPassword('')
   }
 
@@ -78,7 +90,7 @@ export default function Login() {
     setLoading(true); setError('')
     const { error } = await supabase.auth.updateUser({ password: newPassword })
     if (error) {
-      setError(error.message)
+      setError(messageAuth(error, "Le mot de passe n'a pas été changé."))
     } else {
       setSuccess('Mot de passe mis à jour ! Tu peux maintenant te connecter.')
       await purgerCachePrive(); await supabase.auth.signOut({ scope: 'local' })
@@ -95,7 +107,7 @@ export default function Login() {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: window.location.origin + '/login',
     })
-    if (error) setError(error.message)
+    if (error) setError(messageAuth(error, "L'email n'a pas pu être envoyé."))
     else setSuccess('Email envoyé ! Vérifie ta boîte mail (et tes spams / courriers indésirables) pour réinitialiser ton mot de passe.')
     setLoading(false)
   }
@@ -128,7 +140,7 @@ export default function Login() {
             <div style={styles.field}>
               <label style={styles.label}>Email</label>
               <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                required placeholder="votre@email.com" style={styles.input} />
+                required placeholder="ton@email.com" style={styles.input} />
             </div>
             <div style={styles.field}>
               <label style={styles.label}>Mot de passe</label>
@@ -167,7 +179,7 @@ export default function Login() {
             <div style={styles.field}>
               <label style={styles.label}>Email *</label>
               <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                required placeholder="votre@email.com" style={styles.input} />
+                required placeholder="ton@email.com" style={styles.input} />
             </div>
             <div style={styles.field}>
               <label style={styles.label}>Mot de passe *</label>
@@ -227,7 +239,7 @@ export default function Login() {
             <div style={styles.field}>
               <label style={styles.label}>Email</label>
               <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                required placeholder="votre@email.com" style={styles.input} />
+                required placeholder="ton@email.com" style={styles.input} />
             </div>
             {error && <p style={styles.error}>{error}</p>}
             <button type="submit" disabled={loading} style={styles.btn}>

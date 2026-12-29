@@ -315,9 +315,9 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
   const [saving, setSaving]           = useState(false)
   const [lectureCourse, setLectureCourse] = useState(null) // { evId?, enCours, erreur }
   const [showSyncModal, setShowSyncModal] = useState(false)
-  const [jetonAgenda, setJetonAgenda] = useState(null)
+  const [jetonAgenda, setJetonAgenda] = useState(undefined) // undefined : en cours, null : échec
 
-  // Lien d'abonnement : le jeton secret ouvre aussi les séances d'équipe
+  // Lien d'abonnement : il n'ouvre les séances qu'avec le jeton secret du client
   useEffect(() => {
     if (!showSyncModal || !clientId) return
     let actif = true
@@ -892,7 +892,7 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
       )}
       {/* ── Modal synchronisation agenda — via portal ───────────────── */}
       {showSyncModal && clientId && createPortal((() => {
-        const lienAgenda = `${jetonAgenda ? `jeton=${jetonAgenda}&` : ''}client_id=${clientId}`
+        const lienAgenda = `jeton=${jetonAgenda}`
         const base      = process.env.REACT_APP_SUPABASE_URL?.replace('https://', '')
         const webcalUrl = `webcal://${base}/functions/v1/calendar-ics?${lienAgenda}`
         const httpsUrl  = `https://${base}/functions/v1/calendar-ics?${lienAgenda}`
@@ -914,6 +914,12 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
                 Les événements se mettent à jour automatiquement, ajouts et suppressions compris.
               </p>
 
+              {!jetonAgenda ? (
+                <p role="status" style={{ fontSize: T.size.md, color: T.color.ink, margin: 0, lineHeight: 1.5 }}>
+                  {jetonAgenda === undefined ? 'Préparation du lien…' : 'Le lien n’a pas pu être préparé. Vérifie ta connexion puis réessaie.'}
+                </p>
+              ) : (
+              <>
               {/* Apple Calendar — vrai <a> cliqué par l'utilisateur */}
               <a
                 href={webcalUrl}
@@ -939,6 +945,8 @@ export default function Calendrier({ clientId, readOnly = false, eventSource = '
               >
                 Copier le lien (autres agendas)
               </button>
+              </>
+              )}
             </div>
           </div>
         )

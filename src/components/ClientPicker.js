@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import useClientsEtGroupes from '../hooks/useClientsEtGroupes'
+import { sansAccent } from '../utils/texte'
+import Icon from './Icon'
 
 // Sélecteur de client réutilisable : les clients individuels (sans groupe)
 // s'affichent en liste normale, les groupes apparaissent à part — cliquer
@@ -33,19 +35,19 @@ export default function ClientPicker({ value, onChange, clientFields, placeholde
     setSearch('')
   }
 
-  const q = search.trim().toLowerCase()
+  const q = sansAccent(search.trim())
   // La recherche trouve aussi les joueurs d'équipe, sans ouvrir leur groupe
-  const indivFiltres = q ? allClients.filter((c, i) => `${c.prenom} ${c.nom}`.toLowerCase().includes(q) && allClients.findIndex(x => x.id === c.id) === i) : individuels
-  const groupesFiltres = q ? groupes.filter(g => g.nom.toLowerCase().includes(q)) : groupes
-  const membresFiltres = openGroupe ? (q ? openGroupe.membres.filter(c => `${c.prenom} ${c.nom}`.toLowerCase().includes(q)) : openGroupe.membres) : []
+  const indivFiltres = q ? allClients.filter((c, i) => sansAccent(`${c.prenom} ${c.nom}`).includes(q) && allClients.findIndex(x => x.id === c.id) === i) : individuels
+  const groupesFiltres = q ? groupes.filter(g => sansAccent(g.nom).includes(q)) : groupes
+  const membresFiltres = openGroupe ? (q ? openGroupe.membres.filter(c => sansAccent(`${c.prenom} ${c.nom}`).includes(q)) : openGroupe.membres) : []
 
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button type="button" disabled={disabled} onClick={() => setOpen(v => !v)} style={S.trigger}>
-        <span style={{ color: selected ? '#1a1a1a' : '#9ca3af', fontWeight: selected ? 600 : 500 }}>
+        <span style={{ color: selected ? '#1a1a1a' : '#6b7280', fontWeight: selected ? 600 : 500 }}>
           {selected ? `${selected.prenom} ${selected.nom}` : allowClear && !value ? clearLabel : placeholder}
         </span>
-        <span style={{ color: '#6b7280' }}>▾</span>
+        <span style={{ color: '#6b7280', display: 'inline-flex', transform: 'rotate(180deg)' }}><Icon name="chevron-up" size={14} /></span>
       </button>
 
       {open && (
@@ -125,7 +127,7 @@ const S = {
   list: { maxHeight: 260, overflowY: 'auto' },
   row: { padding: '0.55rem 0.85rem', fontSize: '0.85rem', color: '#374151', fontWeight: 600, cursor: 'pointer' },
   groupRow: { display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.55rem 0.85rem', fontSize: '0.85rem', color: '#374151', cursor: 'pointer' },
-  backRow: { padding: '0.55rem 0.85rem', fontSize: '0.8rem', color: '#6366f1', fontWeight: 700, cursor: 'pointer', borderBottom: '1px solid #f3f4f6' },
+  backRow: { padding: '0.55rem 0.85rem', fontSize: '0.8rem', color: '#374151', fontWeight: 700, cursor: 'pointer', borderBottom: '1px solid #f3f4f6' },
   sep: { height: 1, background: '#f3f4f6', margin: '2px 0' },
   empty: { padding: '0.75rem', fontSize: '0.8rem', color: '#6b7280', textAlign: 'center' },
 }

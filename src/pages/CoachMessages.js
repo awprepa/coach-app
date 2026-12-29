@@ -6,6 +6,8 @@ import { sendPushOnly } from '../notifs'
 import ClientPicker from '../components/ClientPicker'
 import Icon from '../components/Icon'
 import T from '../theme/tokens'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
+import { sansAccent } from '../utils/texte'
 
 function useEstMobile() {
   const [m, setM] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 820)
@@ -37,6 +39,7 @@ export default function CoachMessages() {
   const [showNew, setShowNew]         = useState(false)
   const [recherche, setRecherche]     = useState('')
   const [loading, setLoading]         = useState(true)
+  const [erreur, setErreur]           = useState(false)
   const selectedRef = useRef(selected)
   selectedRef.current = selected
 
@@ -45,11 +48,13 @@ export default function CoachMessages() {
     if (!id) return
 
     // Récupérer tous les messages impliquant le coach
-    const { data: msgs } = await supabase
+    const { data: msgs, error } = await toutesLesLignes(() => supabase
       .from('messages')
       .select('from_id, to_id, corps, created_at, lu')
       .or(`from_id.eq.${id},to_id.eq.${id}`)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).order('id'))
+    setErreur(!!error)
+    if (error) return // on garde la liste déjà affichée
 
     if (!msgs?.length) { setConversations(prev => prev.filter(c => !c.lastMsg)); return }
 
@@ -89,8 +94,9 @@ export default function CoachMessages() {
 
   useEffect(() => {
     async function init() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      const { data: { session } } = await supabase.auth.getSession() // lisible aussi hors connexion
+      const user = session?.user
+      if (!user) { setLoading(false); setErreur(true); return }
       setCoachId(user.id)
       await loadConversations(user.id)
       setLoading(false)
@@ -139,9 +145,9 @@ export default function CoachMessages() {
     selectConversation(c.user_id)
   }
 
-  const q = recherche.trim().toLowerCase()
+  const q = sansAccent(recherche.trim())
   const visibles = conversations
-    .filter(c => !q || `${c.prenom} ${c.nom}`.toLowerCase().includes(q))
+    .filter(c => !q || sansAccent(`${c.prenom} ${c.nom}`).includes(q))
     .sort((a, b) => (b.unread > 0) - (a.unread > 0) || new Date(b.lastAt) - new Date(a.lastAt))
   const selectedConv = conversations.find(c => c.clientId === selected)
   const totalNonLus = conversations.reduce((s, c) => s + c.unread, 0)
@@ -179,7 +185,7 @@ export default function CoachMessages() {
       <div style={{ overflowY: 'auto', flex: 1 }}>
         {visibles.length === 0 && (
           <p style={{ padding: '1.5rem 1rem', color: T.color.muted, fontSize: T.size.md, textAlign: 'center', margin: 0 }}>
-            {q ? 'Aucun client trouvé.' : 'Aucune conversation. Clique sur « Nouveau » pour en démarrer une.'}
+            {erreur ? 'Les conversations n’ont pas pu être chargées. Vérifie ta connexion.' : q ? 'Aucun client trouvé.' : 'Aucune conversation. Clique sur « Nouveau » pour en démarrer une.'}
           </p>
         )}
         {visibles.map(c => {
@@ -238,7 +244,7 @@ export default function CoachMessages() {
               otherId={selected}
               emptyText="Aucun message. Écris le premier."
               onAfterSend={msg => {
-                sendPushOnly(selected, { titre: 'Message de Arthur', corps: msg, lien: '/client/messages' })
+                sendPushOnly(selected, { titre: "Message d'Arthur", corps: msg, lien: '/client/messages' })
               }}
             />
           )}
@@ -258,8 +264,8 @@ export default function CoachMessages() {
 
 const S = {
   page:       { background: T.color.page, fontFamily: T.font.body, color: T.color.ink, padding: '1.25rem' },
-  layout:     { display: 'flex', gap: '1rem', maxWidth: 1180, margin: '0 auto', height: 'calc(100dvh - 60px - 2.5rem)' },
-  layoutMobile: { height: 'calc(100dvh - 60px - 2.5rem)' },
+  layout:     { display: 'flex', gap: '1rem', maxWidth: 1180, margin: '0 auto', height: 'calc(100dvh - 62px - 2.5rem)' },
+  layoutMobile: { height: 'calc(100dvh - 62px - 2.5rem)' },
   sidebar:    { width: 320, flexShrink: 0, background: T.color.card, borderRadius: T.radius.card, boxShadow: T.shadow.card, overflow: 'hidden', display: 'flex', flexDirection: 'column' },
   sidebarMobile: { width: '100%' },
   sideHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.9rem 1rem 0.6rem' },

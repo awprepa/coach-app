@@ -5,7 +5,11 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   LineChart, Line, ResponsiveContainer
 } from 'recharts'
-import { isoLocal } from '../utils/dates'
+import { isoLocal, jourLocal } from '../utils/dates'
+import Icon from '../components/Icon'
+import { confirmer, informer, prevenir } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { sansAccent } from '../utils/texte'
 
 // ── MÉTRIQUES DISPONIBLES ──────────────────────────────────────────────────
 const METRICS = [
@@ -61,10 +65,6 @@ const COL_MAP = {
 function formatDuration(val) {
   if (!val && val !== 0) return '—'
   if (typeof val === 'string' && val.includes(':')) return val
-  if (val instanceof Date) {
-    const h = val.getUTCHours(), m = val.getUTCMinutes(), s = val.getUTCSeconds()
-    return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
-  }
   if (typeof val === 'number') {
     const t = Math.round(val * 86400)
     const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60
@@ -72,6 +72,20 @@ function formatDuration(val) {
   }
   return String(val)
 }
+
+// « 01:12:30 » → 72,5 minutes ; les autres mesures sont déjà des nombres
+function valeurNum(ligne, cle) {
+  const v = ligne?.[cle]
+  if (cle !== 'duree') return typeof v === 'number' ? v : null
+  const p = String(v || '').split(':').map(Number)
+  if (p.length < 2 || p.some(Number.isNaN)) return null
+  return round2(p[0] * 60 + p[1] + (p[2] || 0) / 60)
+}
+const uniteGraphe = m => m.key === 'duree' ? 'min' : m.unit
+const dateFr = d => d ? jourLocal(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+
+// Ligne « session entière » d'un joueur ; `doublon` : ligne écartée par le coach
+const estTotal = l => l.periode_num === 0 && !l.doublon
 
 function round2(v) { return typeof v === 'number' ? Math.round(v * 10) / 10 : v }
 
@@ -130,10 +144,13 @@ function parseGpsNom(nom) {
 }
 
 function deriveSessionInfo(sheetName, fileName) {
-  const parsed = parseGpsNom(sheetName)
+  const nomFichier = (fileName || '').replace(/\.[^.]+$/, '')
+  // Nom de l'onglet, sinon nom du fichier : l'un des deux contient souvent la date
+  const nom = parseGpsNom(sheetName).date ? sheetName : nomFichier
+  const parsed = parseGpsNom(nom)
   if (parsed.date) {
     return {
-      nom:       sheetName,
+      nom,
       date:      parsed.date,
       type:      parsed.type || '',
       semaine:   parsed.semaine || null,
@@ -142,15 +159,17 @@ function deriveSessionInfo(sheetName, fileName) {
     }
   }
   return {
-    date: isoLocal(),
-    type: '', nom: (fileName || '').replace(/\.[^.]+$/, ''),
+    date: isoLocal(), dateDevinee: true,
+    type: '', nom: nomFichier,
     semaine: null, sport: null, categorie: null,
   }
 }
 
 async function parseFile(file) {
   const buf = await file.arrayBuffer()
-  const wb = XLSX.read(buf, { type: 'array', cellDates: true })
+  // Durées lues en nombres : converties en dates, elles perdaient 9 min 21 s
+  // (heure de Paris de 1900)
+  const wb = XLSX.read(buf, { type: 'array', cellDates: false })
   const sessions = []
   for (const sName of wb.SheetNames) {
     if (['TDB', 'BDD'].includes(sName)) continue
@@ -165,13 +184,13 @@ async function parseFile(file) {
     const ws = wb.Sheets[wb.SheetNames[0]]
     const lignes = parseSheet(ws)
     if (lignes.length) {
-      sessions.push({ date: isoLocal(), type: '', nom: file.name.replace(/\.[^.]+$/, ''), lignes })
+      sessions.push({ ...deriveSessionInfo('', file.name), lignes })
     }
   }
   return sessions
 }
 
-const BAR_COLORS = ['#e4f816', '#60a5fa', '#f472b6', '#34d399', '#fb923c', '#a78bfa', '#f87171']
+const BAR_COLORS = ['#333333', '#0891b2', '#db2777', '#059669', '#ea580c', '#b45309', '#dc2626', '#6b7280']
 
 // ── COMPOSANT PRINCIPAL ────────────────────────────────────────────────────
 export default function GPS() {
@@ -190,6 +209,7 @@ export default function GPS() {
   const [cmpType, setCmpType]           = useState('bar')          // bar | line
   const [importing, setImporting]       = useState(false)
   const [preview, setPreview]           = useState(null)
+  const [liens, setLiens]               = useState({})     // joueur non reconnu → client choisi
   const [clients, setClients]           = useState([])
   const [loading, setLoading]           = useState(true)
   // Filtres sidebar
@@ -199,7 +219,6 @@ export default function GPS() {
   const [filterCat, setFilterCat]       = useState(null)
   const [selectedJoueurs, setSelectedJ] = useState(new Set())
   const [dupeModal, setDupeModal]       = useState(null)   // { joueur, rows[] } en cours de résolution
-  const [dupeChoices, setDupeChoices]   = useState({})     // joueur → index de la ligne choisie
   const [dupeQueue, setDupeQueue]       = useState([])     // liste des joueurs en doublon restants
 
   useEffect(() => {
@@ -208,25 +227,22 @@ export default function GPS() {
 
   async function fetchAll() {
     setLoading(true)
-    const [{ data: rpts }, { data: cls }] = await Promise.all([
+    const [{ data: rpts, error }, { data: cls, error: e2 }] = await Promise.all([
       supabase.from('gps_rapports').select('id,nom,date,type,created_at,lignes').order('date', { ascending: false }),
-      supabase.from('clients').select('id,prenom,nom'),
+      supabase.from('clients').select('id,prenom,nom').order('prenom'),
     ])
+    if (error || e2) pasEnregistre(error || e2, "Les rapports n'ont pas pu être chargés.")
     setRapports(rpts || [])
     setClients(cls || [])
     setLoading(false)
   }
 
+  // « DUPONT Jean », « Jean Dupont », noms et prénoms composés, accents
   function matchClient(joueur) {
-    if (!joueur) return null
-    const parts = joueur.trim().split(/\s+/)
-    if (parts.length < 2) return null
-    const [nom, ...prenomParts] = parts
-    const prenom = prenomParts.join(' ')
-    return clients.find(c =>
-      c.nom?.toUpperCase() === nom.toUpperCase() &&
-      c.prenom?.toUpperCase() === prenom.toUpperCase()
-    ) || null
+    const j = sansAccent((joueur || '').trim().replace(/[\s-]+/g, ' '))
+    if (!j) return null
+    const net = t => sansAccent((t || '').trim().replace(/[\s-]+/g, ' '))
+    return clients.find(c => [`${net(c.nom)} ${net(c.prenom)}`, `${net(c.prenom)} ${net(c.nom)}`].includes(j)) || null
   }
 
   async function handleFile(e) {
@@ -235,39 +251,51 @@ export default function GPS() {
     setImporting(true)
     try {
       const sessions = await parseFile(file)
-      setPreview(sessions)
+      if (sessions.length) { setPreview(sessions); setLiens({}) }
+      else prevenir('Fichier non reconnu.\n\nIl faut un export Catapult avec une colonne « Player Name ».')
     } catch (err) {
-      alert('Erreur de lecture : ' + err.message)
+      prevenir(`Le fichier n'a pas pu être lu.\n\n${err.message}`)
     }
     setImporting(false)
     e.target.value = ''
   }
 
+  const dejaImporte = s => rapports.some(r => r.nom === s.nom.trim() && r.date === s.date)
+
   async function sauvegarderPreview() {
-    if (!preview?.length) return
+    if (!preview?.length || importing) return
+    if (preview.some(s => !s.nom.trim() || !s.date)) { prevenir('Il manque un nom ou une date.'); return }
+    const doubles = preview.filter(dejaImporte)
+    if (doubles.length && !await confirmer(`Importer une deuxième fois ?\n\n${doubles.map(s => `« ${s.nom} » du ${dateFr(s.date)}`).join(', ')} existe déjà dans tes rapports.`, { action: 'Importer quand même' })) return
     setImporting(true)
+    const restantes = []
+    let erreur = null
     for (const s of preview) {
-      const lignes = s.lignes.map(l => ({ ...l, client_id: matchClient(l.joueur)?.id || null }))
-      const { data, error } = await supabase.from('gps_rapports').insert({ nom: s.nom, date: s.date, type: s.type, lignes }).select().single()
-      if (!error && data) setRapports(prev => [data, ...prev])
+      const lignes = s.lignes.map(l => ({ ...l, client_id: liens[l.joueur] || matchClient(l.joueur)?.id || null }))
+      const { data, error } = await supabase.from('gps_rapports').insert({ nom: s.nom.trim(), date: s.date, type: s.type, lignes }).select().single()
+      if (error || !data) { restantes.push(s); erreur = error }
+      else setRapports(prev => [data, ...prev].sort((a, b) => (b.date || '').localeCompare(a.date || '')))
     }
-    setPreview(null)
     setImporting(false)
+    // Ce qui n'est pas passé reste dans l'aperçu, prêt à être relancé
+    setPreview(restantes.length ? restantes : null)
+    if (restantes.length) pasEnregistre(erreur, `${restantes.length} session${restantes.length > 1 ? 's' : ''} non enregistrée${restantes.length > 1 ? 's' : ''}. Clique de nouveau sur Sauvegarder.`)
+    else informer('Rapport GPS enregistré')
   }
 
-  async function supprimerRapport(id) {
-    if (!window.confirm('Supprimer ce rapport ?')) return
-    await supabase.from('gps_rapports').delete().eq('id', id)
-    setRapports(r => r.filter(x => x.id !== id))
-    if (selected?.id === id) setSelected(null)
+  async function supprimerRapport(r) {
+    if (!await confirmer(`Supprimer le rapport « ${r.nom} » ?\n\nLes joueurs concernés ne le verront plus dans leur suivi.`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('gps_rapports').delete().eq('id', r.id), "Le rapport n'a pas été supprimé.")) return
+    setRapports(prev => prev.filter(x => x.id !== r.id))
+    if (selected?.id === r.id) setSelected(null)
   }
 
   // Détection doublons quand session change
   useEffect(() => {
     if (!selected) return
     setSelectedJ(new Set())
-    setDupeChoices({})
-    const totals = selected.lignes.filter(l => l.periode_num === 0)
+    setDupeModal(null); setDupeQueue([])
+    const totals = (selected.lignes || []).filter(estTotal)
     const grouped = {}
     totals.forEach(l => { grouped[l.joueur] = [...(grouped[l.joueur] || []), l] })
     const dupes = Object.entries(grouped).filter(([, rows]) => rows.length > 1).map(([joueur, rows]) => ({ joueur, rows }))
@@ -275,38 +303,27 @@ export default function GPS() {
       setDupeQueue(dupes.slice(1))
       setDupeModal(dupes[0])
     }
-  }, [selected]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function resolveDupe(joueur, idx) {
-    setDupeChoices(prev => ({ ...prev, [joueur]: idx }))
-    if (dupeQueue.length) {
-      setDupeModal(dupeQueue[0])
-      setDupeQueue(q => q.slice(1))
-    } else {
-      setDupeModal(null)
-    }
+  const doublonSuivant = () => { setDupeModal(dupeQueue[0] || null); setDupeQueue(q => q.slice(1)) }
+
+  // Le choix est gardé dans le rapport : la question n'est posée qu'une fois
+  async function resolveDupe(joueur, garde) {
+    const nouvelles = selected.lignes.map(l => l.joueur === joueur && l.periode_num === 0 && l !== garde ? { ...l, doublon: true } : l)
+    if (!await ecrire(supabase.from('gps_rapports').update({ lignes: nouvelles }).eq('id', selected.id), "Ton choix n'a pas été enregistré.")) return
+    setSelected(s => ({ ...s, lignes: nouvelles }))
+    setRapports(prev => prev.map(r => r.id === selected.id ? { ...r, lignes: nouvelles } : r))
+    doublonSuivant()
   }
 
   // Lignes filtrées selon toggle total/périodes + résolution doublons
   const lignes = selected?.lignes || []
-  const lignesFiltrees = (() => {
-    if (showPeriodes) return lignes.filter(l => l.periode_num > 0)
-    const totals = lignes.filter(l => l.periode_num === 0)
-    // Pour les joueurs avec doublon, ne garder que la ligne choisie
-    const seen = {}
-    return totals.filter(l => {
-      const groupe = totals.filter(x => x.joueur === l.joueur)
-      if (groupe.length === 1) return true
-      const chosenIdx = dupeChoices[l.joueur] ?? 0
-      const idx = groupe.indexOf(l)
-      return idx === chosenIdx
-    })
-  })()
+  const lignesFiltrees = lignes.filter(l => showPeriodes ? l.periode_num > 0 : estTotal(l))
 
   // Tri
   const lignesTri = [...lignesFiltrees].sort((a, b) => {
     if (!sortCol) return 0
-    const va = a[sortCol] ?? -Infinity, vb = b[sortCol] ?? -Infinity
+    const va = valeurNum(a, sortCol) ?? -Infinity, vb = valeurNum(b, sortCol) ?? -Infinity
     return sortDir === 'asc' ? (va > vb ? 1 : -1) : (va < vb ? 1 : -1)
   })
 
@@ -316,19 +333,17 @@ export default function GPS() {
   }
 
   // Joueurs uniques dans la session sélectionnée
-  const joueurs = [...new Set(lignes.filter(l => l.periode_num === 0).map(l => l.joueur))]
-
   // Données graphiques session
   const chartData = lignesFiltrees
-    .filter(l => l[chartMetric] != null)
-    .map(l => ({ name: l.joueur.split(' ')[0] + '\n' + l.joueur.split(' ').slice(1).join(' '), val: l[chartMetric], periode: l.periode_nom }))
+    .filter(l => valeurNum(l, chartMetric) != null && (!selectedJoueurs.size || selectedJoueurs.has(l.joueur)))
+    .map(l => ({ name: l.joueur.split(' ')[0] + '\n' + l.joueur.split(' ').slice(1).join(' '), val: valeurNum(l, chartMetric), periode: l.periode_nom }))
 
   // ── Données comparaison ────────────────────────────────────────────────
   const cmpRapportsList = rapports.filter(r => r.id !== selected?.id)
   const allCmpJoueurs   = [...new Set(
     [selected, ...rapports.filter(r => cmpSessions.includes(r.id))]
       .filter(Boolean)
-      .flatMap(r => (r.lignes || []).filter(l => l.periode_num === 0).map(l => l.joueur))
+      .flatMap(r => (r.lignes || []).filter(estTotal).map(l => l.joueur))
   )]
 
   const cmpData = (() => {
@@ -336,10 +351,10 @@ export default function GPS() {
     const joueursToShow = cmpJoueurs.length ? cmpJoueurs : allCmpJoueurs.slice(0, 8)
     if (cmpType === 'bar') {
       return joueursToShow.map(j => {
-        const obj = { name: j.split(' ')[0] }
+        const obj = { name: j }
         sessions.forEach(s => {
-          const l = (s.lignes || []).find(x => x.joueur === j && x.periode_num === 0)
-          obj[s.nom] = l?.[cmpMetric] ?? null
+          const l = (s.lignes || []).find(x => x.joueur === j && estTotal(x))
+          obj[s.id] = valeurNum(l, cmpMetric)
         })
         return obj
       })
@@ -348,8 +363,8 @@ export default function GPS() {
       return sessions.map(s => {
         const obj = { name: s.nom.slice(0, 20) }
         joueursToShow.forEach(j => {
-          const l = (s.lignes || []).find(x => x.joueur === j && x.periode_num === 0)
-          obj[j.split(' ')[0]] = l?.[cmpMetric] ?? null
+          const l = (s.lignes || []).find(x => x.joueur === j && estTotal(x))
+          obj[j] = valeurNum(l, cmpMetric)
         })
         return obj
       })
@@ -385,21 +400,45 @@ export default function GPS() {
         {/* PREVIEW avant sauvegarde */}
         {preview && (
           <div style={S.previewBox}>
-            <div style={S.previewTitle}>Aperçu — {preview.length} session(s)</div>
-            {preview.map((s, i) => (
-              <div key={i} style={S.previewRow}>
-                <div style={{ fontWeight: '700', fontSize: '0.8rem' }}>{s.nom}</div>
-                <div style={{ color: '#6b7280', fontSize: '0.75rem' }}>{s.date} · {s.lignes.length} lignes</div>
-              </div>
-            ))}
+            <div style={S.previewTitle}>Aperçu : {preview.length} session{preview.length > 1 ? 's' : ''}</div>
+            {preview.map((s, i) => {
+              const maj = champs => setPreview(prev => prev.map((x, k) => k === i ? { ...x, ...champs } : x))
+              return (
+                <div key={i} style={S.previewRow}>
+                  <input value={s.nom} onChange={e => maj({ nom: e.target.value })} aria-label="Nom de la session" style={S.previewInput} />
+                  <input type="date" value={s.date} onChange={e => maj({ date: e.target.value })} aria-label="Date de la session" style={{ ...S.previewInput, marginTop: 4 }} />
+                  <div style={{ color: '#d1d5db', fontSize: '0.75rem', marginTop: 4 }}>
+                    {s.lignes.length} lignes{s.dateDevinee ? ' · vérifie la date, elle n’est pas dans le fichier' : ''}{dejaImporte(s) ? ' · déjà importée' : ''}
+                  </div>
+                </div>
+              )
+            })}
+            {(() => {
+              const inconnus = [...new Set(preview.flatMap(s => s.lignes.map(l => l.joueur)))].filter(j => !matchClient(j))
+              if (!inconnus.length) return null
+              return (
+                <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+                  <div style={{ color: '#d1d5db', fontSize: '0.75rem', margin: '4px 0' }}>Joueurs non reconnus : choisis leur fiche pour qu’ils voient leurs données.</div>
+                  {inconnus.map(j => (
+                    <div key={j} style={{ marginBottom: 6 }}>
+                      <div style={{ color: 'white', fontSize: '0.78rem', fontWeight: 600 }}>{j}</div>
+                      <select value={liens[j] || ''} onChange={e => setLiens(v => ({ ...v, [j]: e.target.value }))} aria-label={`Fiche de ${j}`} style={S.previewInput}>
+                        <option value="">Aucune fiche</option>
+                        {clients.map(c => <option key={c.id} value={c.id}>{c.prenom} {c.nom}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )
+            })()}
             <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-              <button onClick={sauvegarderPreview} style={S.btnSave}>Sauvegarder</button>
+              <button onClick={sauvegarderPreview} disabled={importing} style={S.btnSave}>{importing ? 'Envoi…' : 'Sauvegarder'}</button>
               <button onClick={() => setPreview(null)} style={S.btnCancel}>Annuler</button>
             </div>
           </div>
         )}
 
-        {loading ? <p style={S.dimText}>Chargement…</p> : null}
+        {loading ? <p style={{ ...S.dimText, color: '#d1d5db' }}>Chargement…</p> : null}
 
         {/* ── Filtres rapports ── */}
         {rapports.length > 0 && (() => {
@@ -413,16 +452,16 @@ export default function GPS() {
           const Chip = ({ label, active, onClick }) => (
             <button onClick={onClick} style={{
               padding: '4px 10px', borderRadius: 20, border: 'none', cursor: 'pointer',
-              fontSize: '0.68rem', fontWeight: 700, whiteSpace: 'nowrap',
+              fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap',
               background: active ? '#e4f816' : 'rgba(255,255,255,0.1)',
-              color: active ? '#1a1a1a' : '#9ca3af',
+              color: active ? '#1a1a1a' : '#d1d5db',
               transition: 'background 0.15s',
             }}>{label}</button>
           )
 
           const FilterRow = ({ label, children }) => (
             <div style={{ marginBottom: 8 }}>
-              <p style={{ fontSize: '0.58rem', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 4px' }}>{label}</p>
+              <p style={{ fontSize: '0.75rem', fontWeight: 700, color: '#d1d5db', textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 4px' }}>{label}</p>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{children}</div>
             </div>
           )
@@ -469,7 +508,7 @@ export default function GPS() {
             })
             .map(r => {
               const gpsInfo = parseGpsNom(r.nom)
-              const nbJoueurs = r.lignes?.filter(l => l.periode_num === 0).length || 0
+              const nbJoueurs = r.lignes?.filter(estTotal).length || 0
               const dateStr = r.date ? new Date(r.date + 'T00:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : ''
               return (
                 <div role="button" tabIndex={0} key={r.id} onClick={() => { setSelected(r); setMode('tableau') }}
@@ -480,15 +519,16 @@ export default function GPS() {
                     {gpsInfo.type    && <span style={{ ...S.sideBadge, background: '#f0fdf4', color: '#15803d' }}>{gpsInfo.type}</span>}
                     {gpsInfo.categorie && <span style={{ ...S.sideBadge, background: '#faf5ff', color: '#7c3aed' }}>{gpsInfo.categorie}</span>}
                   </div>
+                  {!gpsInfo.semaine && <div style={S.sideItemName}>{r.nom}</div>}
                   <div style={S.sideItemMeta}>
                     {dateStr} · {nbJoueurs} joueur{nbJoueurs > 1 ? 's' : ''}
                   </div>
-                  <button onClick={e => { e.stopPropagation(); supprimerRapport(r.id) }} style={S.deleteBtn}>✕</button>
+                  <button onClick={e => { e.stopPropagation(); supprimerRapport(r) }} style={S.deleteBtn} title="Supprimer le rapport" aria-label="Supprimer le rapport"><Icon name="trash" size={14} /></button>
                 </div>
               )
             })
           }
-          {!loading && !rapports.length && <p style={S.dimText}>Aucun rapport. Importez un fichier Catapult.</p>}
+          {!loading && !rapports.length && <p style={{ ...S.dimText, color: '#d1d5db' }}>Aucun rapport. Importe un fichier Catapult.</p>}
         </div>
       </div>
 
@@ -497,7 +537,7 @@ export default function GPS() {
         {!selected ? (
           <div style={S.empty}>
             <div style={{ fontSize: '1.2rem', fontWeight: '700', color: '#374151' }}>Données GPS</div>
-            <div style={{ color: '#6b7280', marginTop: '0.5rem' }}>Importez un rapport Catapult ou sélectionnez une session</div>
+            <div style={{ color: '#6b7280', marginTop: '0.5rem' }}>Importe un rapport Catapult ou choisis une session</div>
           </div>
         ) : (
           <>
@@ -505,7 +545,7 @@ export default function GPS() {
             <div style={S.mainHeader}>
               <div>
                 <div style={S.mainTitle}>{selected.nom}</div>
-                <div style={S.mainMeta}>{selected.date}{selected.type ? ` · ${selected.type}` : ''}</div>
+                <div style={S.mainMeta}>{dateFr(selected.date)}{selected.type ? ` · ${selected.type}` : ''}</div>
               </div>
               <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 {/* Toggle total / périodes */}
@@ -552,12 +592,12 @@ export default function GPS() {
             {dupeModal && (
               <div style={S.modalOverlay}>
                 <div style={S.modalBox}>
-                  <div style={S.modalTitle}>Doublon détecté — {dupeModal.joueur}</div>
+                  <div style={S.modalTitle}>{dupeModal.joueur} apparaît deux fois</div>
                   <p style={{ color: '#6b7280', fontSize: '0.85rem', margin: '0 0 1rem' }}>
-                    Ce joueur apparaît {dupeModal.rows.length} fois dans la session. Laquelle garder ?
+                    {dupeModal.rows.length} lignes pour ce joueur dans la session. Laquelle garder ?
                   </p>
                   {dupeModal.rows.map((row, idx) => (
-                    <button key={idx} onClick={() => resolveDupe(dupeModal.joueur, idx)} style={S.dupeRow}>
+                    <button key={idx} onClick={() => resolveDupe(dupeModal.joueur, row)} style={S.dupeRow}>
                       <span style={S.dupeBadge}>{row.periode_nom || `Ligne ${idx + 1}`}</span>
                       <span style={{ color: '#374151', fontSize: '0.82rem' }}>
                         {row.distance != null && `${row.distance}m`}
@@ -567,6 +607,7 @@ export default function GPS() {
                       </span>
                     </button>
                   ))}
+                  <button onClick={doublonSuivant} style={{ ...S.selBtnSecondary, minHeight: 40 }}>Décider plus tard</button>
                 </div>
               </div>
             )}
@@ -578,9 +619,9 @@ export default function GPS() {
                 {selectedJoueurs.size > 0 && (
                   <div style={S.selBar}>
                     <span style={{ fontWeight: '700', color: '#333333' }}>{selectedJoueurs.size} joueur{selectedJoueurs.size > 1 ? 's' : ''} sélectionné{selectedJoueurs.size > 1 ? 's' : ''}</span>
-                    <button onClick={() => { setCmpJoueurs([...selectedJoueurs]); setMode('comparer') }} style={S.selBtn}>Comparer →</button>
-                    <button onClick={() => { setChartMetric('distance'); setMode('graphiques') }} style={S.selBtnSecondary}>Graphique →</button>
-                    <button onClick={() => setSelectedJ(new Set())} style={{ ...S.selBtnSecondary, marginLeft: 'auto' }}>✕ Désélectionner</button>
+                    <button onClick={() => { setCmpJoueurs([...selectedJoueurs]); setMode('comparer') }} style={S.selBtn}>Comparer</button>
+                    <button onClick={() => { setMode('graphiques') }} style={S.selBtnSecondary}>Graphique</button>
+                    <button onClick={() => setSelectedJ(new Set())} style={{ ...S.selBtnSecondary, marginLeft: 'auto' }}>Désélectionner</button>
                   </div>
                 )}
                 <table style={S.table}>
@@ -609,7 +650,7 @@ export default function GPS() {
                   </thead>
                   <tbody>
                     {lignesTri.map((l, i) => {
-                      const client = matchClient(l.joueur)
+                      const client = l.client_id || matchClient(l.joueur)
                       const isSelected = selectedJoueurs.has(l.joueur)
                       const rowBg = isSelected ? '#fffef0' : (i % 2 === 0 ? 'white' : '#f9fafb')
                       return (
@@ -624,12 +665,12 @@ export default function GPS() {
                           </td>
                           <td style={{ ...S.td, ...S.tdSticky, fontWeight: '600', background: rowBg }}>
                             {l.joueur}
-                            {client && <span style={S.clientBadge}>✓</span>}
+                            {client && <span style={S.clientBadge} title="Relié à une fiche client"><Icon name="check" size={12} /></span>}
                           </td>
                           {showPeriodes && <td style={S.td}>{l.periode_nom}</td>}
                           {visibleMetrics.map(k => (
                             <td key={k} style={{ ...S.td, textAlign: 'right' }}>
-                              {l[k] != null ? l[k] : <span style={{ color: '#6b7280' }}>—</span>}
+                              {l[k] != null ? (typeof l[k] === 'number' ? l[k].toLocaleString('fr-FR') : l[k]) : <span style={{ color: '#6b7280' }}>—</span>}
                             </td>
                           ))}
                         </tr>
@@ -641,9 +682,9 @@ export default function GPS() {
                         <td style={{ ...S.td, background: '#333333' }} />
                         <td style={{ ...S.td, ...S.tdSticky, color: '#e4f816', background: '#333333', borderRight: '2px solid #374151' }}>MOYENNE</td>
                         {visibleMetrics.map(k => {
-                          const vals = lignesFiltrees.map(l => l[k]).filter(v => typeof v === 'number')
+                          const vals = lignesFiltrees.map(l => valeurNum(l, k)).filter(v => v != null)
                           const avg = vals.length ? round2(vals.reduce((a, b) => a + b, 0) / vals.length) : null
-                          return <td key={k} style={{ ...S.td, textAlign: 'right', color: '#e4f816' }}>{avg ?? '—'}</td>
+                          return <td key={k} style={{ ...S.td, textAlign: 'right', color: '#e4f816' }}>{avg == null ? '—' : k === 'duree' ? formatDuration(avg / 1440) : avg.toLocaleString('fr-FR')}</td>
                         })}
                       </tr>
                     )}
@@ -658,16 +699,17 @@ export default function GPS() {
                 <div style={S.chartToolbar}>
                   <span style={S.dimText}>Métrique :</span>
                   <select value={chartMetric} onChange={e => setChartMetric(e.target.value)} style={S.select}>
-                    {METRICS.map(m => <option key={m.key} value={m.key}>{m.label}{m.unit ? ` (${m.unit})` : ''}</option>)}
+                    {METRICS.map(m => <option key={m.key} value={m.key}>{m.label}{uniteGraphe(m) ? ` (${uniteGraphe(m)})` : ''}</option>)}
                   </select>
+                  {selectedJoueurs.size > 0 && <button onClick={() => setSelectedJ(new Set())} style={S.selBtnSecondary}>{selectedJoueurs.size} joueur{selectedJoueurs.size > 1 ? 's' : ''} · voir toute l’équipe</button>}
                 </div>
                 <ResponsiveContainer width="100%" height={340}>
                   <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 60 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#374151' }} angle={-35} textAnchor="end" interval={0} />
-                    <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} />
+                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#374151' }} angle={-35} textAnchor="end" interval={0} />
+                    <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} />
                     <Tooltip formatter={(v) => [v, metricInfo(chartMetric).label]} />
-                    <Bar dataKey="val" fill="#e4f816" radius={[4, 4, 0, 0]} name={metricInfo(chartMetric).label} />
+                    <Bar dataKey="val" fill="#333333" radius={[4, 4, 0, 0]} name={metricInfo(chartMetric).label} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -702,7 +744,7 @@ export default function GPS() {
                           <input type="checkbox" checked={cmpJoueurs.includes(j)}
                             onChange={e => setCmpJoueurs(v => e.target.checked ? [...v, j] : v.filter(x => x !== j))}
                             style={{ display: 'none' }} />
-                          {j.split(' ')[0]}
+                          {j}
                         </label>
                       ))}
                     </div>
@@ -713,7 +755,7 @@ export default function GPS() {
                     <div style={S.cmpBlock}>
                       <div style={S.cmpBlockTitle}>Métrique</div>
                       <select value={cmpMetric} onChange={e => setCmpMetric(e.target.value)} style={S.select}>
-                        {METRICS.map(m => <option key={m.key} value={m.key}>{m.label}{m.unit ? ` (${m.unit})` : ''}</option>)}
+                        {METRICS.map(m => <option key={m.key} value={m.key}>{m.label}{uniteGraphe(m) ? ` (${uniteGraphe(m)})` : ''}</option>)}
                       </select>
                     </div>
                     <div style={S.cmpBlock}>
@@ -731,23 +773,23 @@ export default function GPS() {
                   {cmpType === 'bar' ? (
                     <BarChart data={cmpData} margin={{ top: 10, right: 20, left: 0, bottom: 40 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#374151' }} angle={-20} textAnchor="end" interval={0} />
-                      <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} />
+                      <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#374151' }} angle={-20} textAnchor="end" interval={0} />
+                      <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} />
                       <Tooltip />
                       <Legend />
                       {cmpSessionsList.map((s, i) => (
-                        <Bar key={s.id} dataKey={s.nom} fill={BAR_COLORS[i % BAR_COLORS.length]} radius={[3, 3, 0, 0]} />
+                        <Bar key={s.id} dataKey={s.id} name={s.nom} fill={BAR_COLORS[i % BAR_COLORS.length]} radius={[3, 3, 0, 0]} />
                       ))}
                     </BarChart>
                   ) : (
                     <LineChart data={cmpData} margin={{ top: 10, right: 20, left: 0, bottom: 40 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                      <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#374151' }} angle={-20} textAnchor="end" interval={0} />
-                      <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} />
+                      <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#374151' }} angle={-20} textAnchor="end" interval={0} />
+                      <YAxis tick={{ fontSize: 12, fill: '#6b7280' }} />
                       <Tooltip />
                       <Legend />
                       {(cmpJoueurs.length ? cmpJoueurs : allCmpJoueurs.slice(0, 8)).map((j, i) => (
-                        <Line key={j} type="monotone" dataKey={j.split(' ')[0]}
+                        <Line key={j} type="monotone" dataKey={j}
                           stroke={BAR_COLORS[i % BAR_COLORS.length]} strokeWidth={2}
                           dot={{ r: 4 }} connectNulls />
                       ))}
@@ -774,11 +816,12 @@ const S = {
   sideItem:      { padding: '0.75rem 0.85rem', borderRadius: '10px', marginBottom: '0.25rem', cursor: 'pointer', position: 'relative', transition: 'background 0.15s' },
   sideItemActive:{ background: 'rgba(228,248,22,0.1)', border: '1px solid rgba(228,248,22,0.3)' },
   sideItemName:  { color: 'white', fontWeight: '700', fontSize: '0.82rem', marginBottom: '0.2rem', paddingRight: '1.5rem' },
-  sideItemMeta:  { color: '#6b7280', fontSize: '0.73rem' },
-  sideBadge:     { fontSize: '0.62rem', fontWeight: '700', padding: '2px 7px', borderRadius: 20, background: '#374151', color: '#e4f816' },
-  deleteBtn:     { position: 'absolute', top: '0.5rem', right: '0.5rem', background: 'transparent', border: 'none', color: '#4b5563', fontSize: '0.75rem', cursor: 'pointer', padding: '2px 4px', borderRadius: '4px' },
+  sideItemMeta:  { color: '#d1d5db', fontSize: '0.75rem' },
+  sideBadge:     { fontSize: '0.75rem', fontWeight: '700', padding: '2px 7px', borderRadius: 20, background: '#374151', color: '#e4f816' },
+  deleteBtn:     { position: 'absolute', top: '0.5rem', right: '0.5rem', background: 'transparent', border: 'none', color: '#d1d5db', fontSize: '0.75rem', cursor: 'pointer', padding: 8, borderRadius: '4px' },
   previewBox:    { margin: '0.75rem', background: '#1f2937', borderRadius: '10px', padding: '0.9rem' },
   previewTitle:  { color: '#e4f816', fontWeight: '700', fontSize: '0.8rem', marginBottom: '0.5rem' },
+  previewInput:  { width: '100%', boxSizing: 'border-box', padding: '0.35rem 0.5rem', borderRadius: 6, border: '1px solid #4b5563', background: 'white', color: '#333333', fontSize: '0.8rem' },
   previewRow:    { marginBottom: '0.4rem', paddingBottom: '0.4rem', borderBottom: '1px solid #374151' },
   btnSave:       { flex: 1, background: '#e4f816', color: '#333333', border: 'none', borderRadius: '7px', padding: '0.4rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer' },
   btnCancel:     { flex: 1, background: '#374151', color: 'white', border: 'none', borderRadius: '7px', padding: '0.4rem', fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer' },
@@ -787,13 +830,13 @@ const S = {
   empty:         { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#6b7280' },
   mainHeader:    { background: 'linear-gradient(135deg,#333333,#1f2937)', padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.75rem' },
   mainTitle:     { color: 'white', fontWeight: '800', fontSize: '1.1rem', marginBottom: '0.2rem' },
-  mainMeta:      { color: '#6b7280', fontSize: '0.8rem' },
+  mainMeta:      { color: '#d1d5db', fontSize: '0.8rem' },
   toggle:        { display: 'flex', background: 'rgba(255,255,255,0.07)', borderRadius: '8px', padding: '3px' },
-  toggleBtn:     { background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.55)', padding: '0.3rem 0.8rem', borderRadius: '6px', fontWeight: '600', fontSize: '0.8rem', cursor: 'pointer' },
+  toggleBtn:     { background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.8)', padding: '0.3rem 0.8rem', borderRadius: '6px', fontWeight: '600', fontSize: '0.8rem', cursor: 'pointer' },
   toggleActive:  { background: '#e4f816', color: '#333333' },
   cfgBtn:        { background: 'rgba(255,255,255,0.1)', border: 'none', color: 'white', borderRadius: '8px', padding: '0.4rem 0.9rem', fontWeight: '600', fontSize: '0.8rem', cursor: 'pointer' },
   metaCfg:       { background: 'white', borderBottom: '1px solid #e5e7eb', padding: '1rem 1.5rem' },
-  metaGroup:     { fontSize: '0.72rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
+  metaGroup:     { fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.08em' },
   metaChip:      { display: 'inline-block', padding: '0.25rem 0.65rem', borderRadius: '999px', border: '1.5px solid #e5e7eb', fontSize: '0.78rem', fontWeight: '600', color: '#374151', cursor: 'pointer', userSelect: 'none' },
   metaChipOn:    { background: '#333333', color: '#e4f816', borderColor: '#333333' },
   tabs:          { display: 'flex', background: 'white', borderBottom: '1px solid #e5e7eb', padding: '0 1.5rem' },
@@ -805,7 +848,7 @@ const S = {
   thSticky:      { position: 'sticky', left: 0, zIndex: 2, background: '#f9fafb', minWidth: '160px', borderRight: '2px solid #e5e7eb' },
   td:            { padding: '0.55rem 0.75rem', borderBottom: '1px solid #f3f4f6', borderRight: '1px solid #f3f4f6', color: '#333333', whiteSpace: 'nowrap' },
   tdSticky:      { position: 'sticky', left: 0, zIndex: 1, minWidth: '160px', borderRight: '2px solid #e5e7eb' },
-  clientBadge:   { marginLeft: '0.4rem', fontSize: '0.65rem', color: '#10b981', fontWeight: '700' },
+  clientBadge:   { marginLeft: '0.4rem', fontSize: '0.75rem', color: '#10b981', fontWeight: '700' },
   chartSection:  { flex: 1, padding: '1.5rem', overflow: 'auto' },
   chartToolbar:  { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' },
   select:        { border: '1.5px solid #e5e7eb', borderRadius: '8px', padding: '0.4rem 0.7rem', fontSize: '0.85rem', background: 'white', color: '#333333', fontWeight: '600' },

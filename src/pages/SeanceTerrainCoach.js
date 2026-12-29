@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import SchemaTerrainEditor from '../components/SchemaTerrainEditor'
+import { consignesDe } from '../utils/consignesSchema'
 import AjouterIntermittentModal from '../components/AjouterIntermittentModal'
+import Icon from '../components/Icon'
+import { confirmer, demander, informer, quitterSaisie } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { champsExercice } from '../utils/cyclesModeles'
 
 // Éditeur coach d'une séance terrain : une liste de blocs (A, B, C — même
 // convention de lettrage que les séances muscu, réutilise `exercices.code`),
@@ -44,7 +49,8 @@ export default function SeanceTerrainCoach({ id, seance }) {
   const [intermittentOuvert, setIntermittentOuvert] = useState(false)
 
   useEffect(() => {
-    supabase.from('exercices').select('*').eq('seance_id', id).order('ordre').then(({ data }) => {
+    supabase.from('exercices').select('*').eq('seance_id', id).order('ordre').then(({ data, error }) => {
+      if (error) pasEnregistre(error, "Les blocs n'ont pas pu être chargés. Recharge la page.")
       setBlocs(data || [])
       setLoading(false)
     })
@@ -67,13 +73,14 @@ export default function SeanceTerrainCoach({ id, seance }) {
 
   // ── Schémas types (bibliothèque d'exercices terrain réutilisables) ──
   async function ouvrirTypes() {
-    const { data } = await supabase.from('schemas_entrainement').select('id, nom, donnees, created_at')
+    const { data, error } = await supabase.from('schemas_entrainement').select('id, nom, description, donnees, created_at')
       .eq('type_exercice', 'terrain').order('nom')
+    if (error) { pasEnregistre(error, "Les schémas types n'ont pas pu être chargés."); return }
     setSchemasTypes(data || [])
     setTypesOuvert(true)
   }
   async function enregistrerType(bloc) {
-    const nomType = window.prompt('Nom du schéma type :', bloc.nom || '')
+    const nomType = await demander('Nom du schéma type', bloc.nom || '')
     if (!nomType?.trim()) return
     // Le schéma type garde les proportions et les réglages, pas la VMI d'un joueur
     const schema = bloc.schema ? { ...bloc.schema, course: bloc.schema.course ? { ...bloc.schema.course, vmi: null } : undefined } : null
@@ -81,55 +88,76 @@ export default function SeanceTerrainCoach({ id, seance }) {
       nom: nomType.trim(), type_exercice: 'terrain',
       donnees: { bloc_nom: bloc.nom, contenu: bloc.contenu || [], schema },
     })
-    if (error) { alert(error.message); return }
-    alert('Schéma type enregistré.')
+    if (error) { pasEnregistre(error); return }
+    informer('Schéma type enregistré')
+  }
+  // Ajoute un bloc à la fin (ou une copie). Un seul à la fois : pas de doublon au double clic.
+  const ajoutEnCours = useRef(false)
+  async function insererBloc(bloc) {
+    if (ajoutEnCours.current) return null
+    ajoutEnCours.current = true
+    const { data, error } = await supabase.from('exercices').insert([{
+      ...bloc, seance_id: id, code: nextCode(blocs), ordre: Math.max(0, ...blocs.map(b => b.ordre || 0)) + 1,
+    }]).select().single()
+    ajoutEnCours.current = false
+    if (error) { pasEnregistre(error, "Le bloc n'a pas été ajouté."); return null }
+    setBlocs(prev => [...prev, data])
+    return data
   }
   async function insererType(t) {
     const d = t.donnees || {}
     const bloc = {
-      seance_id: id, code: nextCode(blocs), nom: d.bloc_nom || t.nom,
-      ordre: blocs.length + 1, contenu: d.contenu || [], schema: d.schema || null,
+      nom: d.bloc_nom || t.nom, contenu: consignesDe(t), schema: d.schema || null,
     }
-    const { data, error } = await supabase.from('exercices').insert([bloc]).select().single()
-    if (error) { alert(error.message); return }
-    setBlocs(prev => [...prev, data])
+    const data = await insererBloc(bloc)
+    if (!data) return
     setTypesOuvert(false)
     setOpenSchemaId(data.id)
   }
   async function supprimerType(t) {
-    if (!window.confirm(`Supprimer le schéma type « ${t.nom} » ?`)) return
-    await supabase.from('schemas_entrainement').delete().eq('id', t.id)
+    if (!await confirmer(`Supprimer le schéma type « ${t.nom} » ?`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('schemas_entrainement').delete().eq('id', t.id), "Le schéma type n'a pas été supprimé.")) return
     setSchemasTypes(prev => prev.filter(x => x.id !== t.id))
   }
 
+  const nomEnregistre = useRef(seance.nom || '')
   async function sauvegarderNomSeance() {
-    if (nom === seance.nom) return
-    await supabase.from('seances').update({ nom }).eq('id', id)
+    if (!nom.trim()) { setNom(nomEnregistre.current); return }
+    if (nom.trim() === nomEnregistre.current) return
+    if (await ecrire(supabase.from('seances').update({ nom: nom.trim() }).eq('id', id))) nomEnregistre.current = nom.trim()
   }
 
   // Intermittent prédéfini (30-30, 15-15…) : bloc + schéma générés, schéma ouvert pour retouche
   async function ajouterIntermittent({ nom, contenu, schema }) {
-    const bloc = { seance_id: id, code: nextCode(blocs), nom, ordre: blocs.length + 1, contenu, schema }
-    const { data, error } = await supabase.from('exercices').insert([bloc]).select().single()
-    if (error) { alert(error.message); return }
-    setBlocs(prev => [...prev, data])
+    const bloc = { nom, contenu, schema }
+    const data = await insererBloc(bloc)
+    if (!data) return
     setIntermittentOuvert(false)
     setOpenSchemaId(data.id)
   }
 
   async function ajouterBloc() {
-    const bloc = {
-      seance_id: id, code: nextCode(blocs), nom: 'Nouveau bloc',
-      ordre: blocs.length + 1, contenu: [], schema: null,
-    }
-    const { data, error } = await supabase.from('exercices').insert([bloc]).select().single()
-    if (error) { alert(error.message); return }
-    setBlocs(prev => [...prev, data])
+    await insererBloc({ nom: 'Nouveau bloc', contenu: [], schema: null })
   }
 
-  async function supprimerBloc(blocId) {
-    if (!window.confirm('Supprimer ce bloc ?')) return
-    await supabase.from('exercices').delete().eq('id', blocId)
+  // Les deux blocs voisins échangent leur place et leur lettre
+  async function deplacerBloc(i, sens) {
+    const a = blocs[i], b = blocs[i + sens]
+    if (!a || !b) return
+    const liste = [...blocs]
+    liste[i] = { ...b, code: a.code, ordre: i + 1 }
+    liste[i + sens] = { ...a, code: b.code, ordre: i + sens + 1 }
+    setBlocs(liste)
+    const reponses = await Promise.all([liste[i], liste[i + sens]].map(x => supabase.from('exercices').update({ code: x.code, ordre: x.ordre }).eq('id', x.id)))
+    const rate = reponses.find(x => x.error)
+    if (rate) { pasEnregistre(rate.error, "L'ordre des blocs n'a pas été enregistré."); setBlocs(blocs) }
+  }
+
+  async function supprimerBloc(bloc) {
+    const blocId = bloc.id
+    if (!await confirmer(`Supprimer « ${bloc.nom || 'ce bloc'} » et son schéma ?`, { action: 'Supprimer', danger: true })) return
+    delete schemasEnAttente.current[blocId]
+    if (!await ecrire(supabase.from('exercices').delete().eq('id', blocId), "Le bloc n'a pas été supprimé.")) return
     setBlocs(prev => prev.filter(b => b.id !== blocId))
     if (openSchemaId === blocId) setOpenSchemaId(null)
   }
@@ -138,8 +166,25 @@ export default function SeanceTerrainCoach({ id, seance }) {
     setBlocs(prev => prev.map(b => b.id === blocId ? { ...b, ...patch } : b))
   }
   async function saveBloc(blocId, patch) {
-    await supabase.from('exercices').update(patch).eq('id', blocId)
+    await ecrire(supabase.from('exercices').update(patch).eq('id', blocId), "Le bloc n'a pas été enregistré.")
   }
+  // Le schéma change à chaque pixel de déplacement : on n'enregistre que la
+  // dernière version, une fois le geste terminé, et en quittant la page.
+  const schemasEnAttente = useRef({})
+  const minuterieSchema = useRef(null)
+  function envoyerSchemas() {
+    clearTimeout(minuterieSchema.current)
+    const attente = schemasEnAttente.current
+    schemasEnAttente.current = {}
+    Object.entries(attente).forEach(([blocId, schema]) => saveBloc(blocId, { schema }))
+  }
+  function saveSchema(blocId, schema) {
+    schemasEnAttente.current[blocId] = schema
+    clearTimeout(minuterieSchema.current)
+    minuterieSchema.current = setTimeout(envoyerSchemas, 500)
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => envoyerSchemas, [])
 
   function ajouterLigne(bloc) {
     const contenu = [...(bloc.contenu || []), { texte: '', repos: null }]
@@ -156,6 +201,15 @@ export default function SeanceTerrainCoach({ id, seance }) {
     saveBloc(bloc.id, { contenu })
   }
 
+  function deplacerLigne(bloc, i, sens) {
+    const contenu = [...(bloc.contenu || [])]
+    if (!contenu[i + sens]) return
+    ;[contenu[i], contenu[i + sens]] = [contenu[i + sens], contenu[i]]
+    updateBlocLocal(bloc.id, { contenu })
+    saveBloc(bloc.id, { contenu })
+  }
+  const fermerDescription = () => quitterSaisie(genText.trim(), () => setGenModal(null))
+
   function genererBloc() {
     if (!genText.trim()) return
     setGenPreview(parseDescription(genText))
@@ -163,34 +217,39 @@ export default function SeanceTerrainCoach({ id, seance }) {
   function insererGeneration() {
     const bloc = blocs.find(b => b.id === genModal)
     if (!bloc || !genPreview) return
-    updateBlocLocal(bloc.id, { contenu: genPreview })
-    saveBloc(bloc.id, { contenu: genPreview })
+    // À la suite des lignes déjà écrites
+    const contenu = [...(bloc.contenu || []).filter(l => l.texte?.trim() || l.repos), ...genPreview]
+    updateBlocLocal(bloc.id, { contenu })
+    saveBloc(bloc.id, { contenu })
     setGenModal(null); setGenText(''); setGenPreview(null)
   }
 
-  if (loading) return <div style={S.page}><p style={{ color: '#8a8f98' }}>Chargement…</p></div>
+  if (loading) return <div style={S.page}><p style={{ color: '#6b7280' }}>Chargement…</p></div>
 
   return (
     <div style={S.page}>
       <div style={S.head}>
         <button onClick={() => navigate(-1)} style={S.btnBack}>← Retour</button>
-        <input value={nom} onChange={e => setNom(e.target.value)} onBlur={sauvegarderNomSeance} style={S.nomInput} />
+        <input value={nom} onChange={e => setNom(e.target.value)} onBlur={sauvegarderNomSeance} style={S.nomInput} aria-label="Nom de la séance" />
         <span style={S.badgeTerrain}>Séance terrain</span>
       </div>
 
       <div style={S.blocsList}>
-        {blocs.map(bloc => (
+        {blocs.map((bloc, k) => (
           <div key={bloc.id} style={S.blocCard}>
             <div style={S.blocHead}>
               <input value={bloc.code || ''} onChange={e => updateBlocLocal(bloc.id, { code: e.target.value })}
-                onBlur={() => saveBloc(bloc.id, { code: bloc.code })} style={S.codeInput} maxLength={2} />
+                onBlur={() => saveBloc(bloc.id, { code: bloc.code })} style={S.codeInput} maxLength={2} aria-label="Lettre du bloc" />
               <input value={bloc.nom || ''} onChange={e => updateBlocLocal(bloc.id, { nom: e.target.value })}
                 onBlur={() => saveBloc(bloc.id, { nom: bloc.nom })} style={S.blocNomInput} placeholder="Nom du bloc" />
-              <button onClick={() => supprimerBloc(bloc.id)} style={S.btnIcon}>✕</button>
+              <BoutonIcone nom="chevron-up" label="Monter le bloc" inactif={k === 0} onClick={() => deplacerBloc(k, -1)} />
+              <BoutonIcone nom="chevron-up" bas label="Descendre le bloc" inactif={k === blocs.length - 1} onClick={() => deplacerBloc(k, 1)} />
+              <BoutonIcone nom="copy" label="Dupliquer le bloc" onClick={() => insererBloc(champsExercice(bloc))} />
+              <BoutonIcone nom="trash" label="Supprimer le bloc" onClick={() => supprimerBloc(bloc)} />
             </div>
 
             <button onClick={() => { setGenModal(bloc.id); setGenText(''); setGenPreview(null) }} style={S.btnGenerate}>
-              ✦ Décrire ce bloc
+              Décrire ce bloc
             </button>
 
             <div style={S.lignesList}>
@@ -200,21 +259,23 @@ export default function SeanceTerrainCoach({ id, seance }) {
                     onBlur={() => saveBloc(bloc.id, { contenu: bloc.contenu })} style={S.ligneTexteInput} placeholder="Critère / description" />
                   <input value={ligne.repos || ''} onChange={e => modifierLigne(bloc, i, { repos: e.target.value || null })}
                     onBlur={() => saveBloc(bloc.id, { contenu: bloc.contenu })} style={S.ligneReposInput} placeholder="r = ..." />
-                  <button onClick={() => supprimerLigne(bloc, i)} style={S.btnIcon}>✕</button>
+                  <BoutonIcone nom="chevron-up" label="Monter la ligne" inactif={i === 0} onClick={() => deplacerLigne(bloc, i, -1)} />
+                  <BoutonIcone nom="chevron-up" bas label="Descendre la ligne" inactif={i === bloc.contenu.length - 1} onClick={() => deplacerLigne(bloc, i, 1)} />
+                  <BoutonIcone nom="x" label="Supprimer la ligne" onClick={() => supprimerLigne(bloc, i)} />
                 </div>
               ))}
               <button onClick={() => ajouterLigne(bloc)} style={S.btnAddLigne}>+ Ligne</button>
             </div>
 
             <button onClick={() => setOpenSchemaId(openSchemaId === bloc.id ? null : bloc.id)} style={S.btnSchemaToggle}>
-              {openSchemaId === bloc.id ? '▾ Masquer le schéma' : '▸ Schéma du terrain'}
+              {openSchemaId === bloc.id ? 'Masquer le schéma' : bloc.schema ? 'Voir le schéma du terrain' : 'Dessiner un schéma du terrain'}
             </button>
             {openSchemaId === bloc.id && (
               <>
                 <SchemaTerrainEditor
                   value={bloc.schema}
                   vmiJoueur={vmiJoueur}
-                  onChange={next => { updateBlocLocal(bloc.id, { schema: next }); saveBloc(bloc.id, { schema: next }) }}
+                  onChange={next => { updateBlocLocal(bloc.id, { schema: next }); saveSchema(bloc.id, next) }}
                 />
                 <button onClick={() => enregistrerType(bloc)} style={{ ...S.btnGenerate, marginTop: '0.6rem', marginBottom: 0 }}>
                   Enregistrer comme schéma type
@@ -252,7 +313,7 @@ export default function SeanceTerrainCoach({ id, seance }) {
                     {t.donnees?.schema?.course?.effort ? `${t.donnees.schema.course.effort} s · ${t.donnees.schema.course.intensite || 100} % VMI` : 'Sans réglage de course'}
                   </span>
                 </button>
-                <button onClick={() => supprimerType(t)} style={S.btnIcon} title="Supprimer">✕</button>
+                <BoutonIcone nom="trash" label="Supprimer le schéma type" onClick={() => supprimerType(t)} />
               </div>
             ))}
             <div style={S.modalActions}>
@@ -263,14 +324,14 @@ export default function SeanceTerrainCoach({ id, seance }) {
       )}
 
       {genModal && (
-        <div style={S.modalOverlay} onClick={() => setGenModal(null)}>
+        <div style={S.modalOverlay} onClick={fermerDescription}>
           <div style={S.modal} onClick={e => e.stopPropagation()}>
             <p style={S.modalTitle}>Décrire ce bloc</p>
             <p style={S.modalSub}>Colle ou écris le bloc comme tu le fais d'habitude (critères, séries, repos) — il sera automatiquement découpé en lignes.</p>
             <textarea value={genText} onChange={e => setGenText(e.target.value)} style={S.genTextarea}
               placeholder={`1 navette avec passage au sol à chaque changement de direction (- de 1'15'') r = 30''\n2 navettes avec passage au sol à chaque départ (- de 3') r = 45''`} />
             <div style={S.modalActions}>
-              <button onClick={() => setGenModal(null)} style={S.btnGhost}>Annuler</button>
+              <button onClick={fermerDescription} style={S.btnGhost}>Annuler</button>
               <button onClick={genererBloc} style={S.btnPrimarySm}>Générer les lignes</button>
             </div>
             {genPreview && (
@@ -292,19 +353,28 @@ export default function SeanceTerrainCoach({ id, seance }) {
   )
 }
 
+function BoutonIcone({ nom, label, bas, inactif, onClick }) {
+  return (
+    <button onClick={onClick} disabled={inactif} title={label} aria-label={label}
+      style={{ ...S.btnIcon, opacity: inactif ? 0.3 : 1, cursor: inactif ? 'default' : 'pointer', transform: bas ? 'rotate(180deg)' : 'none' }}>
+      <Icon name={nom} size={16} />
+    </button>
+  )
+}
+
 const S = {
   page: { padding: '1.25rem 1.5rem 3rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', maxWidth: 760, margin: '0 auto' },
   head: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap' },
   btnBack: { border: 'none', background: 'none', color: '#6b7280', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', padding: 0 },
   nomInput: { flex: 1, minWidth: 160, border: '1.5px solid #e5e7eb', borderRadius: 9, padding: '0.5rem 0.75rem', fontSize: '1rem', fontWeight: 800, color: '#1a1a1a' },
-  badgeTerrain: { background: '#ecfccb', color: '#3f6212', fontSize: '0.72rem', fontWeight: 800, padding: '0.3rem 0.7rem', borderRadius: 999 },
+  badgeTerrain: { background: '#ecfccb', color: '#3f6212', fontSize: '0.75rem', fontWeight: 800, padding: '0.3rem 0.7rem', borderRadius: 999 },
 
   blocsList: { display: 'flex', flexDirection: 'column', gap: '1rem' },
   blocCard: { background: 'white', border: '1px solid #e5e7eb', borderRadius: 14, padding: '1rem' },
   blocHead: { display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.75rem' },
   codeInput: { width: 42, textAlign: 'center', border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '0.45rem 0', fontSize: '0.85rem', fontWeight: 800, color: '#1a1a1a' },
   blocNomInput: { flex: 1, border: '1.5px solid #e5e7eb', borderRadius: 8, padding: '0.45rem 0.65rem', fontSize: '0.9rem', fontWeight: 700, color: '#1a1a1a' },
-  btnIcon: { border: 'none', background: 'none', color: '#c4ccd4', fontSize: '0.9rem', cursor: 'pointer', padding: '0 0.3rem', flexShrink: 0 },
+  btnIcon: { border: 'none', background: 'none', color: '#6b7280', width: 32, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 },
 
   btnGenerate: { border: '1px solid #e5e7eb', background: '#f9fafb', color: '#374151', fontSize: '0.78rem', fontWeight: 700, padding: '0.5rem 0.8rem', borderRadius: 9, cursor: 'pointer', marginBottom: '0.75rem' },
 
@@ -325,9 +395,9 @@ const S = {
   genTextarea: { width: '100%', minHeight: 130, border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '0.6rem 0.75rem', fontSize: '0.82rem', fontFamily: 'inherit', boxSizing: 'border-box' },
   modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.75rem' },
   btnGhost: { border: '1px solid #e5e7eb', background: 'none', color: '#6b7280', fontSize: '0.82rem', fontWeight: 700, padding: '0.5rem 0.9rem', borderRadius: 9, cursor: 'pointer' },
-  btnPrimarySm: { border: 'none', background: '#e4f816', color: '#1f2937', fontSize: '0.82rem', fontWeight: 800, padding: '0.5rem 1rem', borderRadius: 9, cursor: 'pointer' },
+  btnPrimarySm: { border: 'none', background: '#333333', color: '#e4f816', fontSize: '0.82rem', fontWeight: 800, padding: '0.5rem 1rem', borderRadius: 9, cursor: 'pointer' },
   previewBlock: { marginTop: '1rem', background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '0.75rem' },
-  previewTitle: { fontSize: '0.68rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', marginBottom: '0.5rem' },
+  previewTitle: { fontSize: '0.75rem', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', marginBottom: '0.5rem' },
   previewLine: { display: 'flex', gap: '0.5rem', fontSize: '0.8rem', padding: '0.4rem 0', borderBottom: '1px solid #e5e7eb', color: '#1a1a1a' },
-  previewRepos: { color: '#65a30d', fontWeight: 700, whiteSpace: 'nowrap' },
+  previewRepos: { color: '#4d7c0f', fontWeight: 700, whiteSpace: 'nowrap' },
 }

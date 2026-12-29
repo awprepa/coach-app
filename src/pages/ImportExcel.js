@@ -125,22 +125,31 @@ export default function ImportExcel({ programmeId, semaines, onClose, onImported
 
     // Mode template : sauvegarder dans seance_templates
     if (mode === 'template') {
-      for (let si = 0; si < toImport.length; si++) {
-        const s = toImport[si]
-        setProgress(`Sauvegarde de "${s.nom}"... (${si + 1}/${toImport.length})`)
-        const exData = s.exercices.map((ex, idx) => ({
+      const { error } = await supabase.from('seance_templates').insert(toImport.map(s => ({
+        nom: s.nom,
+        exercices: s.exercices.map((ex, idx) => ({
           code: ex.code, nom: ex.nom,
           series: parseSeries(ex.series), repetitions: ex.repetitions || null,
           recuperation: ex.recuperation || null, tempo: ex.tempo || null,
           type_intensite: ex.type_intensite || null, valeur_intensite: ex.valeur_intensite || null,
           ordre: idx + 1,
-        }))
-        const { error } = await supabase.from('seance_templates').insert([{ nom: s.nom, exercices: exData }])
-        if (error) { setError(error.message); setStep('preview'); return }
-      }
+        })),
+      })))
+      if (error) { setError(`Rien n'a été importé, réessaie. ${error.message}`); setStep('preview'); return }
       setProgress('')
       onImported()
       return
+    }
+
+    // À la suite des séances déjà présentes ; tout est retiré si une étape échoue
+    const { data: presentes, error: errLecture } = await supabase.from('seances').select('ordre').eq('programme_id', programmeId)
+    if (errLecture) { setError(`Rien n'a été importé, réessaie. ${errLecture.message}`); setStep('preview'); return }
+    const dernier = Math.max(0, ...(presentes || []).map(s => s.ordre || 0))
+    const creees = []
+    const echec = async err => {
+      if (creees.length) await supabase.from('seances').delete().in('id', creees)
+      setError(`Rien n'a été importé, réessaie. ${err.message}`)
+      setStep('preview')
     }
 
     for (let si = 0; si < toImport.length; si++) {
@@ -149,8 +158,9 @@ export default function ImportExcel({ programmeId, semaines, onClose, onImported
 
       // Créer la séance
       const { data: newSeance, error: seanceErr } = await supabase
-        .from('seances').insert([{ programme_id: programmeId, nom: s.nom, ordre: si + 1 }]).select().single()
-      if (seanceErr) { setError(seanceErr.message); setStep('preview'); return }
+        .from('seances').insert([{ programme_id: programmeId, nom: s.nom, ordre: dernier + si + 1 }]).select().single()
+      if (seanceErr) return echec(seanceErr)
+      creees.push(newSeance.id)
 
       // Créer les exercices
       const exInserts = s.exercices.map((ex, idx) => ({
@@ -166,7 +176,7 @@ export default function ImportExcel({ programmeId, semaines, onClose, onImported
         ordre: idx + 1,
       }))
       const { data: createdEx, error: exErr } = await supabase.from('exercices').insert(exInserts).select()
-      if (exErr) { setError(exErr.message); setStep('preview'); return }
+      if (exErr) return echec(exErr)
 
       // Importer les poids (charges) si présents
       const chargesInserts = []
@@ -183,7 +193,8 @@ export default function ImportExcel({ programmeId, semaines, onClose, onImported
         })
       })
       if (chargesInserts.length > 0) {
-        await supabase.from('charges').insert(chargesInserts)
+        const { error: errCharges } = await supabase.from('charges').insert(chargesInserts)
+        if (errCharges) return echec(errCharges)
       }
     }
 

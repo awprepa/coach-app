@@ -116,8 +116,10 @@ export default function MessagesClient() {
             onFocusChange={onFocusChange}
             flottant
             emptyText="Aucun message pour l’instant. Écris à ton coach."
-            onAfterSend={corps => {
-              sendPushOnly(coachId, { titre: "Message d'un client", corps, lien: `/messages?c=${clientId}` }).catch(() => {})
+            onAfterSend={async corps => {
+              const { data: moi } = await supabase.from('clients').select('prenom, nom').eq('user_id', clientId).limit(1)
+              const nom = moi?.[0] ? `${moi[0].prenom || ''} ${moi[0].nom || ''}`.trim() : ''
+              sendPushOnly(coachId, { titre: nom ? `Message de ${nom}` : "Message d'un client", corps, lien: `/messages?c=${clientId}` }).catch(() => {})
             }}
           />
         )}

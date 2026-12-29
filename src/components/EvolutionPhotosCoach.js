@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { supabase } from '../supabase'
 import { compressImage } from '../lib/compressImage'
+import { confirmer } from './Dialogue'
+import { ecrire } from '../utils/ecrire'
 import { isoLocal } from '../utils/dates'
 import ComparaisonPhotos from './ComparaisonPhotos'
 
@@ -84,9 +86,9 @@ export default function EvolutionPhotosCoach({ clientId }) {
   }
 
   async function supprimer(p) {
-    if (!window.confirm('Supprimer cette photo ?')) return
+    if (!await confirmer('Supprimer cette photo ? Ton client ne la verra plus non plus.', { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('evolution_photos').delete().eq('id', p.id), "La photo n'a pas été supprimée.")) return
     await supabase.storage.from('evolution-photos').remove([p.storage_path])
-    await supabase.from('evolution_photos').delete().eq('id', p.id)
     setPhotos(prev => prev.filter(x => x.id !== p.id))
     setCompare(prev => prev.filter(id => id !== p.id))
   }

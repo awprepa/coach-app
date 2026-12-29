@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react'
-import { useMessages } from '../hooks/useMessages'
+import { useMessages, LONGUEUR_MAX } from '../hooks/useMessages'
+import { prevenir } from './Dialogue'
+import PieceJointe from './PieceJointe'
 import Icon from './Icon'
 import T from '../theme/tokens'
 import { useOngletActif } from '../context/OngletContext'
@@ -22,8 +24,10 @@ function libelleJour(iso) {
 }
 
 export default function Conversation({ myId, otherId, onAfterSend, onFocusChange, flottant = false, emptyText = 'Aucun message pour l’instant. Écris le premier.' }) {
-  const { messages, loading, hasMore, loadingOlder, loadOlder, sendMessage, markRead } = useMessages(myId, otherId)
+  const { messages, loading, erreur, recharger, hasMore, loadingOlder, loadOlder, sendMessage, markRead } = useMessages(myId, otherId)
   const [texte, setTexte] = useState('')
+  const [fichier, setFichier] = useState(null)
+  const fichierRef = useRef(null)
   const [nouveaux, setNouveaux] = useState(false)
   const scrollRef = useRef(null)
   const actif = useOngletActif()
@@ -77,7 +81,11 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
 
   // Marquer comme lus les messages reçus (seulement quand la conversation est affichée)
   useEffect(() => {
-    if (actif && myId && otherId && messages.some(m => m.to_id === myId && !m.lu)) markRead()
+    if (!actif || !myId || !otherId || !messages.some(m => m.to_id === myId && !m.lu)) return
+    const lire = () => { if (document.visibilityState === 'visible') markRead() }
+    lire()
+    document.addEventListener('visibilitychange', lire)
+    return () => document.removeEventListener('visibilitychange', lire)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, actif])
 
@@ -99,21 +107,25 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
   }
 
   async function envoyer() {
-    const corps = texte.trim()
-    if (!corps) return
-    setTexte('')
+    const corps = texte.trim(), joint = fichier
+    if ((!corps && !joint) || corps.length > LONGUEUR_MAX) return
+    setTexte(''); setFichier(null)
     if (inputRef.current) { inputRef.current.style.height = 'auto'; inputRef.current.focus() }
-    const ok = await sendMessage(corps)
-    if (ok && onAfterSend) onAfterSend(corps)
+    const probleme = await sendMessage(corps, { fichier: joint })
+    if (!probleme) onAfterSend?.(corps || (joint.type.startsWith('image/') ? 'Photo' : 'Document'))
+    else if (joint) prevenir(`La pièce jointe n'est pas partie.\n\n${probleme}`)
   }
 
   async function reessayer(m) {
-    const ok = await sendMessage(m.corps, m.id)
-    if (ok && onAfterSend) onAfterSend(m.corps)
+    const probleme = await sendMessage(m.corps, { retry: m })
+    if (!probleme) onAfterSend?.(m.corps)
+    else prevenir(`Le message n'est pas parti.\n\n${probleme}`)
   }
 
   // Statut affiché seulement sous mon dernier message
   const monDernier = [...messages].reverse().find(m => m.from_id === myId)
+
+  const pret = (texte.trim() || fichier) && texte.trim().length <= LONGUEUR_MAX
 
   let jourPrecedent = null
   return (
@@ -121,6 +133,11 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
       <div ref={scrollRef} style={S.scroll} onScroll={() => { colleEnBas.current = auBas(); if (nouveaux && colleEnBas.current) setNouveaux(false) }}>
         {loading ? (
           <p style={S.info}>Chargement…</p>
+        ) : erreur && messages.length === 0 ? (
+          <div style={S.empty}>
+            <p style={{ margin: '0 0 0.75rem', fontSize: T.size.md, color: T.color.muted, lineHeight: 1.5 }}>Les messages n’ont pas pu être chargés. {erreur.code === 'HORS_LIGNE' ? 'Pas de connexion internet.' : ''}</p>
+            <button onClick={recharger} style={S.olderBtn}>Réessayer</button>
+          </div>
         ) : messages.length === 0 ? (
           <div style={S.empty}>
             <Icon name="message" size={36} style={{ color: T.color.muted }} />
@@ -143,7 +160,8 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
                   {separateur && <div style={S.sep}><span style={S.sepLabel}>{libelleJour(m.created_at)}</span></div>}
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start' }}>
                     <div style={{ ...S.bubble, ...(isMe ? S.bubbleMe : S.bubbleOther), opacity: m._temp && !m._failed ? 0.7 : 1 }}>
-                      <p style={S.corps}>{m.corps}</p>
+                      {m.piece && <PieceJointe piece={m.piece} clair={isMe} />}
+                      {m.corps !== m.piece?.nom && <p style={S.corps}>{m.corps}</p>}
                       <p style={{ ...S.heure, color: isMe ? 'rgb(255 255 255 / .7)' : T.color.muted, textAlign: 'right' }}>
                         {new Date(m.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
                       </p>
@@ -171,7 +189,30 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
 
       {/* flottant (app client) : pilule détachée des bords, comme la barre d'onglets */}
       <div style={flottant ? S.inputBarFlottant : S.inputBar}>
+        {(fichier || texte.length > LONGUEUR_MAX - 100) && (
+          <div style={S.sousSaisie}>
+            {fichier && (
+              <span style={S.joint}>
+                <Icon name={fichier.type.startsWith('image/') ? 'image' : 'clipboard'} size={14} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fichier.name}</span>
+                <button onClick={() => setFichier(null)} aria-label="Retirer la pièce jointe" style={S.retirer}><Icon name="x" size={14} /></button>
+              </span>
+            )}
+            {texte.length > LONGUEUR_MAX - 100 && (
+              <span style={{ marginLeft: 'auto', color: texte.trim().length > LONGUEUR_MAX ? T.color.danger : T.color.muted }}>
+                {texte.trim().length} / {LONGUEUR_MAX}{texte.trim().length > LONGUEUR_MAX ? ' : trop long, coupe ton message en deux' : ''}
+              </span>
+            )}
+          </div>
+        )}
         <div style={flottant ? S.pilule : S.ligneSaisie}>
+        <input ref={fichierRef} type="file" accept="image/*,application/pdf" style={{ display: 'none' }}
+          onChange={e => { setFichier(e.target.files[0] || null); e.target.value = '' }} />
+        <button onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={() => fichierRef.current?.click()}
+          aria-label="Joindre une photo ou un PDF" title="Joindre une photo ou un PDF"
+          style={{ ...S.send, background: 'transparent', color: T.color.muted, cursor: 'pointer' }}>
+          <Icon name="image" size={20} />
+        </button>
         <textarea
           ref={inputRef}
           value={texte}
@@ -181,7 +222,6 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
           onBlur={() => onFocusChange?.(false)}
           placeholder="Écris un message…"
           aria-label="Message"
-          maxLength={500}
           rows={1}
           autoComplete="off"
           style={flottant ? S.inputFlottant : S.input}
@@ -190,9 +230,9 @@ export default function Conversation({ myId, otherId, onAfterSend, onFocusChange
           onPointerDown={e => e.preventDefault()}
           onMouseDown={e => e.preventDefault()}
           onClick={envoyer}
-          disabled={!texte.trim()}
+          disabled={!pret}
           aria-label="Envoyer"
-          style={{ ...S.send, background: texte.trim() ? T.color.ink : T.color.soft, color: texte.trim() ? T.color.signal : T.color.muted, cursor: texte.trim() ? 'pointer' : 'default' }}
+          style={{ ...S.send, background: pret ? T.color.ink : T.color.soft, color: pret ? T.color.signal : T.color.muted, cursor: pret ? 'pointer' : 'default' }}
         >
           <Icon name="send" size={18} />
         </button>
@@ -214,13 +254,16 @@ const S = {
   bubbleMe: { background: T.color.ink, color: T.color.card, borderBottomRightRadius: 4 },
   bubbleOther: { background: T.color.card, color: T.color.ink, borderBottomLeftRadius: 4, boxShadow: T.shadow.card },
   corps:    { margin: 0, fontSize: T.size.base, lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
-  heure:    { margin: '2px 0 0', fontSize: 11 },
+  heure:    { margin: '2px 0 0', fontSize: 12 },
+  sousSaisie: { display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px 6px', fontSize: T.size.sm, color: T.color.muted, width: '100%', boxSizing: 'border-box' },
+  joint:    { display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, background: T.color.soft, color: T.color.ink, borderRadius: T.radius.pill, padding: '0 4px 0 12px', fontWeight: 600 },
+  retirer:  { width: 36, height: 36, border: 'none', background: 'none', display: 'grid', placeItems: 'center', cursor: 'pointer', color: T.color.ink, flexShrink: 0 },
   statut:   { fontSize: T.size.xs, color: T.color.muted, margin: '3px 4px 0' },
   failed:   { display: 'inline-flex', alignItems: 'center', gap: 4, margin: '4px 0 0', minHeight: 32, padding: '0 6px', background: 'none', border: 'none', color: T.color.danger, fontFamily: T.font.body, fontSize: T.size.sm, fontWeight: 600, cursor: 'pointer' },
   newPill:  { position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 74, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '0 14px', borderRadius: T.radius.pill, border: 'none', background: T.color.ink, color: T.color.signal, fontFamily: T.font.body, fontSize: T.size.sm, fontWeight: 700, boxShadow: T.shadow.float, cursor: 'pointer', zIndex: 2 },
-  inputBar: { flexShrink: 0, display: 'flex', alignItems: 'flex-end', gap: 8, padding: '8px 12px', background: T.color.card, borderTop: `1px solid ${T.color.line}` },
+  inputBar: { flexShrink: 0, padding: '8px 12px', background: T.color.card, borderTop: `1px solid ${T.color.line}` },
   input:    { flex: 1, minHeight: T.touch, maxHeight: 120, padding: '11px 14px', border: `1.5px solid ${T.color.line}`, borderRadius: 22, background: T.color.page, color: T.color.ink, fontFamily: T.font.body, fontSize: T.size.lg, lineHeight: 1.35, resize: 'none', boxSizing: 'border-box', WebkitAppearance: 'none' },
-  ligneSaisie: { flex: 1, display: 'flex', alignItems: 'flex-end', gap: 8 },
+  ligneSaisie: { display: 'flex', alignItems: 'flex-end', gap: 8 },
   inputBarFlottant: { flexShrink: 0, padding: '8px 20px 6px' },
   pilule:   { display: 'flex', alignItems: 'flex-end', gap: 4, padding: 4, background: T.color.card, border: `1px solid ${T.color.line}`, borderRadius: T.radius.pill, boxShadow: '0 4px 16px rgba(0,0,0,0.08)' },
   inputFlottant: { flex: 1, minHeight: T.touch, maxHeight: 120, padding: '11px 6px 11px 14px', border: 'none', background: 'transparent', color: T.color.ink, fontFamily: T.font.body, fontSize: T.size.lg, lineHeight: 1.35, resize: 'none', boxSizing: 'border-box', WebkitAppearance: 'none', outline: 'none' },

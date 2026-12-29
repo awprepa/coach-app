@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import SeanceAIModal from '../components/SeanceAIModal'
-import { enregistrementsTermines, remplirNouveauProgramme } from '../utils/cyclesModeles'
+import Icon from '../components/Icon'
+import { quitterSaisie } from '../components/Dialogue'
+import { pasEnregistre } from '../utils/ecrire'
+import { enregistrementsTermines, exerciceImporte, remplirNouveauProgramme } from '../utils/cyclesModeles'
 
 export default function NouveauProgramme() {
   const { id: clientId, groupeId } = useParams()
@@ -13,7 +16,8 @@ export default function NouveauProgramme() {
   const [showTemplates, setShowTemplates] = useState(false)
   const [selectedTemplate, setSelectedTemplate] = useState(null)
   const [creating, setCreating] = useState(false)
-  const [aiProgrammeId, setAiProgrammeId] = useState(null) // programme créé en attente de génération IA
+  const [showAI, setShowAI] = useState(false)
+  const cycleIA = useRef(null) // cycle créé par l'IA, à ouvrir ensuite
   const [showImport, setShowImport] = useState(false)
   const [importJson, setImportJson] = useState('')
   const [importError, setImportError] = useState('')
@@ -23,7 +27,7 @@ export default function NouveauProgramme() {
     enregistrementsTermines().then(() => supabase.from('programme_templates')
       .select('*, programme_template_seances(*)')
       .order('created_at', { ascending: false }))
-      .then(({ data }) => setTemplates(data || []))
+      .then(({ data, error }) => { if (error) pasEnregistre(error, "Les modèles de cycle n'ont pas pu être chargés."); setTemplates(data || []) })
   }, [])
 
   function handleChange(e) {
@@ -36,30 +40,30 @@ export default function NouveauProgramme() {
     setShowTemplates(false)
   }
 
+  // Crée le cycle et ses séances. Rien ne reste si une étape échoue.
+  async function creerCycle({ nom, semaines, modele_id = null }, seances = []) {
+    const { data: prog, error } = await supabase.from('programmes').insert([{
+      nom: nom.trim(), semaines, date_debut: form.date_debut || null,
+      ...(groupeId ? { groupe_id: groupeId } : { client_id: id, modele_id }),
+    }]).select().single()
+    if (error) throw new Error(error.message)
+    await remplirNouveauProgramme(prog.id, seances)
+    return prog.id
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
+    if (creating) return
     setCreating(true)
-    const payload = groupeId
-      ? { ...form, groupe_id: groupeId, date_debut: form.date_debut || null }
-      : { ...form, client_id: id, date_debut: form.date_debut || null, modele_id: selectedTemplate?.id || null }
-    const { data: prog, error } = await supabase.from('programmes').insert([payload]).select().single()
-    if (error) { alert(error.message); setCreating(false); return }
-
-    // Appliquer le template si sélectionné
-    if (selectedTemplate) {
-      const seances = [...(selectedTemplate.programme_template_seances || [])]
-        .sort((a, b) => a.jour - b.jour || a.ordre - b.ordre)
-
-      try {
-        await remplirNouveauProgramme(prog.id, seances.map((ts, idx) => ({ ...ts, ordre: ts.ordre || idx + 1 })))
-      } catch (err) {
-        alert(`Le cycle n'a pas été créé : ${err.message}`)
-        setCreating(false)
-        return
-      }
+    const seances = [...(selectedTemplate?.programme_template_seances || [])]
+      .sort((a, b) => a.jour - b.jour || a.ordre - b.ordre)
+      .map((ts, idx) => ({ ...ts, ordre: ts.ordre || idx + 1 }))
+    try {
+      navigate(`/programme/${await creerCycle({ ...form, modele_id: selectedTemplate?.id }, seances)}`)
+    } catch (err) {
+      pasEnregistre(err, "Le cycle n'a pas été créé.")
+      setCreating(false)
     }
-
-    navigate(`/programme/${prog.id}`)
   }
 
   async function handleImport() {
@@ -75,53 +79,29 @@ export default function NouveauProgramme() {
       setImportError('Structure incorrecte — le JSON doit avoir "nom" et "seances".')
       return
     }
-    setImporting(true)
-    const payload = groupeId
-      ? { nom: data.nom, semaines: data.semaines || 4, groupe_id: groupeId, date_debut: form.date_debut || null }
-      : { nom: data.nom, semaines: data.semaines || 4, client_id: id, date_debut: form.date_debut || null }
-    const { data: prog, error } = await supabase.from('programmes').insert([payload]).select().single()
-    if (error) { setImportError(error.message); setImporting(false); return }
-
-    for (const [idx, s] of data.seances.entries()) {
-      const { data: newSeance } = await supabase
-        .from('seances')
-        .insert({ programme_id: prog.id, nom: s.nom, ordre: s.ordre || idx + 1 })
-        .select().single()
-      if (newSeance && Array.isArray(s.exercices) && s.exercices.length > 0) {
-        const { error: exError } = await supabase.from('exercices').insert(
-          s.exercices.map((ex, i) => ({
-            seance_id: newSeance.id,
-            nom: ex.nom || '',
-            code: ex.code || '',
-            series: ex.series || 3,
-            repetitions: ex.repetitions || '8',
-            tempo: ex.tempo || '',
-            recuperation: ex.recuperation || '',
-            type_intensite: ex.type_intensite || 'aucune',
-            valeur_intensite: ex.valeur_intensite || null,
-            ordre: ex.ordre || i + 1,
-            progressions: ex.progressions || null,
-          }))
-        )
-        if (exError) { setImportError(`Erreur exercices (${s.nom}) : ${exError.message}`); setImporting(false); return }
-      }
+    const vides = data.seances.flatMap((s, i) => !s?.nom || !Array.isArray(s.exercices) ? [`séance ${i + 1}`]
+      : s.exercices.some(ex => !ex?.nom) ? [`« ${s.nom} » (exercice sans nom)`] : [])
+    if (vides.length) {
+      setImportError(`Import arrêté, rien n'a été créé. À corriger : ${vides.join(', ')}. Chaque séance doit avoir "nom" et "exercices".`)
+      return
     }
-    setImporting(false)
-    setShowImport(false)
-    navigate(`/programme/${prog.id}`)
+    setImporting(true)
+    try {
+      const progId = await creerCycle({ nom: String(data.nom), semaines: parseInt(data.semaines) || form.semaines },
+        data.seances.map((s, i) => ({ nom: s.nom, type: s.type, ordre: i + 1, exercices: s.exercices.map(exerciceImporte) })))
+      navigate(`/programme/${progId}`)
+    } catch (err) {
+      setImportError(`Rien n'a été créé, réessaie. ${err.message}`)
+      setImporting(false)
+    }
   }
 
-  async function handleAI() {
-    if (!form.nom.trim()) { alert('Donne un nom au cycle avant de générer.'); return }
-    setCreating(true)
-    const payload = groupeId
-      ? { ...form, groupe_id: groupeId, date_debut: form.date_debut || null }
-      : { ...form, client_id: id, date_debut: form.date_debut || null }
-    const { data: prog, error } = await supabase.from('programmes').insert([payload]).select().single()
-    if (error) { alert(error.message); setCreating(false); return }
-    setCreating(false)
-    setAiProgrammeId(prog.id)
+  // Le cycle n'est créé qu'une fois la proposition de l'IA acceptée
+  async function creerCycleIA(cycle) {
+    cycleIA.current = await creerCycle({ nom: form.nom.trim() || cycle.nom || 'Nouveau cycle', semaines: parseInt(cycle.semaines) || form.semaines }, cycle.seances)
   }
+
+  const fermerImport = () => quitterSaisie(importJson.trim(), () => setShowImport(false))
 
   return (
     <div style={styles.page}>
@@ -129,7 +109,7 @@ export default function NouveauProgramme() {
 
       <div style={styles.header}>
         <h1 style={styles.title}>Nouveau cycle{groupeId ? ' de groupe' : ''}</h1>
-        <p style={styles.subtitle}>{groupeId ? 'Programme template — pourra être envoyé à tous les membres' : 'Définissez les paramètres du cycle'}</p>
+        <p style={styles.subtitle}>{groupeId ? 'Tu pourras ensuite l\'envoyer à tous les membres' : 'Définis les paramètres du cycle'}</p>
       </div>
 
       {/* Sélecteur de template */}
@@ -140,8 +120,8 @@ export default function NouveauProgramme() {
             onClick={() => setShowTemplates(v => !v)}
             style={{ ...styles.btnSecondary, width: '100%', justifyContent: 'center', display: 'flex', gap: '0.5rem' }}
           >
-            {selectedTemplate ? `Template : ${selectedTemplate.nom}` : 'Partir d\'un template'}
-            <span style={{ marginLeft: 'auto', color: '#6b7280' }}>{showTemplates ? '▲' : '▼'}</span>
+            {selectedTemplate ? `Modèle : ${selectedTemplate.nom}` : 'Partir d\'un modèle'}
+            <span style={{ marginLeft: 'auto', color: '#6b7280', display: 'inline-flex', transform: showTemplates ? 'none' : 'rotate(180deg)' }}><Icon name="chevron-up" size={16} /></span>
           </button>
 
           {showTemplates && (
@@ -160,7 +140,7 @@ export default function NouveauProgramme() {
                   </div>
                   <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
                     <span style={{ background: '#f3f4f6', color: '#374151', borderRadius: 6, padding: '0.2rem 0.55rem', fontSize: '0.74rem', fontWeight: '600' }}>{t.semaines} sem.</span>
-                    <span style={{ background: '#f3f4f6', color: '#374151', borderRadius: 6, padding: '0.2rem 0.55rem', fontSize: '0.74rem', fontWeight: '600' }}>{(t.programme_template_seances || []).length}</span>
+                    <span style={{ background: '#f3f4f6', color: '#374151', borderRadius: 6, padding: '0.2rem 0.55rem', fontSize: '0.74rem', fontWeight: '600' }}>{(t.programme_template_seances || []).length} séance{(t.programme_template_seances || []).length > 1 ? 's' : ''}</span>
                   </div>
                 </div>
               ))}
@@ -168,7 +148,7 @@ export default function NouveauProgramme() {
                 onClick={() => { setSelectedTemplate(null); setShowTemplates(false) }}
                 style={{ padding: '0.7rem 1rem', cursor: 'pointer', fontSize: '0.8rem', color: '#6b7280', textAlign: 'center' }}
               >
-                Commencer sans template
+                Commencer sans modèle
               </div>
             </div>
           )}
@@ -176,9 +156,9 @@ export default function NouveauProgramme() {
           {selectedTemplate && (
             <div style={{ marginTop: '0.5rem', background: '#f0fdf4', borderRadius: 10, padding: '0.6rem 0.875rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: '600' }}>
-                ✓ {(selectedTemplate.programme_template_seances || []).length} séance{(selectedTemplate.programme_template_seances || []).length > 1 ? 's' : ''} + exercices seront copiés
+                {(selectedTemplate.programme_template_seances || []).length} séance{(selectedTemplate.programme_template_seances || []).length > 1 ? 's' : ''} + exercices seront copiés
               </span>
-              <button onClick={() => setSelectedTemplate(null)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.8rem' }}>✕</button>
+              <button onClick={() => setSelectedTemplate(null)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', width: 32, height: 32 }} aria-label="Retirer le modèle"><Icon name="x" size={16} /></button>
             </div>
           )}
         </div>
@@ -206,7 +186,7 @@ export default function NouveauProgramme() {
         <div style={styles.field}>
           <label style={styles.label}>Nombre de semaines</label>
           <div style={styles.weeksGrid}>
-            {[2,3,4,5,6,7,8,10,12].map(n => (
+            {[...new Set([1,2,3,4,5,6,7,8,9,10,12,16, Number(form.semaines)])].sort((a, b) => a - b).map(n => (
               <button
                 key={n} type="button"
                 onClick={() => setForm({ ...form, semaines: n })}
@@ -226,13 +206,13 @@ export default function NouveauProgramme() {
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => groupeId ? navigate(`/groupe/${groupeId}`) : navigate(`/client/${id}`)} style={styles.btnSecondary}>Annuler</button>
           <button type="submit" disabled={creating} style={{ ...styles.btnPrimary, opacity: creating ? 0.7 : 1 }}>
-            {creating ? 'Création…' : selectedTemplate ? 'Créer depuis le template' : 'Créer le cycle'}
+            {creating ? 'Création…' : selectedTemplate ? 'Créer depuis le modèle' : 'Créer le cycle'}
           </button>
-          <button type="button" onClick={handleAI} disabled={creating} style={styles.btnAI}>
+          <button type="button" onClick={() => setShowAI(true)} disabled={creating} style={styles.btnAI}>
             Générer avec l'IA
           </button>
           <button type="button" onClick={() => { setShowImport(true); setImportJson(''); setImportError('') }} disabled={creating} style={styles.btnImport}>
-            Importer un JSON
+            Importer un fichier JSON
           </button>
         </div>
       </form>
@@ -243,7 +223,7 @@ export default function NouveauProgramme() {
           <div style={{ background: 'white', borderRadius: 20, padding: '1.5rem', width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
               <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#111827' }}>Importer un cycle JSON</h2>
-              <button onClick={() => setShowImport(false)} style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: '#6b7280' }}>✕</button>
+              <button onClick={fermerImport} aria-label="Fermer" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', width: 44, height: 44 }}><Icon name="x" size={18} /></button>
             </div>
             <p style={{ fontSize: '0.82rem', color: '#6b7280', margin: '0 0 0.75rem' }}>
               Colle ici le JSON généré par Claude. Il sera importé directement dans l'app avec toutes les séances, exercices et progressions.
@@ -256,7 +236,7 @@ export default function NouveauProgramme() {
             />
             {importError && <p style={{ color: '#ef4444', fontSize: '0.8rem', margin: '0.4rem 0 0' }}>{importError}</p>}
             <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
-              <button onClick={() => setShowImport(false)} style={styles.btnSecondary}>Annuler</button>
+              <button onClick={fermerImport} style={styles.btnSecondary}>Annuler</button>
               <button
                 onClick={handleImport}
                 disabled={importing || !importJson.trim()}
@@ -269,12 +249,12 @@ export default function NouveauProgramme() {
         </div>
       )}
 
-      {aiProgrammeId && (
+      {showAI && (
         <SeanceAIModal
           defaultMode="cycle"
-          programmeId={aiProgrammeId}
-          onClose={() => { setAiProgrammeId(null); navigate(`/programme/${aiProgrammeId}`) }}
-          onCycleDone={() => navigate(`/programme/${aiProgrammeId}`)}
+          onClose={() => setShowAI(false)}
+          onCycleGenerated={creerCycleIA}
+          onCycleDone={() => navigate(`/programme/${cycleIA.current}`)}
         />
       )}
     </div>

@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import SchemaTerrainEditor from '../components/SchemaTerrainEditor'
+import SchemaSVG from '../components/SchemaSVG'
 import { exporterFicheSchema } from '../utils/ficheSchema'
+import { confirmer } from '../components/Dialogue'
+import { consignesDe } from '../utils/consignesSchema'
 
 // Bibliothèque > Schémas : création / modification d'un schéma type avec
 // l'éditeur de terrain (distances réelles, course à la VMI, cadenas).
@@ -22,6 +25,10 @@ export default function SchemaTypePage() {
   const [modifie, setModifie] = useState(false)
   const [erreur, setErreur] = useState(null)
   const [exportant, setExportant] = useState(false)
+  const [ancien, setAncien] = useState(null) // schéma de l'ancien éditeur : lecture seule
+  const [repris, setRepris] = useState(false)
+  const [illisible, setIllisible] = useState(false)
+  const cleBrouillon = `brouillon_schema_${id || 'nouveau'}`
   // La page occupe tout l'espace sous la barre de navigation
   const cadreRef = useRef(null)
   const [haut, setHaut] = useState(0)
@@ -33,18 +40,31 @@ export default function SchemaTypePage() {
 
   useEffect(() => {
     supabase.from('dossiers_schemas').select('*').order('nom').then(({ data }) => setDossiers(data || []))
-    if (nouveau) return
-    supabase.from('schemas_entrainement').select('*').eq('id', id).single().then(({ data }) => {
-      if (data) {
-        setNom(data.nom || '')
-        setDescription(data.description || '')
-        setDossierId(data.dossier_id || '')
-        // Un ancien schéma (autre format) s'ouvre vide dans le nouvel éditeur
-        setDonnees(data.type_exercice === 'terrain' ? (data.donnees || {}) : { contenu: [], schema: null })
-      }
+    // Travail non enregistré la dernière fois (page quittée par la barre du haut)
+    const reprendre = () => {
+      try {
+        const b = JSON.parse(localStorage.getItem(cleBrouillon))
+        if (!b) return
+        setNom(b.nom); setDescription(b.description); setDossierId(b.dossierId); setDonnees(b.donnees)
+        setModifie(true); setRepris(true)
+      } catch {}
+    }
+    if (nouveau) { reprendre(); return }
+    supabase.from('schemas_entrainement').select('*').eq('id', id).single().then(({ data, error }) => {
+      if (error) { setErreur('Le schéma n’a pas pu être chargé. Reviens à la bibliothèque et réessaie.'); setLoading(false); setIllisible(true); return }
+      setNom(data.nom || '')
+      setDescription(data.description || '')
+      setDossierId(data.dossier_id || '')
+      if (data.type_exercice === 'terrain') { setDonnees(data.donnees || {}); reprendre() }
+      else setAncien(data.donnees || {})
       setLoading(false)
     })
-  }, [id, nouveau])
+  }, [id, nouveau, cleBrouillon])
+
+  useEffect(() => {
+    if (!modifie) return
+    try { localStorage.setItem(cleBrouillon, JSON.stringify({ nom, description, dossierId, donnees })) } catch {}
+  }, [modifie, nom, description, dossierId, donnees, cleBrouillon])
 
   // Prévenir avant de quitter avec des modifications non enregistrées
   useEffect(() => {
@@ -71,7 +91,8 @@ export default function SchemaTypePage() {
       : await supabase.from('schemas_entrainement').update(payload).eq('id', id).select('id').single()
     setSaving(false)
     if (error) { setErreur('Le schéma n’a pas été enregistré. Réessaie.'); return }
-    setModifie(false)
+    localStorage.removeItem(cleBrouillon)
+    setModifie(false); setRepris(false)
     if (nouveau && data?.id) navigate(`/bibliotheque/schemas/${data.id}`, { replace: true })
   }
 
@@ -79,17 +100,34 @@ export default function SchemaTypePage() {
   async function exporter() {
     if (!nom.trim()) { setErreur('Donne un nom au schéma.'); return }
     setExportant(true); setErreur(null)
-    try { await exporterFicheSchema({ nom: nom.trim(), contenu: donnees.contenu || [], schema: donnees.schema }) }
+    try { await exporterFicheSchema({ nom: nom.trim(), contenu: consignesDe({ donnees, description }), schema: donnees.schema }) }
     catch (e) { setErreur('L’image n’a pas été créée. Réessaie.') }
     setExportant(false)
   }
 
-  function quitter() {
-    if (modifie && !window.confirm('Quitter sans enregistrer les modifications ?')) return
+  async function quitter() {
+    if (modifie) {
+      if (!await confirmer('Quitter sans enregistrer ?\n\nTes modifications seront perdues.', { action: 'Quitter sans enregistrer', annuler: 'Continuer', danger: true })) return
+      localStorage.removeItem(cleBrouillon)
+    }
     navigate('/bibliotheque?tab=schemas')
   }
 
   if (loading) return <div style={{ padding: '2rem' }}><p style={{ color: '#6b7280' }}>Chargement…</p></div>
+
+  if (ancien || illisible) return (
+    <div style={{ padding: '1.25rem', maxWidth: 560 }}>
+      <button onClick={quitter} style={S.btnBack}>← Bibliothèque</button>
+      {illisible ? <p style={S.erreur}>{erreur}</p> : (
+        <>
+          <h1 style={{ fontSize: '1.2rem', color: '#1a1a1a', margin: '0.75rem 0' }}>{nom}</h1>
+          <div style={{ borderRadius: 14, overflow: 'hidden' }}><SchemaSVG donnees={ancien} /></div>
+          <p style={{ ...S.aide, fontSize: 14 }}>Ce schéma vient de l'ancien éditeur : il reste visible, mais ne peut plus être modifié. Pour le faire évoluer, redessine-le dans un nouveau schéma.</p>
+          <button onClick={() => navigate('/bibliotheque/schemas/nouveau')} style={{ ...S.btnSave, marginTop: 12 }}>Nouveau schéma</button>
+        </>
+      )}
+    </div>
+  )
 
   const entete = (
     <>
@@ -100,6 +138,7 @@ export default function SchemaTypePage() {
         {dossiers.map(d => <option key={d.id} value={d.id}>{d.nom}</option>)}
       </select>
       {erreur && <span style={S.erreur}>{erreur}</span>}
+      {repris && !erreur && <span style={S.ok}>Travail non enregistré repris</span>}
       {!modifie && !nouveau && !erreur && <span style={S.ok}>Enregistré</span>}
       <button onClick={exporter} disabled={exportant} style={{ ...S.btnExport, opacity: exportant ? 0.6 : 1 }}>
         {exportant ? 'Création…' : 'Exporter l’image'}
@@ -113,7 +152,8 @@ export default function SchemaTypePage() {
     <>
       <label style={S.label}>Description, consignes</label>
       <textarea value={description} onChange={e => { setDescription(e.target.value); setModifie(true) }}
-        placeholder="Facultatif" rows={4} style={S.desc} />
+        placeholder="Une consigne par ligne (facultatif)" rows={4} style={S.desc} />
+      <p style={S.aide}>Elles s'affichent sur l'image exportée et arrivent dans la séance avec le schéma.</p>
       <p style={S.aide}>Pour l'utiliser avec un joueur : dans sa séance terrain, « + Depuis un schéma type », puis « Adapter les distances » avec sa VMI.</p>
     </>
   )

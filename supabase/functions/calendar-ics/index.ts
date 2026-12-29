@@ -7,12 +7,13 @@ const SB_PUBLIC = cleDe("SUPABASE_PUBLISHABLE_KEYS") ?? Deno.env.get("SUPABASE_A
 
 // ── Calendrier ICS dynamique ──────────────────────────────────────────────────
 // GET /calendar-ics?jeton=<secret>      → séances personnelles + équipe
-// GET /calendar-ics?client_id=<uuid>   → anciens abonnements : séances personnelles seulement
+// GET /calendar-ics?client_id=<uuid>   → ancien lien, sans secret : aucune donnée,
+//                                        seulement un rappel de refaire l'abonnement
 // Retourne un fichier .ics avec tous les événements du client.
 // Utilisé comme lien d'abonnement webcal — Apple/Google Calendar poll cette URL
 // et synchronise automatiquement (ajouts ET suppressions).
 // Sécurité : l'identifiant d'un client circule dans l'appli, ce n'est pas un secret.
-// Les séances, matchs et lieux de l'équipe demandent donc le jeton du client
+// Toute donnée demande donc le jeton du client
 // (table calendrier_jetons, illisible depuis l'appli ; supprimer la ligne = lien coupé).
 
 const SUPABASE_URL  = Deno.env.get("SUPABASE_URL")!;
@@ -156,6 +157,17 @@ async function agendaEquipe(supabase: any, clientId: string): Promise<any[] | nu
   return deGroupe;
 }
 
+function reponseICS(ics: string): Response {
+  return new Response(ics, {
+    headers: {
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="awprepa-calendrier.ics"',
+      "Cache-Control": "no-cache",
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+}
+
 Deno.serve(async (req: Request) => {
   // CORS preflight
   if (req.method === "OPTIONS") {
@@ -166,15 +178,21 @@ Deno.serve(async (req: Request) => {
 
   const url = new URL(req.url);
   const jeton = url.searchParams.get("jeton");
-  let clientId = url.searchParams.get("client_id");
 
   // Utilise la service role key pour accéder aux données sans auth utilisateur
   const supabase = createClient(SUPABASE_URL, SERVICE_KEY);
 
-  if (jeton) {
-    const { data } = await supabase.from("calendrier_jetons").select("client_id").eq("jeton", jeton).maybeSingle();
-    clientId = data?.client_id ?? null;
+  if (!jeton) {
+    if (!url.searchParams.has("client_id")) return new Response("Lien de calendrier inconnu", { status: 404 });
+    return reponseICS(generateICS([{
+      id: "renouveler", date: new Date().toISOString().slice(0, 10), type: "autre",
+      titre: "AWprepa : agenda à reconnecter",
+      description: "Ce lien n'est plus valable. Ouvre l'appli, onglet Calendrier, puis refais la synchronisation.",
+    }], ""));
   }
+
+  const { data: lien } = await supabase.from("calendrier_jetons").select("client_id").eq("jeton", jeton).maybeSingle();
+  const clientId = lien?.client_id;
   if (!clientId) {
     return new Response("Lien de calendrier inconnu", { status: 404 });
   }
@@ -201,17 +219,8 @@ Deno.serve(async (req: Request) => {
     return new Response("Erreur serveur", { status: 500 });
   }
 
-  const deGroupe = jeton ? await agendaEquipe(supabase, clientId) : [];
+  const deGroupe = await agendaEquipe(supabase, clientId);
   if (!deGroupe) return new Response("Erreur serveur", { status: 500 });
 
-  const ics = generateICS([...(events || []), ...deGroupe], client.prenom || "");
-
-  return new Response(ics, {
-    headers: {
-      "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `attachment; filename="awprepa-${client.prenom?.toLowerCase() || "calendrier"}.ics"`,
-      "Cache-Control": "no-cache",
-      "Access-Control-Allow-Origin": "*",
-    },
-  });
+  return reponseICS(generateICS([...(events || []), ...deGroupe], client.prenom || ""));
 });

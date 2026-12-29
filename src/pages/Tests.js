@@ -1,97 +1,131 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../supabase'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import ClientPicker from '../components/ClientPicker'
-import { isoLocal } from '../utils/dates'
+import Icon from '../components/Icon'
+import { confirmer, prevenir } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { isoLocal, jourLocal } from '../utils/dates'
 
-const LINE_COLORS = ['#333333', '#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6']
+const LINE_COLORS = ['#333333', '#0891b2', '#ec4899', '#f59e0b', '#10b981', '#3b82f6']
 
-const labelStyle = { display: 'block', fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.35rem' }
+const labelStyle = { display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.35rem' }
 const inputStyle = { width: '100%', padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 9, fontSize: '0.875rem', color: '#333333', outline: 'none', boxSizing: 'border-box' }
+
+const resultatVide = () => ({ client_id: '', valeur: '', date: isoLocal(), notes: '' })
+const nombre = v => Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+const dateCourte = d => jourLocal(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' })
+const MAX_COURBES = LINE_COLORS.length
 
 export default function Tests() {
   const [types, setTypes]           = useState([])
   const [resultats, setResultats]   = useState([])
   const [selectedType, setSelectedType] = useState(null)
-  const [showAddType, setShowAddType]   = useState(false)
-  const [newTypeNom, setNewTypeNom]     = useState('')
-  const [newTypeUnite, setNewTypeUnite] = useState('')
+  const [typeForm, setTypeForm]         = useState(null) // { id?, nom, unite, plus_bas_mieux }
+  const [filtreClient, setFiltreClient] = useState(null)
+  const [saving, setSaving]             = useState(false)
   const [showAddResult, setShowAddResult] = useState(false)
-  const [newResult, setNewResult] = useState({ client_id: '', valeur: '', date: isoLocal(), notes: '' })
+  const [newResult, setNewResult] = useState(resultatVide)
   const [loading, setLoading] = useState(true)
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { init() }, [])
 
   async function init() {
-    const { data: t } = await supabase.from('tests_types').select('*').order('created_at')
+    const { data: t, error } = await supabase.from('tests_types').select('*').order('created_at')
+    if (error) pasEnregistre(error, "Les tests n'ont pas pu être chargés.")
     setTypes(t || [])
-    if (t && t.length > 0) {
-      setSelectedType(t[0])
-      await fetchResultats(t[0].id)
-    }
     setLoading(false)
+    if (t && t.length > 0) choisirType(t[0])
+  }
+
+  // Dernier test demandé : une réponse en retard n'écrase pas l'onglet ouvert depuis
+  const demande = useRef(null)
+  async function choisirType(type) {
+    demande.current = type.id
+    setSelectedType(type); setResultats([]); setNewResult(resultatVide()); setShowAddResult(false)
+    await fetchResultats(type.id)
   }
 
   async function fetchResultats(typeId) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('tests_resultats')
       .select('*, clients(prenom, nom)')
       .eq('test_type_id', typeId)
       .order('date', { ascending: true })
+    if (demande.current !== typeId) return
+    if (error) { pasEnregistre(error, "Les résultats n'ont pas pu être chargés."); return }
     setResultats(data || [])
   }
 
-  async function addType() {
-    if (!newTypeNom.trim()) return
-    const { data, error } = await supabase
-      .from('tests_types').insert({ nom: newTypeNom.trim(), unite: newTypeUnite.trim() || null }).select().single()
-    if (error) { alert(error.message); return }
-    const updated = [...types, data]
-    setTypes(updated)
-    setSelectedType(data)
-    await fetchResultats(data.id)
-    setNewTypeNom(''); setNewTypeUnite(''); setShowAddType(false)
+  async function enregistrerType() {
+    if (saving) return
+    const nom = typeForm.nom.trim()
+    if (!nom) { prevenir('Donne un nom à ce test.'); return }
+    const champs = { nom, unite: typeForm.unite.trim() || null }
+    const envoyer = c => typeForm.id
+      ? supabase.from('tests_types').update(c).eq('id', typeForm.id).select().single()
+      : supabase.from('tests_types').insert(c).select().single()
+    setSaving(true)
+    let { data, error } = await envoyer({ ...champs, plus_bas_mieux: typeForm.plus_bas_mieux })
+    // Base pas encore à jour : le test s'enregistre, sans ce réglage
+    if (error?.code === 'PGRST204' && !typeForm.plus_bas_mieux) ({ data, error } = await envoyer(champs))
+    setSaving(false)
+    if (error) { pasEnregistre(error, "Le test n'a pas été enregistré."); return }
+    setTypes(prev => typeForm.id ? prev.map(t => t.id === data.id ? data : t) : [...prev, data])
+    if (typeForm.id) setSelectedType(data)
+    else choisirType(data)
+    setTypeForm(null)
   }
 
-  async function deleteType(id) {
-    if (!window.confirm('Supprimer ce type de test et tous ses résultats ?')) return
-    await supabase.from('tests_types').delete().eq('id', id)
-    const updated = types.filter(t => t.id !== id)
-    setTypes(updated)
-    if (selectedType?.id === id) {
-      if (updated.length > 0) { setSelectedType(updated[0]); await fetchResultats(updated[0].id) }
-      else { setSelectedType(null); setResultats([]) }
+  async function deleteType(type) {
+    const { count, error } = await supabase.from('tests_resultats').select('id', { count: 'exact', head: true }).eq('test_type_id', type.id)
+    if (error) { pasEnregistre(error, "Le test n'a pas été supprimé."); return }
+    const detail = count ? `Ses ${count} résultat${count > 1 ? 's' : ''}, pour tous les clients, seront effacés. Impossible de revenir en arrière.` : "Il n'a aucun résultat."
+    if (!await confirmer(`Supprimer le test « ${type.nom} » ?\n\n${detail}`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('tests_types').delete().eq('id', type.id), "Le test n'a pas été supprimé.")) return
+    const updated = types.filter(t => t.id !== type.id)
+    setTypes(updated); setTypeForm(null)
+    if (updated.length) choisirType(updated[0])
+    else { setSelectedType(null); setResultats([]) }
+  }
+
+  async function saveResult() {
+    if (saving) return
+    const valeur = Number(String(newResult.valeur).trim().replace(',', '.'))
+    if (!newResult.client_id) { prevenir('Choisis un client.'); return }
+    if (!String(newResult.valeur).trim() || !Number.isFinite(valeur)) { prevenir('Écris le résultat en chiffres, par exemple 92,5.'); return }
+    if (!newResult.date) { prevenir('Choisis la date du test.'); return }
+    const champs = { test_type_id: selectedType.id, client_id: newResult.client_id, valeur, date: newResult.date, notes: newResult.notes || null }
+    setSaving(true)
+    const ok = await ecrire(newResult.id
+      ? supabase.from('tests_resultats').update(champs).eq('id', newResult.id)
+      : supabase.from('tests_resultats').insert(champs), "Le résultat n'a pas été enregistré.")
+    if (ok) {
+      await fetchResultats(selectedType.id)
+      setNewResult(resultatVide()); setShowAddResult(false)
     }
+    setSaving(false)
   }
 
-  async function addResult() {
-    if (!newResult.client_id || !newResult.valeur || !selectedType) return
-    const { error } = await supabase.from('tests_resultats').insert({
-      test_type_id: selectedType.id,
-      client_id: newResult.client_id,
-      valeur: parseFloat(newResult.valeur),
-      date: newResult.date,
-      notes: newResult.notes || null,
-    })
-    if (error) { alert(error.message); return }
-    await fetchResultats(selectedType.id)
-    setNewResult({ client_id: '', valeur: '', date: isoLocal(), notes: '' })
-    setShowAddResult(false)
+  function modifierResult(r) {
+    setNewResult({ id: r.id, client_id: r.client_id, valeur: String(r.valeur).replace('.', ','), date: r.date, notes: r.notes || '' })
+    setShowAddResult(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  async function deleteResult(id) {
-    if (!window.confirm('Supprimer ce résultat ?')) return
-    await supabase.from('tests_resultats').delete().eq('id', id)
-    setResultats(resultats.filter(r => r.id !== id))
+  async function deleteResult(r) {
+    if (!await confirmer(`Supprimer le résultat de ${r.clients?.prenom || 'ce client'} du ${jourLocal(r.date).toLocaleDateString('fr-FR')} ?`, { action: 'Supprimer', danger: true })) return
+    if (await ecrire(supabase.from('tests_resultats').delete().eq('id', r.id), "Le résultat n'a pas été supprimé.")) setResultats(prev => prev.filter(x => x.id !== r.id))
   }
 
   // Données graphique : une ligne par client, X = date
-  const clientNames = [...new Set(resultats.map(r => r.clients ? `${r.clients.prenom} ${r.clients.nom}` : ''))]
-  const allDates = [...new Set(resultats.map(r => r.date))].sort()
+  const visibles = filtreClient ? resultats.filter(r => r.client_id === filtreClient) : resultats
+  const clientNames = [...new Set(visibles.map(r => r.clients ? `${r.clients.prenom} ${r.clients.nom}` : ''))]
+  const allDates = [...new Set(visibles.map(r => r.date))].sort()
   const graphData = allDates.map(date => {
     const point = { date }
-    resultats.filter(r => r.date === date).forEach(r => {
+    visibles.filter(r => r.date === date).forEach(r => {
       if (r.clients) point[`${r.clients.prenom} ${r.clients.nom}`] = Number(r.valeur)
     })
     return point
@@ -111,31 +145,43 @@ export default function Tests() {
       {/* Onglets types de tests */}
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1.5rem', alignItems: 'center' }}>
         {types.map(t => (
-          <div key={t.id} style={{ position: 'relative', display: 'inline-flex' }}>
-            <button
-              onClick={async () => { setSelectedType(t); await fetchResultats(t.id) }}
-              style={{ ...S.typeTab, background: selectedType?.id === t.id ? '#333333' : '#f3f4f6', color: selectedType?.id === t.id ? '#e4f816' : '#6b7280' }}>
-              {t.nom}{t.unite ? ` (${t.unite})` : ''}
-            </button>
-            <button onClick={() => deleteType(t.id)}
-              style={{ position: 'absolute', top: -5, right: -5, width: 16, height: 16, borderRadius: '50%', background: '#f3f4f6', border: 'none', color: '#6b7280', fontSize: '0.6rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}>✕</button>
-          </div>
+          <button key={t.id} onClick={() => choisirType(t)}
+            style={{ ...S.typeTab, background: selectedType?.id === t.id ? '#333333' : '#f3f4f6', color: selectedType?.id === t.id ? '#e4f816' : '#6b7280' }}>
+            {t.nom}{t.unite ? ` (${t.unite})` : ''}
+          </button>
         ))}
-
-        {showAddType ? (
-          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <input autoFocus value={newTypeNom} onChange={e => setNewTypeNom(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && addType()}
-              placeholder="Nom du test..." style={{ padding: '0.4rem 0.7rem', border: '1.5px solid #e5e7eb', borderRadius: 8, fontSize: '0.85rem', outline: 'none', width: 140 }} />
-            <input value={newTypeUnite} onChange={e => setNewTypeUnite(e.target.value)}
-              placeholder="Unité (kg, s, m…)" style={{ padding: '0.4rem 0.7rem', border: '1.5px solid #e5e7eb', borderRadius: 8, fontSize: '0.85rem', outline: 'none', width: 130 }} />
-            <button onClick={addType} style={S.btnSm}>OK</button>
-            <button onClick={() => setShowAddType(false)} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer' }}>✕</button>
-          </div>
-        ) : (
-          <button onClick={() => setShowAddType(true)} style={S.addTypeBtn}>+ Nouveau test</button>
+        {!typeForm && <button onClick={() => setTypeForm({ nom: '', unite: '', plus_bas_mieux: false })} style={S.addTypeBtn}>+ Nouveau test</button>}
+        {!typeForm && selectedType && (
+          <button onClick={() => setTypeForm({ id: selectedType.id, nom: selectedType.nom, unite: selectedType.unite || '', plus_bas_mieux: !!selectedType.plus_bas_mieux })} style={S.lien}>
+            <Icon name="edit" size={14} /> Modifier ce test
+          </button>
         )}
       </div>
+
+      {typeForm && (
+        <form style={S.card} onSubmit={e => { e.preventDefault(); enregistrerType() }}>
+          <p style={{ ...S.cardLabel, marginBottom: '1rem' }}>{typeForm.id ? 'Modifier le test' : 'Nouveau test'}</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+            <div>
+              <label style={labelStyle} htmlFor="test-nom">Nom</label>
+              <input id="test-nom" autoFocus value={typeForm.nom} onChange={e => setTypeForm(f => ({ ...f, nom: e.target.value }))} placeholder="Sprint 20 m" style={inputStyle} />
+            </div>
+            <div>
+              <label style={labelStyle} htmlFor="test-unite">Unité</label>
+              <input id="test-unite" value={typeForm.unite} onChange={e => setTypeForm(f => ({ ...f, unite: e.target.value }))} placeholder="kg, s, m…" style={inputStyle} />
+            </div>
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, fontSize: '0.875rem', color: '#374151', cursor: 'pointer' }}>
+            <input type="checkbox" checked={typeForm.plus_bas_mieux} onChange={e => setTypeForm(f => ({ ...f, plus_bas_mieux: e.target.checked }))} style={{ width: 18, height: 18, accentColor: '#333333' }} />
+            Le plus petit résultat est le meilleur (temps, sprint)
+          </label>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button type="submit" disabled={saving} style={{ ...S.btnSm, minHeight: 40 }}>{saving ? 'Enregistrement…' : typeForm.id ? 'Enregistrer' : 'Créer le test'}</button>
+            <button type="button" onClick={() => setTypeForm(null)} style={{ ...S.lien, minHeight: 40 }}>Annuler</button>
+            {typeForm.id && <button type="button" onClick={() => deleteType(selectedType)} style={{ ...S.lien, minHeight: 40, color: '#dc2626', marginLeft: 'auto' }}><Icon name="trash" size={14} /> Supprimer ce test</button>}
+          </div>
+        </form>
+      )}
 
       {!selectedType ? (
         <div style={S.emptyCard}>Crée un type de test pour commencer.</div>
@@ -144,20 +190,20 @@ export default function Tests() {
           {/* Formulaire ajout résultat */}
           <div style={S.card}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: showAddResult ? '1rem' : 0 }}>
-              <p style={S.cardLabel}>Ajouter un résultat</p>
-              <button onClick={() => setShowAddResult(v => !v)} style={S.btnSm}>
-                {showAddResult ? '✕ Annuler' : '+ Ajouter'}
+              <p style={S.cardLabel}>{newResult.id ? 'Modifier le résultat' : 'Ajouter un résultat'}</p>
+              <button onClick={() => { setNewResult(resultatVide()); setShowAddResult(v => !v) }} style={S.btnSm}>
+                {showAddResult ? 'Annuler' : '+ Ajouter'}
               </button>
             </div>
             {showAddResult && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
                 <div>
                   <label style={labelStyle}>Client</label>
                   <ClientPicker value={newResult.client_id} onChange={id => setNewResult(v => ({ ...v, client_id: id }))} placeholder="Sélectionner…" />
                 </div>
                 <div>
                   <label style={labelStyle}>Valeur {selectedType.unite ? `(${selectedType.unite})` : ''}</label>
-                  <input type="number" step="0.01" value={newResult.valeur} onChange={e => setNewResult(v => ({ ...v, valeur: e.target.value }))} placeholder="0" style={inputStyle} />
+                  <input inputMode="decimal" value={newResult.valeur} onChange={e => setNewResult(v => ({ ...v, valeur: e.target.value }))} placeholder="0" style={inputStyle} />
                 </div>
                 <div>
                   <label style={labelStyle}>Date</label>
@@ -168,23 +214,32 @@ export default function Tests() {
                   <input value={newResult.notes} onChange={e => setNewResult(v => ({ ...v, notes: e.target.value }))} placeholder="Optionnel" style={inputStyle} />
                 </div>
                 <div style={{ gridColumn: '1/-1' }}>
-                  <button onClick={addResult} style={S.btnPrimary}>Enregistrer</button>
+                  <button onClick={saveResult} disabled={saving} style={S.btnPrimary}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
                 </div>
               </div>
             )}
           </div>
 
+          {resultats.length > 0 && (
+            <div style={{ maxWidth: 320, marginBottom: '1.25rem' }}>
+              <ClientPicker value={filtreClient} onChange={setFiltreClient} allowClear />
+            </div>
+          )}
+
           {/* Graphique évolution */}
-          {graphData.length >= 2 && (
+          {graphData.length >= 2 && clientNames.length > MAX_COURBES && (
+            <div style={{ ...S.card, color: '#6b7280', fontSize: '0.875rem' }}>Choisis un client ci-dessus pour voir son évolution.</div>
+          )}
+          {graphData.length >= 2 && clientNames.length <= MAX_COURBES && (
             <div style={S.card}>
               <p style={S.cardLabel}>Évolution</p>
               <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={graphData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} unit={selectedType.unite ? ` ${selectedType.unite}` : ''} />
-                  <Tooltip contentStyle={{ borderRadius: 10, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', fontSize: '0.8rem' }} />
-                  <Legend wrapperStyle={{ fontSize: '0.72rem' }} />
+                  <XAxis dataKey="date" tickFormatter={dateCourte} tick={{ fontSize: 12, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                  <YAxis tickFormatter={nombre} domain={['auto', 'auto']} reversed={!!selectedType.plus_bas_mieux} width={70} tick={{ fontSize: 12, fill: '#6b7280' }} axisLine={false} tickLine={false} unit={selectedType.unite ? ` ${selectedType.unite}` : ''} />
+                  <Tooltip labelFormatter={dateCourte} formatter={v => `${nombre(v)}${selectedType.unite ? ` ${selectedType.unite}` : ''}`} contentStyle={{ borderRadius: 10, border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', fontSize: '0.8rem' }} />
+                  <Legend wrapperStyle={{ fontSize: '0.75rem' }} />
                   {clientNames.map((name, i) => (
                     <Line key={name} type="monotone" dataKey={name} stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
                   ))}
@@ -195,11 +250,11 @@ export default function Tests() {
 
           {/* Liste des résultats */}
           <div style={S.listCard}>
-            <p style={S.listHeader}>RÉSULTATS · {resultats.length}</p>
-            {resultats.length === 0 ? (
-              <p style={{ color: '#6b7280', padding: '1.5rem', textAlign: 'center' }}>Aucun résultat pour ce test.</p>
+            <p style={S.listHeader}>RÉSULTATS · {visibles.length}</p>
+            {visibles.length === 0 ? (
+              <p style={{ color: '#6b7280', padding: '1.5rem', textAlign: 'center' }}>{filtreClient ? 'Aucun résultat pour ce client.' : 'Aucun résultat pour ce test.'}</p>
             ) : (
-              [...resultats].reverse().map((r, i) => (
+              [...visibles].reverse().map((r, i) => (
                 <div key={r.id} style={{ ...S.listRow, borderTop: i > 0 ? '1px solid #f3f4f6' : 'none' }}>
                   <div>
                     <p style={S.clientName}>{r.clients?.prenom} {r.clients?.nom}</p>
@@ -210,10 +265,11 @@ export default function Tests() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <span style={S.valeur}>
-                      {r.valeur}
-                      {selectedType.unite && <span style={{ fontSize: '0.72rem', color: '#6b7280', marginLeft: 2 }}>{selectedType.unite}</span>}
+                      {nombre(r.valeur)}
+                      {selectedType.unite && <span style={{ fontSize: '0.75rem', color: '#6b7280', marginLeft: 4 }}>{selectedType.unite}</span>}
                     </span>
-                    <button onClick={() => deleteResult(r.id)} style={S.deleteBtn}>✕</button>
+                    <button onClick={() => modifierResult(r)} style={S.deleteBtn} title="Modifier" aria-label="Modifier"><Icon name="edit" size={16} /></button>
+                    <button onClick={() => deleteResult(r)} style={{ ...S.deleteBtn, color: '#dc2626', marginLeft: -8 }} title="Supprimer" aria-label="Supprimer"><Icon name="trash" size={16} /></button>
                   </div>
                 </div>
               ))
@@ -233,9 +289,9 @@ const S = {
   typeTab:     { padding: '0.45rem 1rem', borderRadius: '999px', border: 'none', fontWeight: '700', fontSize: '0.82rem', cursor: 'pointer' },
   addTypeBtn:  { padding: '0.45rem 1rem', borderRadius: '999px', border: '1.5px dashed #d1d5db', background: 'white', color: '#6b7280', fontWeight: '600', fontSize: '0.82rem', cursor: 'pointer' },
   card:        { background: 'white', borderRadius: 16, padding: '1.25rem', marginBottom: '1.25rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' },
-  cardLabel:   { fontSize: '0.72rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
+  cardLabel:   { fontSize: '0.75rem', fontWeight: '700', color: '#374151', textTransform: 'uppercase', letterSpacing: '0.08em', margin: 0 },
   listCard:    { background: 'white', borderRadius: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', overflow: 'hidden' },
-  listHeader:  { fontSize: '0.7rem', fontWeight: '700', color: '#6b7280', letterSpacing: '0.1em', padding: '1rem 1.5rem 0.5rem', margin: 0 },
+  listHeader:  { fontSize: '0.75rem', fontWeight: '700', color: '#6b7280', letterSpacing: '0.1em', padding: '1rem 1.5rem 0.5rem', margin: 0 },
   listRow:     { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.875rem 1.5rem' },
   clientName:  { fontWeight: '700', fontSize: '0.9rem', color: '#333333', margin: '0 0 0.1rem' },
   clientSub:   { fontSize: '0.78rem', color: '#6b7280', margin: 0 },
@@ -243,5 +299,6 @@ const S = {
   emptyCard:   { background: 'white', borderRadius: 16, padding: '2rem', textAlign: 'center', color: '#6b7280', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' },
   btnPrimary:  { background: '#333333', color: '#e4f816', border: 'none', borderRadius: 10, padding: '0.7rem', width: '100%', fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer' },
   btnSm:       { background: '#333333', color: '#e4f816', border: 'none', borderRadius: 8, padding: '0.35rem 0.85rem', fontWeight: '700', fontSize: '0.78rem', cursor: 'pointer' },
-  deleteBtn:   { background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '1rem', padding: '0.2rem' },
+  deleteBtn:   { background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', width: 36, height: 36, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
+  lien:        { background: 'none', border: 'none', color: '#374151', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0.45rem 0.5rem' },
 }

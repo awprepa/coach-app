@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import BibliothequeExercices from './BibliothequeExercices'
 import EchauffementsTemplates from './EchauffementsTemplates'
@@ -13,25 +13,20 @@ const TABS = [
   { key: 'exercices',      label: 'Exercices' },
   { key: 'echauffements',  label: 'Échauffements' },
   { key: 'modeles',        label: 'Modèles de séances' },
-  { key: 'cycles',         label: 'Templates de cycles' },
+  { key: 'cycles',         label: 'Modèles de cycles' },
   { key: 'schemas',        label: 'Schémas' },
   { key: 'anatomie',       label: 'Anatomie' },
   { key: 'sciences',       label: 'Sciences' },
 ]
 
 export default function Bibliotheque() {
-  const [searchParams] = useSearchParams()
-  const [tab, setTab] = useState(() => {
-    const t = searchParams.get('tab')
-    return TABS.some(x => x.key === t) ? t : 'exercices'
-  })
+  const [searchParams, setSearchParams] = useSearchParams()
+  // L'onglet est dans l'adresse : retour et rechargement ramènent au même endroit
+  const t = searchParams.get('tab')
+  const tab = TABS.some(x => x.key === t) ? t : 'exercices'
+  const setTab = cle => setSearchParams({ tab: cle })
 
   const [exercice3D, setExercice3D] = useState(null)
-
-  useEffect(() => {
-    const t = searchParams.get('tab')
-    if (t && TABS.some(x => x.key === t)) setTab(t)
-  }, [searchParams])
 
   return (
     <div style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>

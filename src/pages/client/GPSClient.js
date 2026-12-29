@@ -107,7 +107,7 @@ export default function GPSClient() {
 
   // For each rapport, find the client's ligne (periode_num === 0) and compute group avg
   const sessions = rapports.map(r => {
-    const totals = (r.lignes || []).filter(l => l.periode_num === 0)
+    const totals = (r.lignes || []).filter(l => l.periode_num === 0 && !l.doublon)
     const moi = totals.find(l =>
       l.client_id === clientId ||
       (joueurKey && l.joueur?.trim().toUpperCase() === joueurKey?.trim().toUpperCase())

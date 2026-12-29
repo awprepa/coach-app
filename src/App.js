@@ -533,7 +533,7 @@ function OfflineBanner() {
 
     const onOffline = async () => {
       const n = await pendingCount()
-      show(`Hors ligne${n > 0 ? ` — ${n} action${n > 1 ? 's' : ''} en attente` : ''}`)
+      show(`Hors ligne${n > 0 ? ` : ${n} action${n > 1 ? 's' : ''} en attente` : ''}`)
     }
     const onOnline  = () => {
       // supabase.js lance le flush+sync et dispatche aw:synced quand c'est fini
@@ -541,10 +541,10 @@ function OfflineBanner() {
     }
     const onSynced  = () => show(null)
     const onQueue   = async () => {
-      if (!navigator.onLine) {
-        const n = await pendingCount()
-        setMsg(`Hors ligne${n > 0 ? ` — ${n} action${n > 1 ? 's' : ''} en attente` : ''}`)
-      }
+      const n = await pendingCount()
+      const suite = n > 0 ? ` : ${n} action${n > 1 ? 's' : ''} en attente` : ''
+      if (!navigator.onLine) setMsg(`Hors ligne${suite}`)
+      else setMsg(prev => prev?.startsWith('Synchronisation') ? prev : n > 0 ? `Connexion instable${suite}` : null)
     }
 
     window.addEventListener('offline',          onOffline)
@@ -587,6 +587,15 @@ function OfflineBanner() {
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
     }}>
       {msg}
+    </div>
+  )
+}
+
+function PageIntrouvable() {
+  return (
+    <div style={{ minHeight: '100vh', background: '#f5f5f5', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
+      <p style={{ margin: 0, fontSize: '1.125rem', fontWeight: 700, color: '#1a1a1a' }}>Cette page n’existe pas ou plus.</p>
+      <a href="/" style={{ background: '#333333', color: '#fff', borderRadius: 10, padding: '0.8rem 1.3rem', fontWeight: 700, fontSize: '0.875rem', textDecoration: 'none' }}>Retour à l’accueil</a>
     </div>
   )
 }
@@ -700,6 +709,7 @@ function App() {
               <Route path="/nutrition/:clientId"             element={<WithNav><NutritionPlansCoach /></WithNav>} />
               <Route path="/nutrition/plan/:planId"          element={<WithNav><NutritionPlanEditor /></WithNav>} />
               <Route path="/nutrition/vue/:planId"           element={<WithNav><NutritionPlanVue /></WithNav>} />
+              <Route path="*" element={<PageIntrouvable />} />
             </Routes>
             <OngletsClient />
           </Suspense>

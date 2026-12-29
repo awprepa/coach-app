@@ -261,15 +261,30 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
 
   function patch(next) { onChange({ ...schema, ...next }) }
 
+  // Ce que « Annuler » remet en place
+  const etat = () => ({ plots: schema.plots, arrows: schema.arrows, zones: schema.zones, surface: schema.surface, taille: schema.taille })
+  // Changer de surface change l'échelle : on redimensionne le dessin pour que
+  // les distances en mètres restent les mêmes.
+  function changerSurface(surface) {
+    if (surface === surfaceOf(schema)) return
+    pushHistory()
+    const s2 = mettreAEchelle(schema, echelleDe(surface) / echelleDe(surfaceOf(schema)))
+    const b = emprise(s2)
+    const besoin = b ? Math.max(b.x2 - b.x1, b.y2 - b.y1) : 0
+    const taille = surface === 'vierge' ? TAILLES_VIERGE.find(v => besoin + 9 * v / 100 <= v) ?? TAILLES_VIERGE[TAILLES_VIERGE.length - 1] : undefined
+    const s3 = recaler(s2, cadreDe({ ...schema, surface, taille }))
+    patch({ surface, taille, plots: s3.plots, arrows: s3.arrows, zones: s3.zones })
+  }
+
   function pushHistory() {
-    historyRef.current.push({ plots: schema.plots, arrows: schema.arrows, zones: schema.zones })
+    historyRef.current.push(etat())
     if (historyRef.current.length > 50) historyRef.current.shift()
     futureRef.current = []
     forceTick(t => t + 1)
   }
   function undo() {
     if (!historyRef.current.length) return
-    futureRef.current.push({ plots: schema.plots, arrows: schema.arrows, zones: schema.zones })
+    futureRef.current.push(etat())
     const prev = historyRef.current.pop()
     setSelection(null)
     patch(prev)
@@ -277,7 +292,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
   }
   function redo() {
     if (!futureRef.current.length) return
-    historyRef.current.push({ plots: schema.plots, arrows: schema.arrows, zones: schema.zones })
+    historyRef.current.push(etat())
     const next = futureRef.current.pop()
     setSelection(null)
     patch(next)
@@ -300,6 +315,8 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
 
   const onPointerDown = useCallback((ev) => {
     const target = ev.target.closest('[data-kind]')
+    // Le geste continue même si le curseur sort du dessin
+    try { svgRef.current.setPointerCapture(ev.pointerId) } catch { /* pointeur déjà relâché */ }
     const p = svgPoint(ev)
 
     // Exercice verrouillé : on déplace tout d'un seul coup
@@ -317,8 +334,16 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
         dragRef.current = { kind: 'arrow-end', id, end: target.getAttribute('data-end'), historyPushed: false }
         return
       }
+      if (kind === 'zone-coin') {
+        dragRef.current = { kind: 'zone-coin', id, historyPushed: false }
+        return
+      }
       setSelection({ type: kind, id })
 
+      if (kind === 'zone' && tool === 'select') {
+        dragRef.current = { kind: 'zone-move', id, x0: p.x, y0: p.y, base: schema.zones.find(z => z.id === id), historyPushed: false }
+        return
+      }
       if (kind === 'arrow' && tool === 'select') {
         dragRef.current = { kind: 'arrow-move', id, x0: p.x, y0: p.y, base: schema.arrows.find(x => x.id === id), historyPushed: false }
         return
@@ -403,6 +428,15 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
       const c1 = accrocher(schema, s1, e, b.id), c2 = accrocher(schema, s2, e, b.id)
       const [ox, oy] = c1 !== s1 ? [c1.x - s1.x, c1.y - s1.y] : c2 !== s2 ? [c2.x - s2.x, c2.y - s2.y] : [0, 0]
       patch({ arrows: schema.arrows.map(x => x.id === b.id ? { ...x, x1: s1.x + ox, y1: s1.y + oy, x2: s2.x + ox, y2: s2.y + oy } : x) })
+    } else if (dragRef.current && ['zone-move', 'zone-coin'].includes(dragRef.current.kind)) {
+      const d = dragRef.current
+      if (!d.historyPushed) {
+        if (d.kind === 'zone-move' && Math.hypot(p.x - d.x0, p.y - d.y0) < 0.5 * e) return // simple clic
+        pushHistory(); d.historyPushed = true
+      }
+      patch({ zones: schema.zones.map(z => z.id !== d.id ? z
+        : d.kind === 'zone-move' ? { ...z, x: d.base.x + p.x - d.x0, y: d.base.y + p.y - d.y0 }
+        : { ...z, w: Math.max(2 * e, p.x - z.x), h: Math.max(2 * e, p.y - z.y) }) })
     } else if (dragRef.current && dragRef.current.kind === 'zone-draft') {
       dragRef.current.x2 = p.x; dragRef.current.y2 = p.y
       forceTick(t => t + 1)
@@ -413,7 +447,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
   }, [schema, drawStart, e])
 
   const onPointerUp = useCallback((ev) => {
-    if (dragRef.current && ['plot-move', 'group-move', 'arrow-end', 'arrow-move'].includes(dragRef.current.kind)) {
+    if (dragRef.current && ['plot-move', 'group-move', 'arrow-end', 'arrow-move', 'zone-move', 'zone-coin'].includes(dragRef.current.kind)) {
       dragRef.current = null
       forceTick(t => t + 1)
     } else if (dragRef.current && dragRef.current.kind === 'zone-draft') {
@@ -429,7 +463,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
       dragRef.current = null
       forceTick(t => t + 1)
     } else if (drawStart) {
-      const target = ev.target.closest('[data-kind="plot"]')
+      const target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-kind="plot"]')
       const endPlot = target ? schema.plots.find(x => x.id === target.getAttribute('data-id')) : null
       const p = endPlot ? { x: endPlot.x, y: endPlot.y } : bout(drawStart, svgPoint(ev))
       const x2 = p.x, y2 = p.y
@@ -544,7 +578,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
         {entete}
         <div style={S.pills}>
           {Object.entries(SURFACES).map(([key, label]) => (
-            <button key={key} onClick={() => patch({ surface: key })} style={{ ...S.pill, ...(surfaceOf(schema) === key ? S.pillOn : {}) }}>{label}</button>
+            <button key={key} onClick={() => changerSurface(key)} style={{ ...S.pill, ...(surfaceOf(schema) === key ? S.pillOn : {}) }}>{label}</button>
           ))}
         </div>
         {surfaceOf(schema) === 'vierge' && (
@@ -603,8 +637,8 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
         <div style={S.canvasWrap}>
           <svg
             ref={svgRef} viewBox={`${x0} ${y0} ${t} ${t}`} width="100%" height="100%"
-            style={{ display: 'block', cursor: groupe ? 'move' : tool === 'arrow' ? 'crosshair' : tool === 'zone' ? 'crosshair' : 'default' }}
-            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+            style={{ display: 'block', touchAction: 'none', cursor: groupe ? 'move' : tool === 'arrow' ? 'crosshair' : tool === 'zone' ? 'crosshair' : 'default' }}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => { dragRef.current = null; setDrawStart(null) }}
           >
             <defs dangerouslySetInnerHTML={{ __html: surfaceDefs(e) + markerDefs([...schema.arrows.map(a => a.color), arrowColor]) }} />
             <rect data-bg="1" x={x0} y={y0} width={t} height={t} fill={fondUrl(surfaceOf(schema), e)} />
@@ -615,7 +649,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
               return (
                 <rect key={z.id} data-id={z.id} data-kind="zone" x={z.x} y={z.y} width={z.w} height={z.h}
                   fill={z.color} fillOpacity={0.22} stroke={isSel ? '#ffffff' : z.color} strokeWidth={(isSel ? 1 : 0.6) * e}
-                  style={{ cursor: 'pointer' }} />
+                  style={{ cursor: tool === 'select' ? 'move' : 'pointer' }} />
               )
             })}
 
@@ -647,6 +681,14 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
                 <circle cx={hx} cy={hy} r={0.95 * e} fill="#ffffff" stroke="#333333" strokeWidth={0.4 * e} />
               </g>
             ))}
+
+            {/* Coin de la zone sélectionnée : à faire glisser pour changer sa taille */}
+            {selectedZone && !groupe && tool === 'select' && (
+              <g data-kind="zone-coin" data-id={selectedZone.id} style={{ cursor: 'nwse-resize' }}>
+                <circle cx={selectedZone.x + selectedZone.w} cy={selectedZone.y + selectedZone.h} r={2.4 * e} fill="transparent" />
+                <circle cx={selectedZone.x + selectedZone.w} cy={selectedZone.y + selectedZone.h} r={0.95 * e} fill="#ffffff" stroke="#333333" strokeWidth={0.4 * e} />
+              </g>
+            )}
 
             {dragRef.current?.kind === 'plot-move' && dragRef.current.guides && (
               <g pointerEvents="none">
@@ -712,6 +754,7 @@ export default function SchemaTerrainEditor({ value, onChange, vmiJoueur, hauteu
           )}
           {selectedZone && (
             <>
+              <p style={S.hint}>Fais glisser la zone pour la déplacer, ou son rond blanc pour changer sa taille.</p>
               <label style={S.fieldLabel}>Couleur</label>
               <ColorChoice grande value={selectedZone.color} onPick={c => { pushHistory(); patch({ zones: schema.zones.map(z => z.id === selectedZone.id ? { ...z, color: c } : z) }) }} />
               <button onClick={deleteSelected} style={S.btnDelete}>Supprimer la zone</button>

@@ -4,7 +4,11 @@ import { supabase } from '../supabase'
 import ImportExcel from './ImportExcel'
 import { sendNotif } from '../notifs'
 import Icon from '../components/Icon'
-import { copierSeanceModele, enregistrerModele } from '../utils/cyclesModeles'
+import { copierSeanceModele, enregistrerModele, lireSeancesProgramme } from '../utils/cyclesModeles'
+import { confirmer, informer, prevenir } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+
+const DUREES = Array.from({ length: 20 }, (_, i) => i + 1) // semaines
 
 export default function Programme() {
   const { id } = useParams()
@@ -49,47 +53,41 @@ export default function Programme() {
     else setSeances(data)
   }
 
+  const ordreSuivant = () => Math.max(0, ...seances.map(s => s.ordre || 0)) + 1
+
   async function ajouterSeance(e, type) {
     e.preventDefault()
     const nom = nouvelleSeance[type].trim()
     if (!nom) return
     const { data, error } = await supabase
-      .from('seances').insert([{ programme_id: id, nom, ordre: seances.length + 1, type }]).select().single()
-    if (error) { alert(error.message); return }
-    setSeances([...seances, data])
+      .from('seances').insert([{ programme_id: id, nom, ordre: ordreSuivant(), type }]).select().single()
+    if (error) { pasEnregistre(error, "La séance n'a pas été ajoutée."); return }
+    setSeances(prev => [...prev, data])
     setNouvelleSeance(n => ({ ...n, [type]: '' }))
-    // Notifier le client (sans objet pour un brouillon bibliothèque, sans client)
-    if (!programme.client_id) return
-    try {
-      const { data: clientData } = await supabase
-        .from('clients')
-        .select('user_id, prenom')
-        .eq('id', programme.client_id)
-        .single()
-      if (clientData?.user_id) {
-        const result = await sendNotif(clientData.user_id, {
-          titre: `Nouvelle séance : ${nom}`,
-          corps: `Ton coach a ajouté une séance à ton programme ${programme.nom}`,
-          type: 'seance',
-          lien: '/client/mon-programme',
-        })
-        if (result?.ok) {
-          showToast('Notification envoyée au client ✓', true)
-        } else {
-          showToast(`Notif non envoyée : ${result?.reason || 'erreur'}`, false)
-        }
-      } else {
-        showToast('Le client doit ouvrir l\'app une fois pour activer les notifs', false)
-      }
-    } catch (e) {
-      console.error('[Programme] sendNotif error:', e)
-    }
+  }
+
+  // Un seul message quand le cycle est prêt, au lieu d'un à chaque séance ajoutée
+  async function prevenirClient() {
+    if (!await confirmer(`Envoyer une notification à ${programme.clients?.prenom || 'ton client'} pour dire que « ${programme.nom} » est prêt ?`, { action: 'Envoyer' })) return
+    const { data, error } = await supabase.from('clients').select('user_id').eq('id', programme.client_id).single()
+    if (error) { pasEnregistre(error, "La notification n'est pas partie."); return }
+    if (!data?.user_id) { showToast("Pas de notification possible : ce client n'a pas encore ouvert l'appli", false); return }
+    const resultat = await sendNotif(data.user_id, {
+      titre: 'Ton programme est prêt',
+      corps: `${programme.nom} : ${seances.length} séance${seances.length > 1 ? 's' : ''} t'attend${seances.length > 1 ? 'ent' : ''}`,
+      type: 'seance',
+      lien: '/client/mon-programme',
+    }).catch(() => null)
+    if (resultat?.ok) showToast('Notification envoyée', true)
+    else showToast("La notification n'est pas partie. Ton client n'a peut-être pas activé les notifications.", false)
   }
 
   async function sauvegarderSeance(seanceId) {
-    const { error } = await supabase.from('seances').update({ nom: nomEdition }).eq('id', seanceId)
-    if (error) alert(error.message)
-    else { setSeances(seances.map(s => s.id === seanceId ? { ...s, nom: nomEdition } : s)); setEnEdition(null) }
+    const nom = nomEdition.trim()
+    if (!nom) { prevenir('Donne un nom à la séance.'); return }
+    if (!await ecrire(supabase.from('seances').update({ nom }).eq('id', seanceId))) return
+    setSeances(prev => prev.map(s => s.id === seanceId ? { ...s, nom } : s))
+    setEnEdition(null)
   }
 
   // Échange la séance avec sa voisine de la même colonne (musculation ou
@@ -105,23 +103,46 @@ export default function Programme() {
     // Persiste en base (seulement les séances dont l'ordre a changé)
     for (let i = 0; i < renum.length; i++) {
       if (seances[i]?.id !== renum[i].id || seances[i]?.ordre !== renum[i].ordre) {
-        await supabase.from('seances').update({ ordre: renum[i].ordre }).eq('id', renum[i].id)
+        if (!await ecrire(supabase.from('seances').update({ ordre: renum[i].ordre }).eq('id', renum[i].id), "L'ordre des séances n'a pas été enregistré.")) { fetchSeances(); return }
       }
     }
   }
 
-  async function supprimerSeance(seanceId) {
-    if (!window.confirm('Supprimer cette séance et tous ses exercices ?')) return
-    const { error } = await supabase.from('seances').delete().eq('id', seanceId)
-    if (error) alert(error.message)
-    else setSeances(seances.filter(s => s.id !== seanceId))
+  async function supprimerSeance(seance) {
+    if (!await confirmer(`Supprimer « ${seance.nom} » et tous ses exercices ?\n\nLes charges, les séries et les notes de l'athlète pour cette séance seront supprimées aussi.`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('seances').delete().eq('id', seance.id), "La séance n'a pas été supprimée.")) return
+    setSeances(prev => prev.filter(s => s.id !== seance.id))
+  }
+
+  // Copie complète de la séance (sans ce que l'athlète a rempli), à la fin du cycle
+  const [copieEnCours, setCopieEnCours] = useState(false)
+  async function copierSeance(lire) {
+    if (copieEnCours) return false
+    setCopieEnCours(true)
+    try {
+      const copie = await copierSeanceModele(id, await lire(), ordreSuivant())
+      await fetchSeances()
+      return copie
+    } catch (e) {
+      pasEnregistre(e, "La séance n'a pas été ajoutée.")
+      return false
+    } finally { setCopieEnCours(false) }
+  }
+  async function dupliquerSeance(seance) {
+    const copie = await copierSeance(async () => {
+      const s = (await lireSeancesProgramme(id)).find(x => x.id === seance.id)
+      return { ...s, nom: `${s.nom} (copie)` }
+    })
+    if (copie) showToast(`« ${seance.nom} » dupliquée`, true)
   }
 
   async function sauvegarderProgramme() {
-    const semaines   = formProgramme.semaines
+    const nom = formProgramme.nom.trim()
+    if (!nom) { prevenir('Donne un nom au cycle.'); return }
+    const semaines   = Number(formProgramme.semaines)
     const dateDebut  = formProgramme.date_debut || null
-    const { error } = await supabase.from('programmes').update({ nom: formProgramme.nom, semaines, date_debut: dateDebut }).eq('id', id)
-    if (error) { alert(error.message); return }
+    const { error } = await supabase.from('programmes').update({ nom, semaines, date_debut: dateDebut }).eq('id', id)
+    if (error) { pasEnregistre(error); return }
 
     // Programme de groupe (le « modèle ») → aligner toutes les copies des membres
     // sur la même durée et la même date de début, pour que tout le monde commence
@@ -132,63 +153,33 @@ export default function Programme() {
         .update({ semaines, date_debut: dateDebut })
         .eq('template_id', id)
         .select('id')
-      if (ce) alert("Le programme est enregistré, mais les copies des membres n'ont pas pu être mises à jour : " + ce.message)
-      else if (copies?.length) alert(`Programme enregistré. ${copies.length} membre${copies.length > 1 ? 's' : ''} réaligné${copies.length > 1 ? 's' : ''} sur la même période.`)
+      if (ce) pasEnregistre(ce, "Le programme est enregistré, mais les copies des membres n'ont pas pu être mises à jour.")
+      else if (copies?.length) informer(`Programme enregistré. ${copies.length} membre${copies.length > 1 ? 's' : ''} réaligné${copies.length > 1 ? 's' : ''} sur la même période.`)
     }
 
-    setProgramme({ ...programme, ...formProgramme })
+    setProgramme({ ...programme, ...formProgramme, nom, semaines, date_debut: dateDebut })
     setEditProgramme(false)
   }
 
   async function ouvrirTemplates() {
     if (templates.length === 0) {
-      const { data } = await supabase.from('seance_templates').select('*').order('created_at', { ascending: false })
+      const { data, error } = await supabase.from('seance_templates').select('*').order('created_at', { ascending: false })
+      if (error) { pasEnregistre(error, "Les modèles de séance n'ont pas pu être chargés."); return }
       setTemplates(data || [])
     }
     setShowTemplates(true)
   }
 
   async function chargerTemplate(template) {
-    let newSeance
-    try {
-      newSeance = await copierSeanceModele(id, template, seances.length + 1)
-    } catch (e) { alert(`La séance n'a pas été ajoutée : ${e.message}`); return }
-    setSeances(prev => [...prev, newSeance])
-    setShowTemplates(false)
-  }
-
-  async function testerPushClient() {
-    try {
-      const { data: clientData } = await supabase
-        .from('clients').select('user_id, prenom').eq('id', programme.client_id).single()
-
-      if (!clientData?.user_id) {
-        showToast('clients.user_id est null — le client doit ouvrir l\'app une fois', false)
-        return
-      }
-
-      // Envoyer directement (la Edge Function vérifie la subscription côté serveur avec service_role)
-      showToast('Envoi en cours…', true)
-      const result = await sendNotif(clientData.user_id, {
-        titre: 'Test push',
-        corps: 'Si tu vois cette notification sur ton téléphone, les push fonctionnent !',
-        type: 'info',
-        lien: '/client/notifications',
-      })
-      if (result?.ok) showToast('✓ Notif envoyée — vérifie le téléphone', true)
-      else showToast(`Échec : ${result?.reason}`, false)
-    } catch (e) {
-      showToast(`Erreur : ${e.message}`, false)
-    }
+    if (await copierSeance(async () => template)) setShowTemplates(false)
   }
 
   async function supprimerProgramme() {
-    if (!window.confirm('Supprimer ce cycle et toutes ses séances ?')) return
-    const { error } = await supabase.from('programmes').delete().eq('id', id)
-    if (error) alert(error.message)
-    else if (programme.groupe_id) navigate(`/groupe/${programme.groupe_id}`)
+    if (!await confirmer(`Supprimer « ${programme.nom} » et toutes ses séances ?\n\nTout ce que l'athlète a rempli dans ce cycle (charges, séries, notes) sera supprimé aussi.`, { action: 'Supprimer le cycle', danger: true })) return
+    if (!await ecrire(supabase.from('programmes').delete().eq('id', id), "Le cycle n'a pas été supprimé.")) return
+    if (programme.groupe_id) navigate(`/groupe/${programme.groupe_id}`)
     else if (programme.client_id) navigate(`/client/${programme.client_id}`)
-    else navigate('/bibliotheque')
+    else navigate('/bibliotheque?tab=cycles')
   }
 
   async function sauvegarderCommeTemplate() {
@@ -209,7 +200,7 @@ export default function Programme() {
       }
 
       setShowSaveTemplate(false)
-      showToast(`Template "${templateForm.nom}" enregistré ✓`, true)
+      showToast(`Modèle « ${templateForm.nom} » enregistré`, true)
     } catch (e) {
       showToast(`Erreur : ${e.message}`, false)
     }
@@ -232,7 +223,7 @@ export default function Programme() {
       ])
       if (error) throw error
 
-      if (!auto) showToast('Enregistré dans la bibliothèque ✓', true)
+      if (!auto) showToast('Enregistré dans la bibliothèque', true)
     } catch (e) {
       if (!auto) showToast(`Erreur : ${e.message}`, false)
       else console.warn('[bibliotheque] synchronisation auto échouée :', e)
@@ -292,7 +283,7 @@ export default function Programme() {
         <button onClick={async () => {
           if (programme.bibliotheque_template_id) {
             await sauvegarderDansBibliotheque(true)
-            navigate('/bibliotheque')
+            navigate('/bibliotheque?tab=cycles')
           }
           else if (programme.groupe_id && !programme.template_id) navigate(`/groupe/${programme.groupe_id}`)
           else if (programme.template_id) navigate(`/groupe/${programme.groupe_id}`)
@@ -301,8 +292,8 @@ export default function Programme() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M15 18l-6-6 6-6" /></svg>
           Retour
         </button>
-        {programme.client_id && (
-          <button onClick={testerPushClient} style={styles.btnGhost}>Test push</button>
+        {programme.client_id && seances.length > 0 && (
+          <button onClick={prevenirClient} style={styles.btnGhost}>Prévenir le client</button>
         )}
       </div>
 
@@ -329,12 +320,12 @@ export default function Programme() {
             <div>
               <label style={styles.label}>Semaines</label>
               <select value={formProgramme.semaines} onChange={e => setFormProgramme({ ...formProgramme, semaines: e.target.value })} style={styles.select}>
-                {[2,3,4,5,6,7,8,10,12].map(n => <option key={n} value={n}>{n} semaines</option>)}
+                {DUREES.map(n => <option key={n} value={n}>{n} semaine{n > 1 ? 's' : ''}</option>)}
               </select>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '0.75rem' }}>
-            <button onClick={() => setEditProgramme(false)} style={styles.btnSecondary}>Annuler</button>
+            <button onClick={() => { setFormProgramme({ nom: programme.nom, semaines: programme.semaines, date_debut: programme.date_debut || '', description: formProgramme.description }); setEditProgramme(false) }} style={styles.btnSecondary}>Annuler</button>
             <button onClick={sauvegarderProgramme} style={styles.btnPrimary}>Sauvegarder</button>
           </div>
         </div>
@@ -377,6 +368,12 @@ export default function Programme() {
               )}
             </div>
           </div>
+
+          {programme.groupe_id && !programme.template_id && !programme.bibliotheque_template_id && (
+            <p style={{ margin: '0.75rem 0 0', fontSize: '0.8125rem', color: '#6b7280', lineHeight: 1.5 }}>
+              Les joueurs gardent leur copie : après une modification des séances, clique sur « Propager » dans la fiche du groupe pour la leur envoyer.
+            </p>
+          )}
 
           {/* Enregistrer comme template */}
           {!programme.bibliotheque_template_id && showSaveTemplate && (
@@ -489,7 +486,8 @@ export default function Programme() {
                             </span>
                           </div>
                           <button onClick={() => { setEnEdition(seance.id); setNomEdition(seance.nom) }} style={styles.iconBtn} aria-label="Renommer"><Icon name="edit" size={16} /></button>
-                          <button onClick={() => supprimerSeance(seance.id)} style={styles.iconBtn} aria-label="Supprimer"><Icon name="trash" size={16} /></button>
+                          <button onClick={() => dupliquerSeance(seance)} disabled={copieEnCours} style={styles.iconBtn} aria-label="Dupliquer" title="Dupliquer"><Icon name="copy" size={16} /></button>
+                          <button onClick={() => supprimerSeance(seance)} style={styles.iconBtn} aria-label="Supprimer"><Icon name="trash" size={16} /></button>
                         </>
                       )}
                     </div>

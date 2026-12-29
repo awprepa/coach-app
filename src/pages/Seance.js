@@ -7,17 +7,17 @@ import { autoLinkBiblio } from '../utils/exerciceMatch'
 import ChoixBibliotheque from '../components/ChoixBibliotheque'
 import { searchFreeExDB } from '../utils/freeExerciseDB'
 import Icon from '../components/Icon'
-import { champsExercice, enregistrerModeleEnSortant } from '../utils/cyclesModeles'
+import { champsExercice, enregistrerModeleEnSortant, exerciceImporte, insererExercices } from '../utils/cyclesModeles'
+import { confirmer, demander, prevenir } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { sansAccent } from '../utils/texte'
+import { imageRefusee, youtubeId } from '../utils/media'
+import { lireEchauffementColle } from '../utils/echauffementColle'
+import { noterOrigine, origineDe } from '../utils/modeleEnEdition'
 
 const ICONE_FLAMME = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.5 1.5 1.5 2.5 3 2.5-1-2-1-4.5 0-7z"/></svg>
 
 function newId() { return Math.random().toString(36).slice(2) }
-function youtubeId(url) {
-  if (!url) return null
-  const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{11})/)
-  return m ? m[1] : null
-}
-
 /* ── WorkoutX GIF helpers (échauffement) ─────────────────────────────────── */
 function AuthGif({ url, apiKey, style, alt }) {
   const [src, setSrc] = useState(null)
@@ -81,6 +81,26 @@ function frToEnEchauff(nom) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim()
 }
 
+const CHAMPS_EXO = '*, charges(*), bibliotheque_exercices(image_url)'
+
+// Trie les exercices par code (A1 < A2 < B1 < B2 < …)
+function sortCodeKey(code) {
+  if (!code) return ['~', 9999]
+  const letter = (code.match(/^[A-Za-z]+/)?.[0] || '~').toUpperCase()
+  const num    = parseInt(code.match(/\d+/)?.[0] || '9999')
+  return [letter, num]
+}
+const trierParCode = liste => [...liste].sort((a, b) => {
+  const [al, an] = sortCodeKey(a.code)
+  const [bl, bn] = sortCodeKey(b.code)
+  if (al !== bl) return al < bl ? -1 : 1
+  return an - bn
+})
+const lettreBloc = code => code?.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || null
+// Séries : un nombre entier, ou rien. « 3-4 » était enregistré « 3 » sans le dire.
+const seriesInvalides = v => String(v ?? '').trim() !== '' && !/^\d+$/.test(String(v).trim())
+const alerteSeries = nom => prevenir(`Séries${nom ? ` de « ${nom} »` : ''} : écris un nombre entier, par exemple 4. Pour une fourchette (3 à 4), précise-la dans les reps ou dans la progression.`)
+
 export default function Seance() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -134,6 +154,8 @@ export default function Seance() {
   const [apercu, setApercu] = useState(null) // GIF / image de l'exercice choisi dans la zone d'ajout
   const [editNomSuggestions, setEditNomSuggestions] = useState([])
   const [templateSaved, setTemplateSaved] = useState(false)
+  const [savingTemplate, setSavingTemplate] = useState(false)
+  const [savingAll, setSavingAll] = useState(false)
   const [progSaved, setProgSaved] = useState({})   // { [exId]: true } flash feedback
   const [progDraft, setProgDraft] = useState(null)  // blocs en cours d'édition (inputs contrôlés)
   const [biblioFull, setBiblioFull] = useState([])  // toute la bibliothèque pour auto-matching
@@ -208,7 +230,7 @@ export default function Seance() {
   }
 
   async function fetchExercices() {
-    const { data, error } = await supabase.from('exercices').select('*, charges(*), bibliotheque_exercices(image_url)').eq('seance_id', id).order('ordre', { ascending: true })
+    const { data, error } = await supabase.from('exercices').select(CHAMPS_EXO).eq('seance_id', id).order('ordre', { ascending: true })
     if (error) console.error(error)
     else {
       // Garantir que chaque bloc de progression a un id unique
@@ -221,14 +243,7 @@ export default function Seance() {
         })),
       }))
       // Toujours trier par code au chargement (A1 < A2 < B1 < B2…)
-      const byCode = [...normalized].sort((a, b) => {
-        const letterA = (a.code?.match(/^[A-Za-z]+/)?.[0] || '~').toUpperCase()
-        const letterB = (b.code?.match(/^[A-Za-z]+/)?.[0] || '~').toUpperCase()
-        if (letterA !== letterB) return letterA < letterB ? -1 : 1
-        const numA = parseInt(a.code?.match(/\d+/)?.[0] || '9999')
-        const numB = parseInt(b.code?.match(/\d+/)?.[0] || '9999')
-        return numA - numB
-      })
+      const byCode = trierParCode(normalized)
       // Répercuter l'ordre corrigé en DB si nécessaire
       byCode.forEach(async (ex, i) => {
         if (ex.ordre !== i + 1) await supabase.from('exercices').update({ ordre: i + 1 }).eq('id', ex.id)
@@ -290,7 +305,6 @@ export default function Seance() {
   }
 
   // Recherche dans la bibliothèque déjà chargée (sans accents ni majuscules).
-  const sansAccent = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
   function chercherBiblio(query, n) {
     const q = sansAccent(query)
     if (!q) return []
@@ -312,10 +326,16 @@ export default function Seance() {
     setShowFullLibrary(false)
   }
 
+  const ajoutEnCours = useRef(false)
   async function ajouterExercice(e) {
     e.preventDefault()
-    if (!form.code.trim() || !form.nom.trim()) return
+    if (!form.code.trim() || !form.nom.trim() || ajoutEnCours.current) return
+    if (seriesInvalides(form.series)) { alerteSeries(); return }
+    ajoutEnCours.current = true
+    try { await ajouterLeFormulaire() } finally { ajoutEnCours.current = false }
+  }
 
+  async function ajouterLeFormulaire() {
     let bibliotheque_id = form.bibliotheque_id || null
 
     if (saveToLibrary && !form.bibliotheque_id) {
@@ -324,16 +344,18 @@ export default function Seance() {
         const ext = libraryImageFile.name.split('.').pop()
         const path = `${Date.now()}.${ext}`
         const { error: upErr } = await supabase.storage.from('exercices').upload(path, libraryImageFile)
-        if (!upErr) {
+        if (upErr) pasEnregistre(upErr, "L'image n'a pas été envoyée : la fiche est créée sans image.")
+        else {
           const { data: { publicUrl } } = supabase.storage.from('exercices').getPublicUrl(path)
           image_url = publicUrl
         }
       }
-      const { data: libData } = await supabase.from('bibliotheque_exercices')
+      const { data: libData, error: libErr } = await supabase.from('bibliotheque_exercices')
         .insert([{ nom: form.nom, image_url }]).select().single()
+      if (libErr) pasEnregistre(libErr, "L'exercice n'a pas été ajouté à la bibliothèque.")
       if (libData) {
         bibliotheque_id = libData.id
-        setBiblioFull(prev => [...prev, { id: libData.id, nom: libData.nom }].sort((a, b) => a.nom.localeCompare(b.nom)))
+        setBiblioFull(prev => [...prev, { id: libData.id, nom: libData.nom, image_url }].sort((a, b) => a.nom.localeCompare(b.nom)))
       }
     }
 
@@ -354,20 +376,10 @@ export default function Seance() {
       recuperation: form.recuperation, type_intensite: form.type_intensite,
       valeur_intensite: form.valeur_intensite, ordre: exercices.length + 1,
       bibliotheque_id, media_url: form.media_url || null,
-    }]).select().single()
-    if (error) alert(error.message)
+    }]).select(CHAMPS_EXO).single()
+    if (error) pasEnregistre(error, "L'exercice n'a pas été ajouté.")
     else {
-      const allExos = [...exercices, { ...data, charges: [] }]
-      const sorted = [...allExos].sort((a, b) => {
-        const [al, an] = sortCodeKey(a.code)
-        const [bl, bn] = sortCodeKey(b.code)
-        if (al !== bl) return al < bl ? -1 : 1
-        return an - bn
-      })
-      sorted.forEach(async (ex, i) => {
-        if (ex.ordre !== i + 1) await supabase.from('exercices').update({ ordre: i + 1 }).eq('id', ex.id)
-      })
-      setExercices(sorted.map((ex, i) => ({ ...ex, ordre: i + 1 })))
+      await ranger([...exercices, { ...data, charges: [] }])
       setCharges({ ...charges, [data.id]: {} })
       setForm({ code: '', nom: '', series: '', repetitions: '', tempo: '', recuperation: '', type_intensite: '', valeur_intensite: '', bibliotheque_id: null, media_url: '' })
       setBiblioSearch('')
@@ -379,39 +391,45 @@ export default function Seance() {
     }
   }
 
+  // Trie par code, enregistre les nouveaux rangs et met l'écran à jour
+  async function ranger(liste) {
+    const tries = trierParCode(liste)
+    setExercices(tries.map((ex, i) => ({ ...ex, ordre: i + 1 })))
+    const reponses = await Promise.all(tries.map((ex, i) => ex.ordre === i + 1 ? {} : supabase.from('exercices').update({ ordre: i + 1 }).eq('id', ex.id)))
+    const rate = reponses.find(x => x.error)
+    if (rate) pasEnregistre(rate.error, "L'ordre des exercices n'a pas été enregistré.")
+  }
+
   async function insertAIExercices({ exercices: aiExs }) {
-    let ordre = exercices.length + 1
-    const inserted = []
-    for (const ex of aiExs) {
-      const { data, error } = await supabase.from('exercices').insert([{
-        seance_id: id,
-        code: ex.code,
-        nom: ex.nom,
-        series: ex.series ? parseInt(ex.series) : null,
-        repetitions: String(ex.repetitions || ''),
-        tempo: ex.tempo || '',
-        recuperation: ex.recuperation || '',
-        type_intensite: ex.type_intensite || '',
-        valeur_intensite: String(ex.valeur_intensite || ''),
-        ordre,
-        bibliotheque_id: ex.bibliotheque_id || null,
-      }]).select().single()
-      if (!error && data) { inserted.push({ ...data, charges: [] }); ordre++ }
-    }
-    const allExos = [...exercices, ...inserted]
-    const sorted = [...allExos].sort((a, b) => {
-      const [al, an] = sortCodeKey(a.code)
-      const [bl, bn] = sortCodeKey(b.code)
-      if (al !== bl) return al < bl ? -1 : 1
-      return an - bn
-    })
-    sorted.forEach(async (ex, i) => {
-      if (ex.ordre !== i + 1) await supabase.from('exercices').update({ ordre: i + 1 }).eq('id', ex.id)
-    })
-    setExercices(sorted.map((ex, i) => ({ ...ex, ordre: i + 1 })))
-    const newCharges = { ...charges }
-    inserted.forEach(ex => { newCharges[ex.id] = {} })
-    setCharges(newCharges)
+    try {
+      await insererExercices(aiExs.map((ex, i) => ({ seance_id: id, ...exerciceImporte(ex, exercices.length + i) })))
+    } catch (e) { pasEnregistre(e, "Les exercices proposés n'ont pas été ajoutés."); return }
+    fetchExercices()
+  }
+
+  // Copie placée à la fin du même bloc (A1 → A3 si A2 existe), sans les charges
+  async function dupliquerExercice(ex) {
+    const lettre = lettreBloc(ex.code) || 'A'
+    const code = lettre + (Math.max(0, ...exercices.filter(e => lettreBloc(e.code) === lettre).map(e => parseInt(e.code.match(/\d+/)?.[0]) || 0)) + 1)
+    const { data, error } = await supabase.from('exercices')
+      .insert([{ seance_id: id, ...champsExercice(ex), code, ordre: exercices.length + 1 }]).select(CHAMPS_EXO).single()
+    if (error) { pasEnregistre(error, "L'exercice n'a pas été dupliqué."); return }
+    setCharges(c => ({ ...c, [data.id]: {} }))
+    await ranger([...exercices, data])
+    afficherNotif(`« ${ex.nom} » dupliqué en ${code}`)
+  }
+
+  // Monter ou descendre : les deux voisins échangent leur code (A1 ↔ A2)
+  async function deplacerExercice(idx, sens) {
+    const a = exercices[idx], b = exercices[idx + sens]
+    if (!a || !b) return
+    const reponses = await Promise.all([[a, b], [b, a]].map(([x, y]) => supabase.from('exercices').update({ code: y.code, ordre: y.ordre }).eq('id', x.id)))
+    const rate = reponses.find(x => x.error)
+    if (rate) { pasEnregistre(rate.error); fetchExercices(); return }
+    const liste = [...exercices]
+    liste[idx] = { ...b, code: a.code, ordre: a.ordre }
+    liste[idx + sens] = { ...a, code: b.code, ordre: b.ordre }
+    setExercices(liste)
   }
 
   function startEditAll() {
@@ -434,129 +452,113 @@ export default function Seance() {
     setFormEditions(prev => ({ ...prev, [exId]: { ...prev[exId], [field]: val } }))
   }
 
-  // Trie les exercices par code (A1 < A2 < B1 < B2 < …)
-  function sortCodeKey(code) {
-    if (!code) return ['~', 9999]
-    const letter = (code.match(/^[A-Za-z]+/)?.[0] || '~').toUpperCase()
-    const num    = parseInt(code.match(/\d+/)?.[0] || '9999')
-    return [letter, num]
+  // Fiche de bibliothèque après un changement de nom : jamais celle de l'ancien exercice
+  async function lienPourNom(nom, ex) {
+    const memeNom = sansAccent(nom) === sansAccent(ex.nom)
+    if (memeNom && (ex.bibliotheque_id || editAllMode)) return ex.bibliotheque_id || null
+    const trouve = nom && autoLinkBiblio(nom, biblioFull)
+    if (!trouve) return null
+    if (trouve === ex.bibliotheque_id) return trouve
+    return await waitForAutoLinkConfirm(nom, biblioFull.find(b => b.id === trouve)?.nom) ? trouve : null
+  }
+  // Même chose pour la vidéo collée à la main
+  async function mediaPourNom(f, ex) {
+    if (!f.media_url || f.media_url !== ex.media_url || sansAccent(f.nom) === sansAccent(ex.nom)) return f.media_url || null
+    return await confirmer(`« ${ex.nom} » devient « ${f.nom} ». La vidéo ou l'image actuelle correspond-elle toujours ?`, { action: 'Oui, la garder', annuler: 'Non, la retirer' }) ? f.media_url : null
+  }
+
+  // Enregistre un exercice modifié. Renvoie sa nouvelle version, ou null si échec.
+  async function enregistrerExercice(ex, f) {
+    const bibliotheque_id = f.bibliotheque_id || await lienPourNom(f.nom, ex)
+    const patch = {
+      code: f.code, nom: f.nom,
+      series: f.series ? parseInt(f.series) : null,
+      repetitions: f.repetitions, tempo: f.tempo,
+      recuperation: f.recuperation, type_intensite: f.type_intensite,
+      valeur_intensite: f.valeur_intensite,
+      media_url: await mediaPourNom(f, ex),
+      bibliotheque_id,
+    }
+    const { error } = await supabase.from('exercices').update(patch).eq('id', ex.id)
+    if (error) return null
+    const fiche = biblioFull.find(b => b.id === bibliotheque_id)
+    return { ...ex, ...patch, bibliotheque_exercices: fiche ? { image_url: fiche.image_url } : bibliotheque_id ? ex.bibliotheque_exercices : null }
   }
 
   async function saveAllEditions() {
-    // 1. Sauvegarder chaque exercice
+    const fautif = Object.values(formEditions).find(f => seriesInvalides(f.series))
+    if (fautif) { alerteSeries(fautif.nom); return }
+    setSavingAll(true)
+    const suivants = []
+    const rates = []
     for (const ex of exercices) {
       const f = formEditions[ex.id]
-      if (!f) continue
-      await supabase.from('exercices').update({
-        code: f.code, nom: f.nom,
-        series: f.series ? parseInt(f.series) : null,
-        repetitions: f.repetitions, tempo: f.tempo,
-        recuperation: f.recuperation, type_intensite: f.type_intensite,
-        valeur_intensite: f.valeur_intensite,
-        media_url: f.media_url || null,
-      }).eq('id', ex.id)
+      const maj = f ? await enregistrerExercice(ex, f) : ex
+      if (!maj) rates.push(f.nom || ex.nom)
+      suivants.push(maj || ex)
     }
-
-    // 2. Appliquer les nouvelles valeurs localement
-    const updated = exercices.map(ex => {
-      const f = formEditions[ex.id]
-      return f ? { ...ex, ...f, series: f.series ? parseInt(f.series) : null } : ex
-    })
-
-    // 3. Trier par code (A1, A2, B1, B2…)
-    const sorted = [...updated].sort((a, b) => {
-      const [al, an] = sortCodeKey(a.code)
-      const [bl, bn] = sortCodeKey(b.code)
-      if (al !== bl) return al < bl ? -1 : 1
-      return an - bn
-    })
-
-    // 4. Mettre à jour l'ordre en DB si ça a changé
-    for (let i = 0; i < sorted.length; i++) {
-      if (sorted[i].ordre !== i + 1) {
-        await supabase.from('exercices').update({ ordre: i + 1 }).eq('id', sorted[i].id)
-      }
-    }
-
-    setExercices(sorted.map((ex, i) => ({ ...ex, ordre: i + 1 })))
+    await ranger(suivants)
+    setSavingAll(false)
+    if (rates.length) { prevenir(`Pas enregistré : ${rates.join(', ')}.\n\nVérifie ta connexion puis clique à nouveau sur « Enregistrer tout ».`); return }
     setEditAllMode(false)
   }
 
   async function sauvegarderEdition(exId) {
-    // Auto-matching biblio si le nom a changé et pas encore lié
-    const exOriginal = exercices.find(e => e.id === exId)
-    let bibliotheque_id = formEdition.bibliotheque_id ?? exOriginal?.bibliotheque_id ?? null
-    if (!bibliotheque_id && formEdition.nom && biblioFull.length > 0) {
-      const autoFound = autoLinkBiblio(formEdition.nom, biblioFull)
-      if (autoFound) {
-        const foundNom = biblioFull.find(b => b.id === autoFound)?.nom
-        const accepted = await waitForAutoLinkConfirm(formEdition.nom, foundNom)
-        if (accepted) bibliotheque_id = autoFound
-      }
-    }
-
-    const { error } = await supabase.from('exercices').update({
-      code: formEdition.code, nom: formEdition.nom,
-      series: formEdition.series ? parseInt(formEdition.series) : null,
-      repetitions: formEdition.repetitions, tempo: formEdition.tempo,
-      recuperation: formEdition.recuperation, type_intensite: formEdition.type_intensite,
-      valeur_intensite: formEdition.valeur_intensite,
-      media_url: formEdition.media_url || null,
-      bibliotheque_id,
-    }).eq('id', exId)
-    if (error) { alert(error.message); return }
-
-    // Appliquer les nouvelles valeurs puis trier par code
-    const updated = exercices.map(ex => ex.id === exId ? { ...ex, ...formEdition, series: formEdition.series ? parseInt(formEdition.series) : null } : ex)
-    const sorted = [...updated].sort((a, b) => {
-      const [al, an] = sortCodeKey(a.code)
-      const [bl, bn] = sortCodeKey(b.code)
-      if (al !== bl) return al < bl ? -1 : 1
-      return an - bn
-    })
-    // Mettre à jour l'ordre en DB si ça a changé
-    for (let i = 0; i < sorted.length; i++) {
-      if (sorted[i].ordre !== i + 1) {
-        await supabase.from('exercices').update({ ordre: i + 1 }).eq('id', sorted[i].id)
-      }
-    }
-    setExercices(sorted.map((ex, i) => ({ ...ex, ordre: i + 1 })))
+    if (seriesInvalides(formEdition.series)) { alerteSeries(); return }
+    const maj = await enregistrerExercice(exercices.find(e => e.id === exId), formEdition)
+    if (!maj) { prevenir('Pas enregistré. Vérifie ta connexion puis réessaie.'); return }
+    await ranger(exercices.map(ex => ex.id === exId ? maj : ex))
     setEnEdition(null)
   }
 
   async function supprimerExercice(exId) {
-    if (!window.confirm('Supprimer cet exercice ?')) return
-    const { error } = await supabase.from('exercices').delete().eq('id', exId)
-    if (error) alert(error.message)
-    else {
-      setExercices(exercices.filter(ex => ex.id !== exId))
-      const newCharges = { ...charges }; delete newCharges[exId]; setCharges(newCharges)
-    }
+    const ex = exercices.find(e => e.id === exId)
+    if (!await confirmer(`Supprimer « ${ex?.nom || 'cet exercice'} » ?\n\nLes charges et les séries notées par l'athlète seront supprimées aussi.`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('exercices').delete().eq('id', exId), "L'exercice n'a pas été supprimé.")) return
+    setExercices(prev => prev.filter(e => e.id !== exId))
+    setCharges(prev => { const suite = { ...prev }; delete suite[exId]; return suite })
   }
 
-  async function updateCharge(exId, semaine, field, valeur) {
-    const existing = charges[exId]?.[semaine]
-    if (existing) {
-      const { error } = await supabase.from('charges').update({ [field]: valeur }).eq('id', existing.id)
-      if (error) alert(error.message)
-      else setCharges({ ...charges, [exId]: { ...charges[exId], [semaine]: { ...existing, [field]: valeur } } })
-    } else {
-      const { data, error } = await supabase.from('charges').insert([{ exercice_id: exId, semaine, [field]: valeur }]).select().single()
-      if (error) alert(error.message)
-      else setCharges({ ...charges, [exId]: { ...charges[exId], [semaine]: { id: data.id, charge: '', rpe_reel: null, [field]: valeur } } })
-    }
+  // Une case kg / RPE. Rien n'est écrit si la valeur n'a pas changé, et les
+  // écritures d'une même case passent l'une après l'autre (pas de doublon).
+  const chargesRef = useRef(charges)
+  chargesRef.current = charges
+  const rpeRef = useRef(rpeSeances)
+  rpeRef.current = rpeSeances
+  const fileCases = useRef({})
+  function aLaSuite(cle, action) {
+    fileCases.current[cle] = (fileCases.current[cle] || Promise.resolve()).then(action).catch(e => pasEnregistre(e))
+  }
+  function updateCharge(exId, semaine, field, input) {
+    if (input.value === input.defaultValue) return
+    const valeur = field === 'rpe_reel' ? (input.value || null) : input.value
+    aLaSuite(`${exId}-${semaine}`, async () => {
+      const existing = chargesRef.current[exId]?.[semaine]
+      const { data, error } = existing
+        ? await supabase.from('charges').update({ [field]: valeur }).eq('id', existing.id)
+        : await supabase.from('charges').insert([{ exercice_id: exId, semaine, [field]: valeur }]).select().single()
+      if (error) return pasEnregistre(error)
+      chargesRef.current = { ...chargesRef.current, [exId]: { ...chargesRef.current[exId], [semaine]: { ...(existing || { id: data.id, charge: '', rpe_reel: null }), [field]: valeur } } }
+      setCharges(chargesRef.current)
+    })
   }
 
   // ── Progressions par semaines ──────────────────────────────────────────
-  // Initialise le draft quand on ouvre/ferme le panel de progression
+  // Le brouillon s'enregistre tout seul quand on ferme le panneau, qu'on ouvre
+  // un autre exercice ou qu'on quitte la page.
+  const exercicesRef = useRef(exercices)
+  exercicesRef.current = exercices
+  const progDraftRef = useRef(progDraft)
+  progDraftRef.current = progDraft
+  const progressionModifiee = exId => progDraftRef.current &&
+    JSON.stringify(progDraftRef.current) !== JSON.stringify(exercicesRef.current.find(e => e.id === exId)?.progressions || [])
   useEffect(() => {
-    if (showProgressionFor) {
-      const ex = exercices.find(e => e.id === showProgressionFor)
-      // Deep copy pour que le draft soit indépendant du state exercices
-      setProgDraft(JSON.parse(JSON.stringify(ex?.progressions || [])))
-    } else {
-      setProgDraft(null)
-    }
+    const exId = showProgressionFor
+    if (!exId) { setProgDraft(null); return }
+    const ex = exercicesRef.current.find(e => e.id === exId)
+    // Deep copy pour que le draft soit indépendant du state exercices
+    setProgDraft(JSON.parse(JSON.stringify(ex?.progressions || [])))
+    return () => { if (progressionModifiee(exId)) saveProgression(exId) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showProgressionFor])
 
@@ -571,7 +573,8 @@ export default function Seance() {
   function addProgBloc(exId) {
     const ex = exercices.find(e => e.id === exId)
     const progs = progDraft || ex?.progressions || []
-    const lastFin = progs.length > 0 ? (progs[progs.length - 1].semaine_fin || 0) : 0
+    const dernier = progs[progs.length - 1] // le nouveau bloc repart du précédent
+    const lastFin = parseInt(dernier?.semaine_fin) || 0
     const debut = lastFin + 1
     const fin = debut + 1
     const newBloc = {
@@ -579,9 +582,9 @@ export default function Seance() {
       label: `S${debut}-${fin}`,
       semaine_debut: debut,
       semaine_fin: fin,
-      series: ex?.series || '',
-      repetitions: ex?.repetitions || '',
-      valeur_intensite: ex?.valeur_intensite || '',
+      series: dernier?.series ?? ex?.series ?? '',
+      repetitions: dernier?.repetitions ?? ex?.repetitions ?? '',
+      valeur_intensite: dernier?.valeur_intensite ?? ex?.valeur_intensite ?? '',
       detail: '',
       nom_variante: '',
     }
@@ -595,9 +598,9 @@ export default function Seance() {
 
   // Sauvegarde le draft dans Supabase + met à jour exercices state
   async function saveProgression(exId) {
-    const progs = progDraft || []
+    const progs = progDraftRef.current || []
+    if (!await ecrire(supabase.from('exercices').update({ progressions: progs }).eq('id', exId), "La progression n'a pas été enregistrée.")) return
     setExercices(prev => prev.map(e => e.id === exId ? { ...e, progressions: progs } : e))
-    await supabase.from('exercices').update({ progressions: progs }).eq('id', exId)
     setProgSaved(prev => ({ ...prev, [exId]: true }))
     setTimeout(() => setProgSaved(prev => ({ ...prev, [exId]: false })), 2000)
   }
@@ -605,7 +608,7 @@ export default function Seance() {
   // ── Séries d'échauffement (définies par le coach) ──────────────────────
   async function saveSeriesEchauffement(exId, series) {
     setExercices(prev => prev.map(ex => ex.id === exId ? { ...ex, series_echauffement: series } : ex))
-    await supabase.from('exercices').update({ series_echauffement: series }).eq('id', exId)
+    await ecrire(supabase.from('exercices').update({ series_echauffement: series }).eq('id', exId))
   }
   function addWarmupCoach(exId) {
     const ex = exercices.find(e => e.id === exId)
@@ -613,9 +616,9 @@ export default function Seance() {
     saveSeriesEchauffement(exId, [...current, { reps: '', pourcentage: '', nom: '', image_url: null }])
   }
   function updateWarmupCoach(exId, idx, field, val) {
-    const ex = exercices.find(e => e.id === exId)
-    const current = (ex?.series_echauffement || []).map((s, i) => i === idx ? { ...s, [field]: val } : s)
-    saveSeriesEchauffement(exId, current)
+    // À l'écran seulement ; enregistré en sortant du champ
+    setExercices(prev => prev.map(ex => ex.id !== exId ? ex
+      : { ...ex, series_echauffement: (ex.series_echauffement || []).map((s, i) => i === idx ? { ...s, [field]: val } : s) }))
   }
   function removeWarmupCoach(exId, idx) {
     const ex = exercices.find(e => e.id === exId)
@@ -685,9 +688,11 @@ export default function Seance() {
   }
 
   async function lierABibliotheque(exId, biblioId) {
-    await supabase.from('exercices').update({ bibliotheque_id: biblioId }).eq('id', exId)
-    setExercices(prev => prev.map(e => e.id === exId ? { ...e, bibliotheque_id: biblioId } : e))
+    if (!await ecrire(supabase.from('exercices').update({ bibliotheque_id: biblioId }).eq('id', exId))) return false
+    const fiche = biblioFull.find(b => b.id === biblioId)
+    setExercices(prev => prev.map(e => e.id === exId ? { ...e, bibliotheque_id: biblioId, bibliotheque_exercices: biblioId ? { image_url: fiche?.image_url || null } : null } : e))
     setShowLibraryFor(null)
+    return true
   }
 
   // Un clic : lie à l'exercice correspondant de la bibliothèque, ou le crée s'il n'existe pas
@@ -696,8 +701,7 @@ export default function Seance() {
     if (!ex?.nom) return
     const trouve = autoLinkBiblio(ex.nom, biblioFull)
     if (trouve) {
-      await lierABibliotheque(exId, trouve)
-      afficherNotif(`Lié à « ${biblioFull.find(b => b.id === trouve)?.nom || ex.nom} » dans la bibliothèque`)
+      if (await lierABibliotheque(exId, trouve)) afficherNotif(`Lié à « ${biblioFull.find(b => b.id === trouve)?.nom || ex.nom} » dans la bibliothèque`)
       return
     }
     const id = await creerEtLierBibliotheque(exId)
@@ -716,59 +720,73 @@ export default function Seance() {
     const { data, error } = await supabase.from('bibliotheque_exercices')
       .insert([{ nom: ex.nom, image_url: ex.bibliotheque_exercices?.image_url || null }])
       .select().single()
-    if (error) { alert(error.message); return }
+    if (error) { pasEnregistre(error); return }
     setBiblioFull(prev => [...prev, { id: data.id, nom: data.nom }].sort((a, b) => a.nom.localeCompare(b.nom)))
-    await lierABibliotheque(exId, data.id)
-    return data.id
+    return await lierABibliotheque(exId, data.id) && data.id
+  }
+
+  async function renommerSeance() {
+    const nom = (await demander('Nom de la séance', seance.nom, { action: 'Renommer' }))?.trim()
+    if (!nom || nom === seance.nom) return
+    if (await ecrire(supabase.from('seances').update({ nom }).eq('id', id))) setSeance(s => ({ ...s, nom }))
   }
 
   async function sauvegarderTemplate() {
-    const aDuContenu = exercices.length > 0 || cardioBlocs.length > 0 || echauffement.length > 0
-    if (!aDuContenu) { alert('Ajoutez des exercices ou un bloc cardio avant de sauvegarder comme modèle.'); return }
-    // Les modèles de séance n'ont pas de place pour le cardio d'avant / d'après
-    const cardioPerdu = [cardioDebut, cardioFin].some(c => Object.values(c).some(v => v?.type))
-    if (cardioPerdu && !window.confirm("Le cardio avant et après séance ne peut pas être gardé dans un modèle de séance.\n\nPour le conserver, annule et recopie-le dans un bloc cardio en texte libre.\n\nEnregistrer le modèle sans ce cardio ?")) return
-    const exData = exercices.map(champsExercice)
+    const cardio = c => Object.values(c).some(v => v?.type) ? c : null
+    const debut = cardio(cardioDebut), fin = cardio(cardioFin)
+    if (!exercices.length && !cardioBlocs.length && !echauffement.length && !debut && !fin) { prevenir('Ajoute des exercices ou du cardio avant d\'enregistrer le modèle.'); return }
+    if (savingTemplate) return
+    setSavingTemplate(true)
+    try { await enregistrerCommeModele(debut, fin) } finally { setSavingTemplate(false) }
+  }
+
+  async function enregistrerCommeModele(cardio_debut, cardio_fin) {
     // RPE cibles uniquement (pas les réels)
     const rpeCibles = {}
     Object.entries(rpeSeances).forEach(([sem, r]) => { if (r?.rpe_cible) rpeCibles[sem] = r.rpe_cible })
-    const { error } = await supabase.from('seance_templates').insert([{
-      nom: seance.nom,
-      exercices: exData,
-      echauffement: echauffement?.length > 0 ? echauffement : [],
-      cardio_blocs: cardioBlocs?.length > 0 ? cardioBlocs : [],
-      rpe_cibles: rpeCibles,
-    }])
-    if (error) alert(error.message)
-    else {
-      setTemplateSaved(true)
-      if (!seance.programme_id) {
-        // Mode bibliothèque : nettoyer la séance temporaire et retourner
-        await supabase.from('seances').delete().eq('id', id)
-        setTimeout(() => navigate('/bibliotheque?tab=modeles'), 800)
-      } else {
-        setTimeout(() => setTemplateSaved(false), 2500)
-      }
+    const modele = { nom: seance.nom, exercices: exercices.map(champsExercice), echauffement, cardio_blocs: cardioBlocs, rpe_cibles: rpeCibles }
+    const avecCardio = cardio_debut || cardio_fin
+    // Modèle ouvert avec « Modifier » : on met à jour ce modèle, sinon on en crée un
+    const origine = seance.programme_id ? {} : origineDe(id)
+    const envoyer = contenu => origine.modele
+      ? supabase.from('seance_templates').update(contenu).eq('id', origine.modele)
+      : supabase.from('seance_templates').insert([{ ...contenu, ...(origine.dossier ? { dossier: origine.dossier } : {}) }])
+    let { error } = await envoyer(avecCardio || origine.modele ? { ...modele, cardio_debut, cardio_fin } : modele)
+    // Base pas à jour et pas de cardio à garder : rien n'est perdu
+    if (!avecCardio && error?.code === 'PGRST204') ({ error } = await envoyer(modele))
+    // Base pas encore à jour : les modèles n'ont pas de place pour ce cardio
+    if (avecCardio && error?.code === 'PGRST204') {
+      if (!await confirmer("Le cardio avant et après séance ne peut pas encore être gardé dans un modèle (mise à jour de la base à lancer).\n\nEnregistrer le modèle sans ce cardio ?", { action: 'Enregistrer sans' })) return
+      ;({ error } = await envoyer(modele))
     }
+    if (error) { pasEnregistre(error, "Le modèle n'a pas été enregistré."); return }
+    setTemplateSaved(true)
+    if (!seance.programme_id) {
+      // Mode bibliothèque : nettoyer la séance temporaire et retourner
+      await supabase.from('seances').delete().eq('id', id)
+      noterOrigine(id, null)
+      navigate('/bibliotheque?tab=modeles')
+    } else setTimeout(() => setTemplateSaved(false), 2500)
   }
 
-  async function updateRpeSeance(semaine, field, valeur) {
-    const existing = rpeSeances[semaine]
-    if (existing) {
-      const { error } = await supabase.from('rpe_seances').update({ [field]: valeur }).eq('id', existing.id)
-      if (error) alert(error.message)
-      else setRpeSeances({ ...rpeSeances, [semaine]: { ...existing, [field]: valeur } })
-    } else {
-      const { data, error } = await supabase.from('rpe_seances').insert([{ seance_id: id, semaine, [field]: valeur }]).select().single()
-      if (error) alert(error.message)
-      else setRpeSeances({ ...rpeSeances, [semaine]: { id: data.id, rpe_cible: null, rpe_reel: null, [field]: valeur } })
-    }
+  function updateRpeSeance(semaine, field, input) {
+    if (input.value === input.defaultValue) return
+    const valeur = input.value || null
+    aLaSuite(`seance-${semaine}`, async () => {
+      const existing = rpeRef.current[semaine]
+      const { data, error } = existing
+        ? await supabase.from('rpe_seances').update({ [field]: valeur }).eq('id', existing.id)
+        : await supabase.from('rpe_seances').insert([{ seance_id: id, semaine, [field]: valeur }]).select().single()
+      if (error) return pasEnregistre(error)
+      rpeRef.current = { ...rpeRef.current, [semaine]: { ...(existing || { id: data.id, rpe_cible: null, rpe_reel: null }), [field]: valeur } }
+      setRpeSeances(rpeRef.current)
+    })
   }
 
   // ── Fonctions échauffement ──────────────────────────────────────
   async function persistEchauff(lines) {
-    await supabase.from('seances').update({ echauffement: lines }).eq('id', id)
     setEchauffement(lines)
+    await ecrire(supabase.from('seances').update({ echauffement: lines }).eq('id', id), "L'échauffement n'a pas été enregistré.")
   }
 
   function addEchauffLine() {
@@ -785,59 +803,8 @@ export default function Seance() {
   }
 
   function parseEchauffPaste(text) {
-    const raw = (text || echauffPasteText).trim()
-    if (!raw) return
-
-    function splitNomReps(str) {
-      const m = str.match(/^(.*?)\s+(\d*[xX]\d+(?:[/.]\w)?|\d+\s*(?:s|min|sec|reps?))\s*$/i)
-      return m ? { nom: m[1].trim(), reps: m[2].trim() } : { nom: str.trim(), reps: '' }
-    }
-
-    const rows = raw.split('\n').map(r => r.trim())
-    const result = []
-    let pending = []
-    let groupIdx = 0
-
-    const flushPending = (tours) => {
-      if (!pending.length) return
-      if (tours) {
-        const letter = String.fromCharCode(65 + groupIdx)
-        pending.forEach(l => { l.groupe = letter; l.tours = tours })
-        groupIdx++
-      }
-      result.push(...pending)
-      pending = []
-    }
-
-    for (const row of rows) {
-      if (!row || /^[-–—]+$/.test(row) || /^(échauffement|echauffement|début)/i.test(row)) continue
-      const toursOnly = row.match(/^(\d+)\s*tours?\s*$/i)
-      if (toursOnly) { flushPending(parseInt(toursOnly[1])); continue }
-      const cols = row.split('\t').map(c => c.trim()).filter(Boolean)
-      if (cols.length >= 2) {
-        flushPending(null)
-        let nom = cols[0], reps = cols[1], groupe = null, tours = null
-        if (cols[2] && /^[A-Za-z]{1,2}$/.test(cols[2])) { groupe = cols[2].toUpperCase(); tours = cols[3] ? parseInt(cols[3]) || null : null }
-        result.push({ id: newId(), nom, reps, groupe: groupe || null, tours })
-        continue
-      }
-      const bracketMatch = row.match(/^(.+?)\s*\]\s*(\d+)\s*tours?\s*$/i)
-      if (bracketMatch) {
-        flushPending(null)
-        const { nom, reps } = splitNomReps(bracketMatch[1])
-        const letter = String.fromCharCode(65 + groupIdx)
-        result.push({ id: newId(), nom, reps, groupe: letter, tours: parseInt(bracketMatch[2]) })
-        groupIdx++
-        continue
-      }
-      const { nom, reps } = splitNomReps(row)
-      pending.push({ id: newId(), nom, reps, groupe: null, tours: null })
-    }
-
-    flushPending(null)
-    const toursByGroup = {}
-    result.forEach(l => { if (l.groupe && l.tours) toursByGroup[l.groupe] = l.tours })
-    setEchauffParsed(result.map(l => l.groupe ? { ...l, tours: toursByGroup[l.groupe] || l.tours || null } : l))
+    const lignes = lireEchauffementColle(text || echauffPasteText)
+    if (lignes.length) setEchauffParsed(lignes)
   }
 
   function confirmEchauffPaste() {
@@ -866,12 +833,14 @@ export default function Seance() {
 
   async function uploadEchauffImage(file) {
     if (!file) return
+    const refus = imageRefusee(file)
+    if (refus) { prevenir(refus); return }
     const ext  = file.name.split('.').pop().toLowerCase()
     const path = `echauff/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
     setUploadingEchauff(true)
     const { error } = await supabase.storage.from('exercices').upload(path, file, { upsert: true })
     setUploadingEchauff(false)
-    if (error) { alert('Erreur upload : ' + error.message); return }
+    if (error) { pasEnregistre(error, "L'image n'a pas été envoyée."); return }
     const { data: { publicUrl } } = supabase.storage.from('exercices').getPublicUrl(path)
     setEditEchauffForm(f => ({ ...f, image_url: publicUrl }))
     if (echauffImgRef.current) echauffImgRef.current.value = ''
@@ -916,7 +885,7 @@ export default function Seance() {
       })
       scored.sort((a,b) => b._score - a._score)
       setGifResults(scored.slice(0,9))
-    } catch(e) { alert('Erreur WorkoutX : ' + e.message) }
+    } catch(e) { prevenir("La recherche n'a pas abouti. Vérifie ta connexion puis réessaie.") }
     setGifSearching(false)
   }
 
@@ -942,7 +911,7 @@ export default function Seance() {
       const { data: { publicUrl } } = supabase.storage.from('exercices').getPublicUrl(path)
       setEditEchauffForm(f => ({ ...f, image_url: publicUrl }))
       setGifEchauffOpen(false)
-    } catch(e) { alert('Erreur : ' + e.message) }
+    } catch(e) { pasEnregistre(e, "L'image n'a pas été ajoutée.") }
     setGifSearching(false)
   }
 
@@ -990,30 +959,34 @@ export default function Seance() {
   }
 
   function importEchauffTemplate(t) {
-    persistEchauff(t.lignes || [])
+    // À la suite de ce qui est déjà saisi, avec de nouveaux identifiants
+    persistEchauff([...echauffement, ...(t.lignes || []).map(l => ({ ...l, id: newId() }))])
     setShowImportEchauff(false)
   }
 
   async function saveEchauffAsTemplate() {
     if (echauffement.length === 0) return
-    const nom = window.prompt('Nom du template :', seance.nom + ' – Échauff.')
-    if (!nom) return
+    const nom = await demander("Nom du modèle d'échauffement", `${seance.nom} (échauffement)`)
+    if (!nom?.trim()) return
     const { error } = await supabase.from('echauffements_templates').insert([{ nom: nom.trim(), lignes: echauffement }])
-    if (error) alert(error.message)
-    else alert('Template sauvegardé !')
+    if (error) { pasEnregistre(error); return }
+    setEchauffTemplates([]) // relu à la prochaine ouverture de la liste
+    afficherNotif("Modèle d'échauffement enregistré")
   }
 
   async function uploadCardioImage(position, sem, file) {
     if (!file) return
+    const refus = imageRefusee(file)
+    if (refus) { prevenir(refus); return }
     const ext  = file.name.split('.').pop().toLowerCase()
     const path = `cardio/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
     setUploadingCardio(true)
     const { error } = await supabase.storage.from('exercices').upload(path, file, { upsert: true })
     setUploadingCardio(false)
-    if (error) { alert('Erreur upload : ' + error.message); return }
+    if (error) { pasEnregistre(error, "L'image n'a pas été envoyée."); return }
     const { data: { publicUrl } } = supabase.storage.from('exercices').getPublicUrl(path)
-    const setFn = position === 'debut' ? setCardioDebut : setCardioFin
-    setFn(prev => ({ ...prev, [sem]: { ...(prev[sem] || {}), media_url: publicUrl } }))
+    const actuel = position === 'debut' ? cardioDebut : cardioFin
+    saveCardio(position, { ...actuel, [sem]: { ...(actuel[sem] || {}), media_url: publicUrl } })
     const ref = position === 'debut' ? cardioImgDebutRef : cardioImgFinRef
     if (ref.current) ref.current.value = ''
   }
@@ -1022,7 +995,7 @@ export default function Seance() {
     const col = position === 'debut' ? 'cardio_debut' : 'cardio_fin'
     if (position === 'debut') setCardioDebut(newObj)
     else setCardioFin(newObj)
-    await supabase.from('seances').update({ [col]: newObj }).eq('id', id)
+    await ecrire(supabase.from('seances').update({ [col]: newObj }).eq('id', id), "Le cardio n'a pas été enregistré.")
   }
 
   function updateCardioSem(position, sem, patch) {
@@ -1033,7 +1006,7 @@ export default function Seance() {
   // ── Blocs cardio (texte libre) ──────────────────────────────────────────────
   async function persistCardioBlocs(blocs) {
     setCardioBlocs(blocs)
-    await supabase.from('seances').update({ cardio_blocs: blocs }).eq('id', id)
+    await ecrire(supabase.from('seances').update({ cardio_blocs: blocs }).eq('id', id), "Le bloc cardio n'a pas été enregistré.")
   }
   function addCardioBloc() {
     persistCardioBlocs([...cardioBlocs, { titre: '', texte: '' }])
@@ -1071,7 +1044,6 @@ export default function Seance() {
 
   // Blocs dans le thème : fond alterné blanc / gris très clair selon la lettre
   // (A, C, E… blancs ; B, D… gris), la lettre s'affiche dans une case foncée.
-  const lettreBloc = code => code?.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || null
   function blocStyle(code) {
     const letter = lettreBloc(code)
     if (!letter) return {}
@@ -1118,11 +1090,14 @@ export default function Seance() {
       <div style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
           <p style={styles.progLabel}>{seance.programmes ? `Jour ${seance.ordre} · ${seance.type === 'terrain' ? 'Terrain' : 'Musculation'}` : 'Bibliothèque'}</p>
-          <h1 style={styles.title}>{seance.nom}</h1>
+          <h1 style={{ ...styles.title, display: 'flex', alignItems: 'center', gap: 6 }}>
+            {seance.nom}
+            <button onClick={renommerSeance} style={styles.actionBtn} title="Renommer la séance" aria-label="Renommer la séance"><Icon name="edit" size={16} /></button>
+          </h1>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button onClick={sauvegarderTemplate} style={{ background: templateSaved ? '#f0fdf4' : 'white', color: templateSaved ? '#16a34a' : '#374151', border: `1.5px solid ${templateSaved ? '#86efac' : '#e5e7eb'}`, borderRadius: 10, padding: '0.5rem 0.875rem', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer', whiteSpace: 'nowrap', transition: 'all 0.3s' }}>
-            {templateSaved ? 'Modèle enregistré' : 'Enregistrer comme modèle'}
+            {templateSaved ? 'Modèle enregistré' : savingTemplate ? 'Enregistrement…' : !seance.programme_id && origineDe(id).modele ? 'Enregistrer le modèle' : 'Enregistrer comme modèle'}
           </button>
           <button onClick={() => navigate(`/seance/${id}/projection`)} style={{ ...styles.btnPrimary, padding: '0.5rem 0.875rem', fontSize: '0.8rem' }}>
             Projection
@@ -1200,7 +1175,7 @@ export default function Seance() {
               <textarea
                 value={echauffPasteText}
                 onChange={e => { setEchauffPasteText(e.target.value); setEchauffParsed(null) }}
-                onPaste={e => { setTimeout(() => parseEchauffPaste(e.target.value + '\n' + (e.clipboardData?.getData('text') || '')), 0) }}
+                onPaste={e => { const zone = e.target; setTimeout(() => parseEchauffPaste(zone.value), 0) }}
                 placeholder={"90° hanches x8/c\nFacepull unilat x8/b\nSquat x6\n2 tours"}
                 rows={5}
                 style={{ width: '100%', boxSizing: 'border-box', padding: '0.6rem 0.75rem', border: '1.5px solid #e5e7eb', borderRadius: 8, fontSize: '0.82rem', fontFamily: 'monospace', resize: 'vertical', outline: 'none', background: 'white' }}
@@ -1274,7 +1249,7 @@ export default function Seance() {
             {loadingTemplates ? (
               <p style={{ color: '#6b7280', fontSize: '0.82rem', margin: 0 }}>Chargement...</p>
             ) : echauffTemplates.length === 0 ? (
-              <p style={{ color: '#6b7280', fontSize: '0.82rem', margin: 0 }}>Aucun template — crée-en un depuis la page Échauffements.</p>
+              <p style={{ color: '#6b7280', fontSize: '0.82rem', margin: 0 }}>Aucun modèle d'échauffement. Enregistre celui d'une séance pour le retrouver ici.</p>
             ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                 {echauffTemplates.map(t => (
@@ -1527,7 +1502,7 @@ export default function Seance() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'flex-end', background: '#f7f7f7', borderRadius: 12, padding: '0.75rem' }}>
                   <div style={styles.editField}>
                     <label style={styles.editLabel}>Type</label>
-                    <select value={cardio.type || ''} onChange={e => updateCardioSem(position, sem, { type: e.target.value })} style={styles.editInput}>
+                    <select value={cardio.type || ''} onChange={e => saveCardio(position, { ...cardioAll, [sem]: { ...cardio, type: e.target.value } })} style={styles.editInput}>
                       <option value="">—</option>
                       {[['Escalier', 'Escalier'], ['Vélo', 'Vélo'], ['Tapis', 'Tapis (marche ou course)']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       {cardio.type && !['Escalier', 'Vélo', 'Tapis'].includes(cardio.type) && <option value={cardio.type}>{cardio.type}</option>}
@@ -1535,13 +1510,14 @@ export default function Seance() {
                   </div>
                   <div style={styles.editField}>
                     <label style={styles.editLabel}>Durée (min)</label>
-                    <input type="number" placeholder="—" aria-label="—" value={cardio.duree_min || ''}
+                    <input type="number" placeholder="—" aria-label="Durée du cardio en minutes" value={cardio.duree_min || ''}
                       onChange={e => updateCardioSem(position, sem, { duree_min: e.target.value })}
+                      onBlur={() => saveCardio(position, cardioAll)}
                       style={styles.editInput} min="1" max="120" />
                   </div>
                   <div style={styles.editField}>
                     <label style={styles.editLabel}>Intensité</label>
-                    <select value={cardio.intensite || ''} onChange={e => updateCardioSem(position, sem, { intensite: e.target.value })} style={styles.editInput}>
+                    <select value={cardio.intensite || ''} onChange={e => saveCardio(position, { ...cardioAll, [sem]: { ...cardio, intensite: e.target.value } })} style={styles.editInput}>
                       <option value="">—</option>
                       {['Légère', 'Modérée', 'Intense'].map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
@@ -1550,11 +1526,9 @@ export default function Seance() {
                     <label style={styles.editLabel}>Note</label>
                     <input placeholder="ex : 3×500m récup 1min" aria-label="ex : 3×500m récup 1min" value={cardio.note || ''}
                       onChange={e => updateCardioSem(position, sem, { note: e.target.value })}
+                      onBlur={() => saveCardio(position, cardioAll)}
                       style={styles.editInput} />
                   </div>
-                  <button onClick={() => saveCardio(position, { ...cardioAll, [sem]: cardio })} style={styles.btnPrimary}>
-                    Enregistrer S{sem}
-                  </button>
                   {/* Media */}
                   <div style={{ width: '100%', display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', marginTop: '0.25rem' }}>
                     {cardio.media_url && (() => {
@@ -1565,6 +1539,7 @@ export default function Seance() {
                     })()}
                     <input value={cardio.media_url || ''}
                       onChange={e => updateCardioSem(position, sem, { media_url: e.target.value })}
+                      onBlur={() => saveCardio(position, cardioAll)}
                       placeholder="URL image / GIF / YouTube (optionnel)"
                       style={{ ...styles.editInput, flex: 1, minWidth: 180, fontSize: '0.78rem' }} />
                     <button type="button" onClick={() => { const ref = position === 'debut' ? cardioImgDebutRef : cardioImgFinRef; ref.current?.click() }}
@@ -1573,7 +1548,7 @@ export default function Seance() {
                       {uploadingCardio ? 'Envoi…' : 'Importer une image'}
                     </button>
                     {cardio.media_url && (
-                      <button type="button" onClick={() => updateCardioSem(position, sem, { media_url: '' })}
+                      <button type="button" onClick={() => saveCardio(position, { ...cardioAll, [sem]: { ...cardio, media_url: '' } })}
                         style={{ ...styles.actionBtn, color: '#dc2626' }} title="Retirer l'image" aria-label="Retirer l'image"><Icon name="x" size={16} /></button>
                     )}
                     <input ref={position === 'debut' ? cardioImgDebutRef : cardioImgFinRef}
@@ -1620,7 +1595,7 @@ export default function Seance() {
                     <span key={s} style={{ display: 'flex', justifyContent: 'center', padding: '0 4px' }}>
                       <input type="number" min="1" max="10" step="0.5"
                         defaultValue={rpeSeances[s]?.[champ] || ''}
-                        onBlur={e => updateRpeSeance(s, champ, e.target.value)}
+                        onBlur={e => updateRpeSeance(s, champ, e.target)}
                         style={styles.rpeInput} placeholder="—" aria-label={`RPE ${label.toLowerCase()} S${s}`} />
                     </span>
                   ))}
@@ -1638,7 +1613,7 @@ export default function Seance() {
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             {editAllMode ? (
               <>
-                <button onClick={saveAllEditions} style={{ ...styles.btnPrimary, padding: '0.45rem 1rem', fontSize: '0.82rem' }}>Enregistrer tout</button>
+                <button onClick={saveAllEditions} disabled={savingAll} style={{ ...styles.btnPrimary, padding: '0.45rem 1rem', fontSize: '0.82rem', opacity: savingAll ? 0.6 : 1 }}>{savingAll ? 'Enregistrement…' : 'Enregistrer tout'}</button>
                 <button onClick={() => setEditAllMode(false)} style={{ ...styles.btnSecondary, padding: '0.45rem 0.875rem', fontSize: '0.82rem' }}>Annuler</button>
               </>
             ) : (
@@ -1877,7 +1852,10 @@ export default function Seance() {
                                 ex.bibliotheque_id
                                   ? { l: 'Lié à la bibliothèque', etat: 'changer', f: () => openLibraryPanel(ex.id) }
                                   : { l: 'Lier à la bibliothèque', f: () => lierDirectement(ex.id) },
-                              ].map(it => (
+                                { l: 'Dupliquer', f: () => dupliquerExercice(ex) },
+                                idx > 0 && { l: 'Monter', f: () => deplacerExercice(idx, -1) },
+                                idx < exercices.length - 1 && { l: 'Descendre', f: () => deplacerExercice(idx, 1) },
+                              ].filter(Boolean).map(it => (
                                 <button key={it.l} role="menuitem" onClick={() => { setMenuEx(null); it.f() }} style={styles.menuItem}>
                                   <span style={{ flex: 1 }}>{it.l}</span>
                                   {it.etat && <span style={styles.menuEtat}>{it.etat}</span>}
@@ -1895,13 +1873,13 @@ export default function Seance() {
                           {mesure === 'kg' ? (
                             <input key={`kg-${ex.id}-${s}`} type="text" inputMode="decimal" aria-label={`Charge semaine ${s}`}
                               defaultValue={charges[ex.id]?.[s]?.charge || trackingMap[ex.id]?.[s] || ''}
-                              onBlur={e => updateCharge(ex.id, s, 'charge', e.target.value)}
+                              onBlur={e => updateCharge(ex.id, s, 'charge', e.target)}
                               style={{ ...styles.caseInput, ...((!charges[ex.id]?.[s]?.charge && trackingMap[ex.id]?.[s]) ? { color: '#6b7280', fontStyle: 'italic' } : {}) }}
                               placeholder="—" />
                           ) : (
                             <input key={`rpe-${ex.id}-${s}`} type="number" inputMode="decimal" min="1" max="10" step="0.5" aria-label={`RPE semaine ${s}`}
                               defaultValue={charges[ex.id]?.[s]?.rpe_reel || ''}
-                              onBlur={e => updateCharge(ex.id, s, 'rpe_reel', e.target.value)}
+                              onBlur={e => updateCharge(ex.id, s, 'rpe_reel', e.target)}
                               style={{ ...styles.caseInput, color: '#16a34a' }} placeholder="—" />
                           )}
                         </td>
@@ -1921,7 +1899,7 @@ export default function Seance() {
                             <button onClick={() => addProgBloc(ex.id)} style={styles.btnPetit}>
                               <Icon name="plus" size={14} /> Bloc de semaines
                             </button>
-                            {(progDraft?.length > 0) && (
+                            {(progDraft?.length > 0 || progressionModifiee(ex.id)) && (
                               <button onClick={() => saveProgression(ex.id)}
                                 style={{ ...styles.btnPrimary, padding: '0.45rem 0.85rem', display: 'inline-flex', alignItems: 'center', gap: 6, ...(progSaved[ex.id] ? { background: '#16a34a', color: 'white' } : {}) }}>
                                 {progSaved[ex.id] ? <><Icon name="check" size={14} /> Enregistré</> : 'Enregistrer'}
@@ -2069,6 +2047,7 @@ export default function Seance() {
                                   type="text"
                                   value={s.reps}
                                   onChange={e => updateWarmupCoach(ex.id, si, 'reps', e.target.value)}
+                                  onBlur={() => saveSeriesEchauffement(ex.id, ex.series_echauffement)}
                                   placeholder="Reps" aria-label="Répétitions"
                                   style={{ ...styles.editInput, width: 56, textAlign: 'center', fontWeight: 700, padding: '0.3rem 0.4rem' }}
                                 />
@@ -2077,6 +2056,7 @@ export default function Seance() {
                                   type="number"
                                   value={s.pourcentage ?? ''}
                                   onChange={e => updateWarmupCoach(ex.id, si, 'pourcentage', e.target.value)}
+                                  onBlur={() => saveSeriesEchauffement(ex.id, ex.series_echauffement)}
                                   placeholder="%" aria-label="Pourcentage de la charge"
                                   min="1" max="100"
                                   style={{ ...styles.editInput, width: 56, textAlign: 'center', fontWeight: 700, padding: '0.3rem 0.4rem' }}
@@ -2345,10 +2325,9 @@ export default function Seance() {
 
       {showAIModal && (
         <SeanceAIModal
-          existingCount={exercices.length}
+          defaultMode="seance"
           onClose={() => setShowAIModal(false)}
           onInsert={insertAIExercices}
-          programmeId={seance?.programmes?.id}
         />
       )}
 

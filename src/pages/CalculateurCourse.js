@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { supabase } from '../supabase'
 import EnTeteClient from '../components/EnTeteClient'
 import ClientBottomNav from '../components/ClientBottomNav'
 import SchemaTerrainView from '../components/SchemaTerrainView'
@@ -54,6 +55,23 @@ export default function CalculateurCourse({ publique = false }) {
   useEffect(() => {
     try { localStorage.setItem(CLE, JSON.stringify(p)) } catch (_) {}
   }, [p])
+
+  // Espace client : la VMI du dernier test 30-15, si rien n'a encore été saisi
+  useEffect(() => {
+    if (publique) return
+    ;(async () => {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const { data: moi } = await supabase.from('clients').select('id').eq('user_id', session.user.id).limit(1)
+      if (!moi?.length) return
+      const { data: fiches } = await supabase.from('groupe_joueurs').select('id').eq('client_id', moi[0].id)
+      if (!fiches?.length) return
+      const { data: tests } = await supabase.from('joueur_tests_physiques').select('valeur, date')
+        .in('joueur_id', fiches.map(f => f.id)).eq('type', '30-15').order('date', { ascending: false }).limit(1)
+      const v = Number(tests?.[0]?.valeur)
+      if (v > 0) setP(x => x.vitesse === '' && x.reference === 'vmi' ? { ...x, vitesse: String(v).replace('.', ',') } : x)
+    })()
+  }, [publique])
 
   // Page publique : l'icône ajoutée à l'écran d'accueil doit rouvrir le calculateur, pas l'appli
   useEffect(() => {
@@ -502,7 +520,7 @@ async function creerFiche({ p, r, seance, evaluation, ref, kmh, ligneResultat, f
 
   // Pied jusqu'au bas de l'écran (au-dessus de la barre d'accueil)
   parts.push(`<rect y="${H - PIED}" width="${W}" height="${PIED}" fill="#f5f5f5"/>`)
-  parts.push(txt(M, H - PIED + 96, 'Calculé sur awprepa.app/calculateur', { taille: 26, couleur: '#6b7280' }))
+  parts.push(txt(M, H - PIED + 96, `Calculé sur ${window.location.host}/calculateur`, { taille: 26, couleur: '#6b7280' }))
   parts.push(txt(W - M, H - PIED + 96, 'AWprepa - préparation physique', { taille: 26, gras: 700, couleur: '#333333', ancre: 'end' }))
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${POLICE}"><rect width="${W}" height="${H}" fill="#ffffff"/>${parts.join('')}</svg>`

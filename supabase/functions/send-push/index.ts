@@ -24,16 +24,17 @@ Deno.serve(async (req) => {
   // Appel autorisé : joueur ou coach connecté (jeton de session), ou une autre fonction (clé secrète)
   const jeton = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")
   let autorise = !!SB_SECRET && (jeton === SB_SECRET || req.headers.get("apikey") === SB_SECRET)
+  let appelant: string | null = null // joueur ou coach connecté ; null = autre fonction
   if (!autorise && jeton.startsWith("eyJ")) {
     const { data } = await createClient(Deno.env.get("SUPABASE_URL")!, SB_PUBLIC!).auth.getUser(jeton)
-    autorise = !!data?.user
+    appelant = data?.user?.id ?? null
+    autorise = !!appelant
   }
   if (!autorise) return new Response("Forbidden", { status: 403, headers: corsHeaders })
 
   console.error("[send-push] ► invoquée, method:", req.method);
   try {
     const body = await req.json();
-    console.error("[send-push] body reçu, record:", JSON.stringify(body?.record ?? null));
 
     const record = body?.record;
     if (!record) {
@@ -48,9 +49,18 @@ Deno.serve(async (req) => {
       SB_SECRET!
     );
 
+    // Un joueur ne peut écrire qu'au coach (ou à lui-même) ; le coach, à tout le monde
+    if (appelant && appelant !== record.destinataire_id) {
+      const { data: reglage } = await supabase.from("app_settings").select("value").eq("key", "coach_user_id").maybeSingle();
+      const coach = String(reglage?.value ?? "").replace(/"/g, "").trim();
+      if (!coach || (appelant !== coach && record.destinataire_id !== coach)) {
+        return new Response("Forbidden", { status: 403, headers: corsHeaders });
+      }
+    }
+
     const { data: subs, error: subErr } = await supabase
       .from("push_subscriptions")
-      .select("subscription")
+      .select("id, subscription")
       .eq("user_id", record.destinataire_id);
 
     if (subErr) {
@@ -76,7 +86,15 @@ Deno.serve(async (req) => {
       else console.error(`[send-push] push #${i} envoyé ✓`);
     });
 
-    return new Response("sent", { status: 200, headers: corsHeaders });
+    // Appareils qui n'existent plus (appli supprimée, autorisation retirée) : on les oublie
+    const morts = subs.filter((_, i) => {
+      const r = results[i];
+      return r.status === "rejected" && [404, 410].includes((r.reason as { statusCode?: number })?.statusCode ?? 0);
+    }).map((s) => s.id);
+    if (morts.length) await supabase.from("push_subscriptions").delete().in("id", morts);
+
+    const envoyes = results.filter((r) => r.status === "fulfilled").length;
+    return new Response(envoyes ? "sent" : "not delivered", { status: 200, headers: corsHeaders });
   } catch (e) {
     console.error("[send-push] ✗ exception:", String(e));
     return new Response(String(e), { status: 500, headers: corsHeaders });

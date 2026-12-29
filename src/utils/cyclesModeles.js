@@ -34,6 +34,21 @@ export function champsExercice(ex) {
   }
 }
 
+// Exercice venu d'un import ou de l'IA : ce qui manque reste vide, et une
+// intensité « aucune » n'est pas affichée à l'athlète.
+export function exerciceImporte(ex, i) {
+  const texte = v => (v === null || v === undefined || v === '' ? null : String(v))
+  const type = texte(ex.type_intensite)
+  return champsExercice({
+    code: texte(ex.code) || '', nom: texte(ex.nom) || '', ordre: i + 1,
+    series: parseInt(ex.series) || null, repetitions: texte(ex.repetitions),
+    tempo: texte(ex.tempo), recuperation: texte(ex.recuperation),
+    type_intensite: /^aucune?$/i.test(type || '') ? null : type, valeur_intensite: texte(ex.valeur_intensite),
+    bibliotheque_id: ex.bibliotheque_id, progressions: Array.isArray(ex.progressions) ? ex.progressions : null,
+    media_url: ex.media_url,
+  })
+}
+
 export function champsSeance(s) {
   return {
     nom: s.nom, ordre: s.ordre, type: s.type || 'musculation',
@@ -213,36 +228,46 @@ export function enregistrerModeleEnSortant(programme) {
     .catch(e => console.warn('[bibliotheque] synchronisation auto échouée :', e))
 }
 
-// Une séance du modèle est déjà chez le client s'il a une séance de même nom
-// ou à la même place dans le cycle (les séances du modèle sont recréées à
-// chaque enregistrement : on ne peut pas se fier à leur identifiant).
+// Une séance du modèle est déjà chez le client s'il a une séance de même nom,
+// ou, à la même place, une séance que le modèle ne connaît pas (renommée depuis).
+// Les séances du modèle sont recréées à chaque enregistrement : on ne peut pas
+// se fier à leur identifiant.
 const norm = s => (s || '').trim().toLowerCase()
 export function seancesManquantes(seancesModele, seancesClient) {
   const noms = new Set(seancesClient.map(s => norm(s.nom)))
-  const ordres = new Set(seancesClient.map(s => s.ordre))
-  return seancesModele.filter(ts => !noms.has(norm(ts.nom)) && !ordres.has(ts.ordre))
+  const nomsModele = new Set(seancesModele.map(s => norm(s.nom)))
+  const renommees = new Set(seancesClient.filter(s => !nomsModele.has(norm(s.nom))).map(s => s.ordre))
+  return seancesModele.filter(ts => !noms.has(norm(ts.nom)) && !renommees.has(ts.ordre))
 }
 
 // Programmes envoyés depuis ce modèle, avec leurs séances
 export async function copiesDuModele(templateId) {
-  const { data } = await supabase.from('programmes')
+  const { data, error } = await supabase.from('programmes')
     .select('id, nom, client_id, clients(prenom, nom), seances(id, nom, ordre)')
     .eq('modele_id', templateId).not('client_id', 'is', null)
+  if (error) throw new Error(error.message)
   return data || []
 }
 
 // Ajoute à chaque programme envoyé les séances du modèle qui lui manquent.
-// Renvoie, par client, les séances ajoutées.
-export async function mettreAJourCopies(templateId) {
+// `exclus` : programmes à laisser tels quels. Renvoie, par client, les séances ajoutées.
+export async function mettreAJourCopies(templateId, exclus = []) {
   await enregistrementsTermines()
-  const [{ data: modele }, copies] = await Promise.all([
+  const [{ data: modele, error }, copies] = await Promise.all([
     supabase.from('programme_template_seances').select('*').eq('template_id', templateId).order('ordre'),
     copiesDuModele(templateId),
   ])
+  if (error) throw new Error(error.message)
   const rapport = []
-  for (const p of copies) {
+  for (const p of copies.filter(x => !exclus.includes(x.id))) {
     const manquantes = seancesManquantes(modele || [], p.seances || [])
-    for (const ts of manquantes) await copierSeanceModele(p.id, ts, ts.ordre)
+    // À sa place dans le cycle, ou à la fin si le client a déjà une séance à ce rang
+    const pris = new Set((p.seances || []).map(s => s.ordre))
+    for (const ts of manquantes) {
+      const ordre = pris.has(ts.ordre) ? Math.max(0, ...pris) + 1 : ts.ordre
+      await copierSeanceModele(p.id, ts, ordre)
+      pris.add(ordre)
+    }
     rapport.push({ client: p.clients ? `${p.clients.prenom} ${p.clients.nom}` : 'Client', ajoutees: manquantes.map(t => t.nom.trim()) })
   }
   return rapport

@@ -8,6 +8,8 @@
 // délivrer une session pour l'autre. Marche à tous les coups, dans les deux sens,
 // dès la première fois.
 import { supabase } from './supabase'
+import { prevenir } from './components/Dialogue'
+import { purgerCachePrive } from './utils/purgeCachePrive'
 
 export const COACH_EMAIL  = 'wehrey.arthur@gmail.com'
 export const CLIENT_EMAIL = 'a.r.t.h.u.r@outlook.fr'
@@ -46,10 +48,11 @@ export async function switchAccount() {
     const { data, error } = await supabase.functions.invoke('switch-account')
     const s = data?.session
     if (error || !s?.access_token || !s?.refresh_token) {
-      alert("Bascule impossible pour le moment. Réessaie dans un instant.")
+      prevenir("Bascule impossible pour le moment. Réessaie dans un instant.")
       return false
     }
 
+    await purgerCachePrive()
     // Persistance garantie : on remplace la session stockée par la nouvelle.
     localStorage.setItem(storageKey(), JSON.stringify({
       access_token:  s.access_token,
@@ -65,7 +68,7 @@ export async function switchAccount() {
     window.location.href = '/'
     return true
   } catch (e) {
-    alert("Bascule impossible pour le moment. Réessaie dans un instant.")
+    prevenir("Bascule impossible pour le moment. Réessaie dans un instant.")
     return false
   }
 }

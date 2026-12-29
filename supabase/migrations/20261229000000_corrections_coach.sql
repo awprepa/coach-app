@@ -170,3 +170,50 @@ begin
     create unique index if not exists factures_numero_unique on public.factures (numero);
   end if;
 end $$;
+
+-- ── Modèles de séance : garder le cardio avant et après ────────────────────
+alter table public.seance_templates add column if not exists cardio_debut jsonb;
+alter table public.seance_templates add column if not exists cardio_fin   jsonb;
+
+-- ── Notifications : une inscription par appareil ───────────────────────────
+-- Avant, activer les notifications sur le Mac les coupait sur le téléphone.
+do $$
+declare r record;
+begin
+  -- Retire la règle « une seule inscription par compte », quel que soit son nom
+  for r in
+    select c.conname from pg_constraint c
+     where c.conrelid = 'public.push_subscriptions'::regclass and c.contype = 'u'
+       and (select array_agg(a.attname::text) from pg_attribute a where a.attrelid = c.conrelid and a.attnum = any(c.conkey)) = array['user_id']
+  loop
+    execute format('alter table public.push_subscriptions drop constraint %I', r.conname);
+  end loop;
+  for r in
+    select i.indexrelid::regclass as nom from pg_index i
+     where i.indrelid = 'public.push_subscriptions'::regclass and i.indisunique and not i.indisprimary and i.indnatts = 1
+       and (select attname from pg_attribute where attrelid = i.indrelid and attnum = i.indkey[0]) = 'user_id'
+  loop
+    execute format('drop index %s', r.nom);
+  end loop;
+end $$;
+alter table public.push_subscriptions add column if not exists endpoint text generated always as (subscription ->> 'endpoint') stored;
+create unique index if not exists push_subscriptions_appareil on public.push_subscriptions (user_id, endpoint);
+
+-- ── Messages : photos et PDF ───────────────────────────────────────────────
+alter table public.messages add column if not exists piece jsonb;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('messages', 'messages', false, 10485760, array['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'])
+  on conflict (id) do nothing;
+
+-- Rangement : expéditeur / destinataire / fichier. Seuls ces deux-là le lisent ;
+-- un joueur ne peut envoyer qu'au coach.
+drop policy if exists "messages_pieces_lecture" on storage.objects;
+create policy "messages_pieces_lecture" on storage.objects for select to authenticated
+  using (bucket_id = 'messages' and auth.uid()::text in ((storage.foldername(name))[1], (storage.foldername(name))[2]));
+drop policy if exists "messages_pieces_envoi" on storage.objects;
+create policy "messages_pieces_envoi" on storage.objects for insert to authenticated
+  with check (bucket_id = 'messages' and (storage.foldername(name))[1] = auth.uid()::text
+    and (public.is_coach() or (storage.foldername(name))[2] = (select trim(both '"' from value::text) from public.app_settings where key = 'coach_user_id')));
+drop policy if exists "messages_pieces_retrait" on storage.objects;
+create policy "messages_pieces_retrait" on storage.objects for delete to authenticated
+  using (bucket_id = 'messages' and (storage.foldername(name))[1] = auth.uid()::text);

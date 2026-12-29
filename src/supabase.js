@@ -7,6 +7,11 @@ const _client = createClient(
   process.env.REACT_APP_SUPABASE_KEY
 )
 
+// Compte connecté : une action faite hors ligne n'est envoyée que par son auteur
+let utilisateur = null
+_client.auth.onAuthStateChange((_, session) => { utilisateur = session?.user?.id || null })
+const estAMoi = item => !item.user || !utilisateur || item.user === utilisateur
+
 // ── Tables dont la clé primaire n'est pas "id" ────────────────────────────
 const TABLE_PK = { app_settings: 'key' }
 function pk(table) { return TABLE_PK[table] || 'id' }
@@ -18,6 +23,8 @@ const FILTRES_LOCAUX = ['eq', 'neq', 'in', 'gte', 'lte', 'gt', 'lt']
 function appliquerFiltres(requete, filtres) {
   return filtres.reduce((q, f) => f.a ? q[f.t](...f.a) : q[f.t](f.c, f.t === 'in' ? f.vs : f.v), requete)
 }
+
+const HORS_LIGNE = { message: 'Pas de connexion internet.', code: 'HORS_LIGNE' }
 
 // ── Proxy builder (intercepte chaque query supabase) ──────────────────────
 class OfflineBuilder {
@@ -109,6 +116,8 @@ class OfflineBuilder {
     if (navigator.onLine) {
       try {
         const res = await this._real
+        // Wi-Fi sans internet : la bibliothèque renvoie l'erreur au lieu de la lancer
+        if (res.error && res.status === 0) return isMut ? this._offlineMut() : this._offlineRead()
         if (!res.error) {
           // Cache les résultats SELECT
           if (this._op === 'select' && res.data) {
@@ -145,11 +154,12 @@ class OfflineBuilder {
   async _offlineRead() {
     try {
       const tbl = localDB.tables.find(t => t.name === this._table)
-      if (!tbl) return { ...this._shape([]), _offline: true }
+      // Pas de copie sur l'appareil : le dire, plutôt que d'afficher « Aucun… »
+      if (!tbl) return { ...this._shape([]), error: HORS_LIGNE, _offline: true }
       const rows = this._filter(await tbl.toArray())
       return { ...this._shape(rows), _offline: true }
     } catch {
-      return { ...this._shape([]), _offline: true }
+      return { ...this._shape([]), error: HORS_LIGNE, _offline: true }
     }
   }
 
@@ -157,6 +167,7 @@ class OfflineBuilder {
   async _offlineMut() {
     const { _table: table, _op: op, _payload: payload, _filters: filters } = this
     let localData = null
+    let aEnvoyer = payload
 
     try {
       const tbl = localDB.tables.find(t => t.name === table)
@@ -166,6 +177,9 @@ class OfflineBuilder {
         const rows = (Array.isArray(payload) ? payload : [payload]).map(r => ({
           ...r, [pkField]: r[pkField] || crypto.randomUUID(), _offline: true,
         }))
+        // L'identifiant créé ici est envoyé tel quel : ce qu'on ajoute dedans
+        // avant le retour du réseau reste relié, et un double envoi est refusé.
+        aEnvoyer = rows.map(({ _offline, ...r }) => r)
         if (tbl) await tbl.bulkPut(rows)
         localData = rows.length === 1 ? rows[0] : rows
 
@@ -199,11 +213,13 @@ class OfflineBuilder {
     // Ajoute à la queue de sync
     await localDB._sync_queue.add({
       table, operation: op,
-      payload:    JSON.stringify(payload),
+      payload:    JSON.stringify(aEnvoyer),
       filters:    JSON.stringify(filters),
       onConflict: this._onConflict || null,   // préserve l'upsert onConflict pour le replay
       timestamp:  Date.now(),
+      user:       utilisateur,
     })
+    if (navigator.onLine) reessayerPlusTard()
 
     // Notifie l'UI
     window.dispatchEvent(new CustomEvent('aw:queue-updated'))
@@ -270,8 +286,15 @@ export function _flushQueue() {
   return envoiEnCours
 }
 
+// Connexion instable : l'évènement « online » ne viendra pas, on réessaie seul
+let rappel = null
+function reessayerPlusTard() {
+  clearTimeout(rappel)
+  rappel = setTimeout(() => _flushQueue().catch(() => {}), 30000)
+}
+
 async function _envoyerFile() {
-  const queue = await localDB._sync_queue.orderBy('timestamp').toArray()
+  const queue = (await localDB._sync_queue.orderBy('timestamp').toArray()).filter(estAMoi)
   if (!queue.length) return
 
   for (const item of queue) {
@@ -295,7 +318,14 @@ async function _envoyerFile() {
         b = appliquerFiltres(b.delete(), filters)
       }
 
-      const { error } = await b
+      let { error, status } = await b
+      if (error && status === 0) { reessayerPlusTard(); return } // toujours pas de réseau : on garde l'ordre
+      // Table dont l'identifiant n'est pas créé par l'appli : on le laisse à la base
+      if (item.operation === 'insert' && ['22P02', 'PGRST204', '428C9'].includes(error?.code)) {
+        ({ error } = await _client.from(item.table).insert([payload].flat().map(({ id, ...r }) => r)))
+      }
+      // Déjà arrivé lors d'un envoi précédent
+      if (item.operation === 'insert' && error?.code === '23505' && /_pkey/.test(error.message)) error = null
       // Refus définitif de la base (droits, donnée invalide, déjà existant) :
       // réessayer n'y changerait rien, et l'action resterait « en attente » à vie.
       const refus = error && /^(22|23|42|P0|PGRST2)/.test(error.code || '')
@@ -366,7 +396,7 @@ if (typeof window !== 'undefined') {
 
 // ── Compte des actions en attente ─────────────────────────────────────────
 export async function pendingCount() {
-  return localDB._sync_queue.count()
+  return (await localDB._sync_queue.toArray()).filter(estAMoi).length
 }
 
 // ── Export principal : le client proxifié ─────────────────────────────────

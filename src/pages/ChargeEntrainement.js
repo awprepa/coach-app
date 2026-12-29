@@ -1,5 +1,6 @@
 import { Fragment, useState, useEffect, useCallback } from 'react'
 import { supabase } from '../supabase'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
 import { sendNotif } from '../notifs'
 import ClientPicker from '../components/ClientPicker'
 import { isoLocal, semaineDepuis } from '../utils/dates'
@@ -332,7 +333,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     const { data, error } = await supabase.from('demandes_max')
       .insert({ exercice_id: exerciceId, client_id: clientId })
       .select().single()
-    if (error) { alert(error.message); return }
+    if (error) { pasEnregistre(error, "La demande n'a pas été envoyée."); return }
     setMaxDemandes(prev => ({ ...prev, [exerciceId]: data }))
     const { data: exo } = await supabase.from('exercices').select('nom').eq('id', exerciceId).maybeSingle()
     const { data: client } = await supabase.from('clients').select('user_id').eq('id', clientId).maybeSingle()
@@ -349,7 +350,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
   async function annulerDemandeMax(exerciceId) {
     const demande = maxDemandes[exerciceId]
     if (!demande) return
-    await supabase.from('demandes_max').delete().eq('id', demande.id)
+    if (!await ecrire(supabase.from('demandes_max').delete().eq('id', demande.id), "La demande n'a pas été annulée.")) return
     setMaxDemandes(prev => { const n = { ...prev }; delete n[exerciceId]; return n })
   }
 
@@ -357,7 +358,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
     const { data, error } = await supabase.from('demandes_video')
       .insert({ exercice_id: exerciceId, client_id: clientId })
       .select().single()
-    if (error) { alert(error.message); return }
+    if (error) { pasEnregistre(error, "La demande n'a pas été envoyée."); return }
     setVideoDemandes(prev => ({ ...prev, [exerciceId]: data }))
     const { data: exo } = await supabase.from('exercices').select('nom').eq('id', exerciceId).maybeSingle()
     const { data: client } = await supabase.from('clients').select('user_id').eq('id', clientId).maybeSingle()
@@ -448,7 +449,7 @@ export function ChargePanel({ clientId, clientPrenom, clientNom }) {
       const sessions = []
       rapports.forEach(r => {
         const lignes = r.lignes || []
-        const ligne = lignes.find(l => (l.joueur || '').toUpperCase() === clientKey && l.periode_num === 0)
+        const ligne = lignes.find(l => (l.client_id === clientId || (l.joueur || '').toUpperCase() === clientKey) && l.periode_num === 0 && !l.doublon)
         if (!ligne) return
         const metrics = {}
         GPS_Z_METRICS.forEach(({ key }) => { const val = parseFloat(ligne[key]); if (!isNaN(val) && val > 0) metrics[key] = val })

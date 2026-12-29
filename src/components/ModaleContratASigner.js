@@ -1,6 +1,5 @@
 import AppLogo from './AppLogo'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { sendNotif, getCoachId } from '../notifs'
 
@@ -66,7 +65,6 @@ async function genererPdf(contrat, client, { ip, mention, dateSignature }) {
 }
 
 export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
-  const navigate = useNavigate()
   const [checkedCgv,   setCheckedCgv]   = useState(false)
   const [checkedRetro, setCheckedRetro] = useState(false)
   const [mention,      setMention]      = useState('')
@@ -159,7 +157,7 @@ export default function ModaleContratASigner({ contrat, clientId, onSigne }) {
             ))}
           </div>
 
-          <button onClick={() => navigate('/cgv')} style={S.cgvLink}>
+          <button onClick={() => window.open('/cgv', '_blank', 'noopener')} style={S.cgvLink}>
             Lire les CGV dans un onglet dédié →
           </button>
 

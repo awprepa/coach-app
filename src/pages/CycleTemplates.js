@@ -5,6 +5,11 @@ import SeanceAIModal from '../components/SeanceAIModal'
 import ClientPicker from '../components/ClientPicker'
 import Icon from '../components/Icon'
 import { Cadre, TitrePanneau, Recherche, GroupeTri, ItemTri, LienTri, BIB } from '../components/BiblioCadre'
+import { confirmer, demander, informer, prevenir } from '../components/Dialogue'
+import { ecrire, pasEnregistre } from '../utils/ecrire'
+import { sansAccent } from '../utils/texte'
+import useListeLocale from '../hooks/useListeLocale'
+import useEscape from '../hooks/useEscape'
 import { copierSeanceModele, copiesDuModele, enregistrementsTermines, mettreAJourCopies, seancesManquantes } from '../utils/cyclesModeles'
 
 const TOUS = '__tous'
@@ -14,6 +19,7 @@ export default function CycleTemplates() {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState([])
   const [loading, setLoading] = useState(true)
+  const [erreurChargement, setErreurChargement] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [showAI, setShowAI] = useState(false)
   const [ouvrantId, setOuvrantId] = useState(null) // template en cours de matérialisation en brouillon
@@ -29,10 +35,10 @@ export default function CycleTemplates() {
   const [programmeToOverwrite, setProgrammeToOverwrite] = useState(null)
   const [loadingProgrammes, setLoadingProgrammes] = useState(false)
   // ── Mettre à jour les cycles déjà envoyés (ajout des nouvelles séances) ──
-  const [majModal, setMajModal] = useState(null) // { template, copies, enCours, rapport }
+  const [majModal, setMajModal] = useState(null) // { template, copies, enCours, rapport, exclus }
 
   // ── Dossiers ─────────────────────────────────────────────────────────────────
-  const [openFolders, setOpenFolders]     = useState(new Set())
+  const [openFolders, setOpenFolders]     = useListeLocale('dossiers_modeles_cycle')
   const [showNewFolder, setShowNewFolder] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
   const [renamingFolder, setRenamingFolder] = useState(null)
@@ -47,13 +53,12 @@ export default function CycleTemplates() {
   const load = useCallback(async () => {
     setLoading(true)
     await enregistrementsTermines()
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('programme_templates')
       .select('*, programme_template_seances(*)')
       .order('created_at', { ascending: false })
-    const list = data || []
-    setTemplates(list)
-    setOpenFolders(new Set())
+    setErreurChargement(!!error)
+    if (!error) setTemplates(data || [])
     setLoading(false)
   }, [])
 
@@ -76,26 +81,27 @@ export default function CycleTemplates() {
   }
 
   async function renommerDossier(oldName, newName) {
-    if (!newName.trim() || newName === oldName) { setRenamingFolder(null); return }
-    await supabase.from('programme_templates').update({ dossier: newName.trim() }).eq('dossier', oldName)
+    if (!newName.trim() || newName.trim() === oldName) { setRenamingFolder(null); return }
+    setRenamingFolder(null)
+    if (templates.some(t => t.dossier === newName.trim()) && !await confirmer(`Le dossier « ${newName.trim()} » existe déjà. Réunir les deux dossiers ?`, { action: 'Réunir' })) return
+    if (!await ecrire(supabase.from('programme_templates').update({ dossier: newName.trim() }).eq('dossier', oldName), "Le dossier n'a pas été renommé.")) return
     setTemplates(prev => prev.map(t => t.dossier === oldName ? { ...t, dossier: newName.trim() } : t))
     setOpenFolders(prev => { const n = new Set(prev); n.delete(oldName); n.add(newName.trim()); return n })
     if (dossierActif === oldName) setDossierActif(newName.trim())
-    setRenamingFolder(null)
   }
 
   async function supprimerDossier(name) {
-    if (!window.confirm(`Supprimer le dossier "${name}" ? Les templates seront déplacés dans "Sans dossier".`)) return
-    await supabase.from('programme_templates').update({ dossier: null }).eq('dossier', name)
+    if (!await confirmer(`Supprimer le dossier « ${name} » ? Les cycles qu'il contient sont gardés, dans « Sans dossier ».`, { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('programme_templates').update({ dossier: null }).eq('dossier', name), "Le dossier n'a pas été supprimé.")) return
     setTemplates(prev => prev.map(t => t.dossier === name ? { ...t, dossier: null } : t))
     setOpenFolders(prev => { const n = new Set(prev); n.delete(name); return n })
     if (dossierActif === name) setDossierActif(TOUS)
   }
 
   async function deplacerDansFolder(templateId, dossier) {
-    await supabase.from('programme_templates').update({ dossier: dossier || null }).eq('id', templateId)
-    setTemplates(prev => prev.map(t => t.id === templateId ? { ...t, dossier: dossier || null } : t))
     setMovingId(null)
+    if (!await ecrire(supabase.from('programme_templates').update({ dossier: dossier || null }).eq('id', templateId), "Le déplacement n'a pas été enregistré.")) return
+    setTemplates(prev => prev.map(t => t.id === templateId ? { ...t, dossier: dossier || null } : t))
   }
 
   useEffect(() => { load() }, [load])
@@ -117,35 +123,51 @@ export default function CycleTemplates() {
   }
 
   async function ouvrirMaj(t) {
-    setMajModal({ template: t, copies: null, enCours: false, rapport: null })
-    const copies = await copiesDuModele(t.id)
+    setMajModal({ template: t, copies: null, enCours: false, rapport: null, exclus: [] })
+    let copies
+    try { copies = await copiesDuModele(t.id) } catch (e) { setMajModal(null); pasEnregistre(e, "Les cycles envoyés n'ont pas pu être lus."); return }
     setMajModal(m => m && m.template.id === t.id ? { ...m, copies } : m)
   }
   async function appliquerMaj() {
     setMajModal(m => ({ ...m, enCours: true }))
     try {
-      const rapport = await mettreAJourCopies(majModal.template.id)
+      const rapport = await mettreAJourCopies(majModal.template.id, majModal.exclus)
       setMajModal(m => ({ ...m, enCours: false, rapport }))
     } catch (err) {
-      alert('La mise à jour a échoué : ' + err.message)
+      pasEnregistre(err, "La mise à jour s'est arrêtée. Relance-la : les séances déjà ajoutées ne le seront pas deux fois.")
       setMajModal(m => ({ ...m, enCours: false }))
     }
   }
 
-  // Crée un nouveau template vide + son brouillon d'édition, et ouvre directement
+  // Crée un nouveau modèle vide + son brouillon d'édition, et ouvre directement
   // ce brouillon dans le vrai éditeur de cycle (Programme.js / Seance.js).
   async function creerTemplate() {
+    const nom = (await demander('Nom du nouveau cycle', '', { action: 'Créer', exemple: 'Force 8 semaines' }))?.trim()
+    if (!nom || ouvrantId) return
+    setOuvrantId('nouveau')
     const { data: tpl, error } = await supabase
       .from('programme_templates')
-      .insert({ nom: 'Nouveau cycle', semaines: 8, description: '' })
+      .insert({ nom, semaines: 8, description: '', ...dossierCourant() })
       .select().single()
-    if (error) { alert(error.message); return }
-    const { data: draft, error: e2 } = await supabase
-      .from('programmes')
-      .insert({ nom: tpl.nom, semaines: tpl.semaines, bibliotheque_template_id: tpl.id })
-      .select().single()
-    if (e2) { alert(e2.message); return }
-    navigate(`/programme/${draft.id}`)
+    if (error) { pasEnregistre(error, "Le cycle n'a pas été créé."); setOuvrantId(null); return }
+    await ouvrirDraft(tpl)
+  }
+  const dossierCourant = () => [TOUS, SANS].includes(dossierActif) ? {} : { dossier: dossierActif }
+
+  async function dupliquer(t) {
+    if (ouvrantId) return
+    setOuvrantId(t.id)
+    try {
+      const { data: copie, error } = await supabase.from('programme_templates')
+        .insert({ nom: `${t.nom} (copie)`, semaines: t.semaines, description: t.description, dossier: t.dossier || null }).select('id').single()
+      if (error) throw error
+      const seances = (t.programme_template_seances || []).map(({ id, template_id, created_at, ...s }) => ({ ...s, template_id: copie.id }))
+      const { error: e2 } = seances.length ? await supabase.from('programme_template_seances').insert(seances) : {}
+      if (e2) { await supabase.from('programme_templates').delete().eq('id', copie.id); throw e2 }
+      await load()
+      informer('Cycle dupliqué')
+    } catch (e) { pasEnregistre(e, "Le cycle n'a pas été dupliqué.") }
+    setOuvrantId(null)
   }
 
   // "Modifier" un template existant : rouvre son brouillon s'il existe déjà,
@@ -162,12 +184,12 @@ export default function CycleTemplates() {
         .from('programmes')
         .insert({ nom: t.nom, semaines: t.semaines, bibliotheque_template_id: t.id })
         .select().single()
-      if (error) { alert(error.message); return }
+      if (error) { pasEnregistre(error, "Le cycle n'a pas pu être ouvert."); return }
       try {
         await materialiserSeances(t.programme_template_seances, draft.id)
       } catch (err) {
         await supabase.from('programmes').delete().eq('id', draft.id)
-        alert(`Le cycle n'a pas pu être ouvert : ${err.message}`)
+        pasEnregistre(err, "Le cycle n'a pas pu être ouvert.")
         return
       }
       navigate(`/programme/${draft.id}`)
@@ -181,27 +203,23 @@ export default function CycleTemplates() {
     // Créer le template
     const { data: tmpl, error: tmplErr } = await supabase
       .from('programme_templates')
-      .insert({ nom: cycle.nom, semaines: cycle.semaines, description: cycle.note_ia || '' })
+      .insert({ nom: cycle.nom, semaines: cycle.semaines, description: cycle.note_ia || null, ...dossierCourant() })
       .select().single()
     if (tmplErr) throw tmplErr
 
     // Créer les séances du template
-    let ordre = 0
-    for (const s of (cycle.seances || [])) {
-      await supabase.from('programme_template_seances').insert({
-        template_id: tmpl.id,
-        nom: s.nom,
-        jour: ordre + 1,
-        ordre: ordre++,
-        exercices: s.exercices || [],
-      })
+    const { error } = await supabase.from('programme_template_seances').insert(
+      cycle.seances.map(s => ({ template_id: tmpl.id, nom: s.nom, jour: s.ordre, ordre: s.ordre, exercices: s.exercices })))
+    if (error) {
+      await supabase.from('programme_templates').delete().eq('id', tmpl.id)
+      throw error
     }
     await load()
   }
 
   async function deleteTemplate(id) {
-    await supabase.from('programme_templates').delete().eq('id', id)
     setDeleteConfirm(null)
+    if (!await ecrire(supabase.from('programme_templates').delete().eq('id', id), "Le cycle n'a pas été supprimé.")) return
     load()
   }
 
@@ -218,18 +236,22 @@ export default function CycleTemplates() {
   async function fetchClientProgrammes(clientId) {
     setLoadingProgrammes(true)
     setProgrammeToOverwrite(null)
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('programmes')
       .select('id, nom, semaines, date_debut')
       .eq('client_id', clientId)
       .order('created_at', { ascending: false })
+    if (error) pasEnregistre(error, "Les cycles de ce client n'ont pas pu être chargés.")
     setClientProgrammes(data || [])
     setLoadingProgrammes(false)
   }
 
   async function sendToClient() {
     if (!sendForm.client_id || !sendModal) return
-    if (sendMode === 'ecraser' && !programmeToOverwrite) return
+    if (sendMode === 'ecraser') {
+      if (!programmeToOverwrite) return
+      if (!await confirmer(`Remplacer « ${programmeToOverwrite.nom} » de ${selectedClient?.prenom || 'ce client'} par « ${sendForm.nom || sendModal.nom} » ?\n\nLes séances actuelles seront supprimées avec les charges, les séries, les RPE et les notes déjà saisis. Impossible de revenir en arrière.`, { action: 'Remplacer', danger: true })) return
+    }
     setSending(true)
 
     let progId
@@ -240,13 +262,13 @@ export default function CycleTemplates() {
         .from('programmes')
         .insert({ nom: sendForm.nom || sendModal.nom, semaines: sendModal.semaines, client_id: sendForm.client_id, date_debut: sendForm.date_debut || null, modele_id: sendModal.id })
         .select().single()
-      if (error) { alert(error.message); setSending(false); return }
+      if (error) { pasEnregistre(error, "Le cycle n'a pas été envoyé."); setSending(false); return }
       progId = prog.id
     } else {
       // Écraser le cycle existant
       progId = programmeToOverwrite.id
       const { data: oldSeances, error } = await supabase.from('seances').select('id').eq('programme_id', progId)
-      if (error) { alert(error.message); setSending(false); return }
+      if (error) { pasEnregistre(error, "Le cycle n'a pas été envoyé."); setSending(false); return }
       anciennes = (oldSeances || []).map(s => s.id)
     }
 
@@ -255,7 +277,7 @@ export default function CycleTemplates() {
       await materialiserSeances(sendModal.programme_template_seances, progId)
     } catch (err) {
       if (sendMode === 'nouveau') await supabase.from('programmes').delete().eq('id', progId)
-      alert(`Le cycle n'a pas été envoyé : ${err.message}`)
+      pasEnregistre(err, "Le cycle n'a pas été envoyé.")
       setSending(false)
       return
     }
@@ -268,7 +290,7 @@ export default function CycleTemplates() {
       const { error: e2 } = await supabase.from('programmes')
         .update({ nom: sendForm.nom || sendModal.nom, semaines: sendModal.semaines, date_debut: sendForm.date_debut || programmeToOverwrite.date_debut, modele_id: sendModal.id })
         .eq('id', progId)
-      if (e1 || e2) { alert(`Le cycle n'a été remplacé qu'en partie : ${(e1 || e2).message}`); setSending(false); return }
+      if (e1 || e2) { pasEnregistre(e1 || e2, "Le cycle n'a été remplacé qu'en partie."); setSending(false); return }
     }
 
     setSendSuccess(`${selectedClient?.prenom} ${selectedClient?.nom}`)
@@ -276,13 +298,15 @@ export default function CycleTemplates() {
     setTimeout(() => { setSendModal(null); navigate(`/programme/${progId}`) }, 1500)
   }
 
+  useEscape(() => { if (!sending && !majModal?.enCours) { setSendModal(null); setMajModal(null) } })
+
   // ─── LISTE ───────────────────────────────────────────────────────────────────
   {
     const allFolders = [...new Set([...openFolders, ...templates.map(t => t.dossier).filter(Boolean)])].sort()
-    const q = recherche.trim().toLowerCase()
+    const q = sansAccent(recherche.trim())
     const visibles = templates
       .filter(t => dossierActif === TOUS || (dossierActif === SANS ? !t.dossier : t.dossier === dossierActif))
-      .filter(t => !q || t.nom.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q))
+      .filter(t => !q || sansAccent(`${t.nom} ${t.description || ''} ${(t.programme_template_seances || []).map(s => s.nom).join(' ')}`).includes(q))
     const titreSelection = dossierActif === TOUS ? 'Tous les cycles' : dossierActif === SANS ? 'Sans dossier' : dossierActif
     const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
@@ -331,7 +355,8 @@ export default function CycleTemplates() {
                   </div>
                 )}
               </div>
-              <button style={BIB.icone} onClick={() => setDeleteConfirm(t.id)} title="Supprimer le template" aria-label="Supprimer le template"><Icon name="trash" size={14} /></button>
+              <button style={BIB.icone} onClick={() => dupliquer(t)} disabled={ouvrantId === t.id} title="Dupliquer le cycle" aria-label="Dupliquer le cycle"><Icon name="copy" size={14} /></button>
+              <button style={BIB.icone} onClick={() => setDeleteConfirm(t.id)} title="Supprimer le cycle" aria-label="Supprimer le cycle"><Icon name="trash" size={14} /></button>
             </div>
           </div>
 
@@ -420,7 +445,7 @@ export default function CycleTemplates() {
 
         <Cadre panneau={
           <>
-            <TitrePanneau titre="Templates de cycles" sous={pluriel(templates.length, 'cycle')} />
+            <TitrePanneau titre="Modèles de cycles" sous={pluriel(templates.length, 'cycle')} />
             <Recherche value={recherche} onChange={setRecherche} placeholder="Rechercher un cycle" />
             <GroupeTri titre="Dossiers" action={<LienTri onClick={() => setShowNewFolder(true)}>+ Nouveau</LienTri>}>
               {showNewFolder && (
@@ -467,10 +492,10 @@ export default function CycleTemplates() {
           ) : visibles.length === 0 ? (
             <div style={BIB.vide}>
               <p style={{ fontWeight: 700, color: '#374151', margin: '0 0 0.35rem' }}>
-                {templates.length === 0 ? 'Aucun cycle' : q ? 'Aucun cycle ne correspond' : 'Dossier vide'}
+                {erreurChargement ? 'Chargement impossible' : templates.length === 0 ? 'Aucun cycle' : q ? 'Aucun cycle ne correspond' : 'Dossier vide'}
               </p>
               <p style={{ margin: 0 }}>
-                {templates.length === 0 ? 'Crée un cycle pour l’appliquer rapidement à tes clients.'
+                {erreurChargement ? <button onClick={load} style={BIB.btnPetit}>Réessayer</button> : templates.length === 0 ? 'Crée un cycle pour l’appliquer rapidement à tes clients.'
                   : q ? 'Change ta recherche.' : 'Range un cycle ici avec l’icône dossier de sa carte.'}
               </p>
             </div>
@@ -484,7 +509,7 @@ export default function CycleTemplates() {
         const modele = [...(majModal.template.programme_template_seances || [])].sort((a, b) => a.ordre - b.ordre)
         const copies = majModal.copies
         const aFaire = (copies || []).map(p => ({ p, manquantes: seancesManquantes(modele, p.seances || []) }))
-        const total = aFaire.reduce((n, x) => n + x.manquantes.length, 0)
+        const total = aFaire.reduce((n, x) => n + (majModal.exclus.includes(x.p.id) ? 0 : x.manquantes.length), 0)
         return (
           <div style={S.overlay} onClick={() => !majModal.enCours && setMajModal(null)}>
             <div style={{ ...S.modal, maxWidth: 520 }} onClick={e => e.stopPropagation()}>
@@ -511,18 +536,22 @@ export default function CycleTemplates() {
               ) : (
                 <>
                   {aFaire.map(({ p, manquantes }) => (
-                    <div key={p.id} style={{ padding: '0.6rem 0', borderTop: '1px solid #f3f4f6', fontSize: '0.88rem' }}>
+                    <label key={p.id} style={{ display: 'flex', gap: 10, padding: '0.6rem 0', borderTop: '1px solid #f3f4f6', fontSize: '0.88rem', cursor: manquantes.length ? 'pointer' : 'default' }}>
+                      <input type="checkbox" disabled={!manquantes.length} checked={manquantes.length > 0 && !majModal.exclus.includes(p.id)} style={{ accentColor: '#333333', width: 18, height: 18, flexShrink: 0 }}
+                        onChange={() => setMajModal(m => ({ ...m, exclus: m.exclus.includes(p.id) ? m.exclus.filter(x => x !== p.id) : [...m.exclus, p.id] }))} />
+                      <span>
                       <b>{p.clients ? `${p.clients.prenom} ${p.clients.nom}` : 'Client'}</b>
                       <span style={{ color: '#6b7280' }}> · {(p.seances || []).length} séance{(p.seances || []).length > 1 ? 's' : ''} aujourd'hui</span>
                       <div style={{ color: manquantes.length ? '#1a1a1a' : '#6b7280', marginTop: 2 }}>
                         {manquantes.length ? `À ajouter : ${manquantes.map(t => t.nom.trim()).join(', ')}` : 'Déjà à jour'}
                       </div>
-                    </div>
+                      </span>
+                    </label>
                   ))}
                   <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
                     <button style={S.btnSecondary} onClick={() => setMajModal(null)} disabled={majModal.enCours}>Annuler</button>
                     <button style={{ ...S.btnPrimary, opacity: total && !majModal.enCours ? 1 : 0.5 }} onClick={appliquerMaj} disabled={!total || majModal.enCours}>
-                      {majModal.enCours ? 'Mise à jour…' : total ? `Ajouter ${total} séance${total > 1 ? 's' : ''}` : 'Tout est à jour'}
+                      {majModal.enCours ? 'Mise à jour…' : total ? `Ajouter ${total} séance${total > 1 ? 's' : ''}` : aFaire.some(x => x.manquantes.length) ? 'Choisis un client' : 'Tout est à jour'}
                     </button>
                   </div>
                 </>
@@ -556,7 +585,7 @@ export default function CycleTemplates() {
                   <div>
                     <div style={{ fontWeight: '800', fontSize: '1.05rem', color: '#333333' }}>Envoyer un cycle</div>
                     <div style={{ fontSize: '0.8rem', color: '#6b7280', marginTop: '2px' }}>
-                      Template : <strong>{sendModal.nom}</strong> · {sendModal.semaines} sem.
+                      Modèle : <strong>{sendModal.nom}</strong> · {sendModal.semaines} sem.
                     </div>
                   </div>
                   <button onClick={() => setSendModal(null)} style={S.btnIcon} aria-label="Fermer"><Icon name="x" size={18} /></button>
@@ -652,7 +681,7 @@ export default function CycleTemplates() {
                     )}
                     {programmeToOverwrite && (
                       <div style={{ fontSize: '0.78rem', color: '#92400e', marginTop: '0.4rem', padding: '0.4rem 0.75rem', background: '#fef3c7', borderRadius: '8px' }}>
-                        Les séances et exercices de « {programmeToOverwrite.nom} » seront effacés et remplacés par le template, avec les charges et les notes déjà saisies par le client.
+                        Les séances et exercices de « {programmeToOverwrite.nom} » seront effacés et remplacés par le modèle, avec les charges et les notes déjà saisies par le client.
                       </div>
                     )}
                   </div>

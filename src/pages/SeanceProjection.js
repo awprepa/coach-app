@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { semaineDepuis } from '../utils/dates'
+import { youtubeId } from '../utils/media'
 import { consignesSemaine, intensiteTexte } from '../utils/progressions'
 
 // ── Utilitaires couleur ────────────────────────────────────────────────────────
@@ -124,13 +125,6 @@ function makeBlockColor(palette, letter) {
   if (!letter) return '#6b7280'
   const idx = letter.toUpperCase().charCodeAt(0) - 65
   return palette[Math.max(0, idx) % palette.length]
-}
-
-// Extrait l'id d'une vidéo YouTube depuis une URL (même logique que côté client)
-function youtubeId(url) {
-  if (!url) return null
-  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/)
-  return m ? m[1] : null
 }
 
 // Média d'un exercice : quand une progression change l'exercice pour la semaine

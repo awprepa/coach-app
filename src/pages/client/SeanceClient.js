@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabase'
+import { confirmer, prevenir } from '../../components/Dialogue'
+import { pasEnregistre } from '../../utils/ecrire'
 import { useTimer } from '../../context/TimerContext'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell as RechartsCell, LineChart, Line, Legend } from 'recharts'
 import ClientBottomNav from '../../components/ClientBottomNav'
@@ -791,7 +793,7 @@ export default function SeanceClient() {
         }
       }
     } catch (e) {
-      alert("L'essai n'a pas pu être enregistré : " + (e?.message || 'erreur'))
+      pasEnregistre(e, "L'essai n'a pas pu être enregistré.")
     }
     setMaxEnCours(null)
   }
@@ -1444,12 +1446,9 @@ export default function SeanceClient() {
       return
     }
 
-    const deplacer = window.confirm(
-      `Tu as déjà rempli des données pour la semaine ${semaineActuelle}.\n\n` +
-      `Veux-tu les déplacer vers la semaine ${nouvelleSemaine} ?\n\n` +
-      `OK = déplacer les poids/reps/notes déjà saisis vers S${nouvelleSemaine}.\n` +
-      `Annuler = juste changer de semaine sans rien déplacer.`
-    )
+    const deplacer = await confirmer(
+      `Déplacer ce que tu as saisi vers la semaine ${nouvelleSemaine} ?\n\nPoids, répétitions et notes de la semaine ${semaineActuelle} iraient en semaine ${nouvelleSemaine}. Sinon, tu changes juste de semaine et rien ne bouge.`,
+      { action: 'Déplacer', annuler: 'Juste changer de semaine' })
     if (!deplacer) {
       window.location.href = `/client/seance/${id}?semaine=${nouvelleSemaine}`
       return
@@ -1465,7 +1464,7 @@ export default function SeanceClient() {
       supabase.from('bloc_skips').select('id').eq('seance_id', id).eq('semaine', nouvelleSemaine).limit(1),
     ])
     if (exTracking?.length || exCharges?.length || exRpe?.length || exComm?.length || exSkips?.length) {
-      alert(`La semaine ${nouvelleSemaine} contient déjà des données pour cette séance : le déplacement a été annulé pour ne rien écraser.`)
+      prevenir(`La semaine ${nouvelleSemaine} contient déjà des données pour cette séance : le déplacement a été annulé pour ne rien écraser.`)
       return
     }
 

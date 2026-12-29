@@ -1,11 +1,9 @@
 import AppLogo from './AppLogo'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { CONDITIONS_CONTENU, CURRENT_CONDITIONS_VERSION } from '../pages/Conditions'
 
 export default function ModaleConditions({ clientId, onAccepte }) {
-  const navigate = useNavigate()
   const [checked, setChecked] = useState(false)
   const [mention, setMention] = useState('')
   const [saving,  setSaving]  = useState(false)
@@ -58,7 +56,7 @@ export default function ModaleConditions({ clientId, onAccepte }) {
             ))}
           </div>
 
-          <button onClick={() => navigate('/conditions')} style={S.cgvLink}>
+          <button onClick={() => window.open('/conditions', '_blank', 'noopener')} style={S.cgvLink}>
             Lire dans un onglet dédié →
           </button>
 

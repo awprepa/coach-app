@@ -99,8 +99,7 @@ export function calculer(schema, { vmi, effort, intensite }) {
 // Applique le facteur k au dessin, autour du point de départ du parcours.
 export function mettreAEchelle(schema, k) {
   const a0 = schema.arrows?.[0]
-  if (!a0) return schema
-  const ox = a0.x1, oy = a0.y1
+  const ox = a0 ? a0.x1 : 50, oy = a0 ? a0.y1 : 50
   const sx = x => ox + (x - ox) * k, sy = y => oy + (y - oy) * k
   return {
     ...schema,

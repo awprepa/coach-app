@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabase'
+import { toutesLesLignes } from '../utils/toutesLesLignes'
+import { sansAccent } from '../utils/texte'
 import { findMuscles, MUSCLES } from '../data/muscleData'
 
 // ── Choisir un exercice dans la bibliothèque ─────────────────────────────────
@@ -18,6 +20,7 @@ const ZONES = [
 // Muscles d'un exercice : JSON { p, s } rangé dans description par la page
 // Bibliothèque ; à défaut, déduits du nom.
 function musclesDe(ex) {
+  if (ex.muscles_primaires?.length) return { p: ex.muscles_primaires, s: ex.muscles_secondaires || [] }
   if (ex.description) {
     try {
       const p = JSON.parse(ex.description)
@@ -30,6 +33,7 @@ function musclesDe(ex) {
 
 export default function ChoixBibliotheque({ onChoisir, onFermer }) {
   const [liste, setListe] = useState(null)
+  const [erreur, setErreur] = useState(false)
   const [terme, setTerme] = useState('')
   const [muscles, setMuscles] = useState([])
   const [cats, setCats] = useState([])
@@ -37,9 +41,11 @@ export default function ChoixBibliotheque({ onChoisir, onFermer }) {
   const [avecSecondaires, setAvecSecondaires] = useState(false)
 
   useEffect(() => {
-    supabase.from('bibliotheque_exercices')
-      .select('id, nom, categorie, image_url, description').order('nom')
-      .then(({ data }) => setListe((data || []).map(ex => ({ ...ex, m: musclesDe(ex) }))))
+    toutesLesLignes(() => supabase.from('bibliotheque_exercices').select('*').order('nom').order('id'))
+      .then(({ data, error }) => {
+        setErreur(!!error)
+        setListe((data || []).map(ex => ({ ...ex, m: musclesDe(ex) })))
+      })
   }, [])
 
   useEffect(() => {
@@ -49,10 +55,10 @@ export default function ChoixBibliotheque({ onChoisir, onFermer }) {
   }, [onFermer])
 
   const touche = (ex, k) => ex.m.p.includes(k) || (avecSecondaires && ex.m.s.includes(k))
-  const t = terme.trim().toLowerCase()
+  const t = sansAccent(terme.trim())
   // Recherche et catégorie d'abord : sert aussi à compter les exercices par muscle
   const base = useMemo(() => (liste || []).filter(ex =>
-    (!t || ex.nom.toLowerCase().includes(t)) &&
+    (!t || sansAccent(ex.nom).includes(t)) &&
     (!cats.length || cats.includes(ex.categorie || SANS_CAT))
   ), [liste, t, cats])
   const dansZone = (ex, titre) => ZONES.find(z => z.titre === titre).muscles.some(k => touche(ex, k))
@@ -157,7 +163,7 @@ export default function ChoixBibliotheque({ onChoisir, onFermer }) {
           <div style={S.items}>
             {liste && resultats.length === 0 ? (
               <p style={S.vide}>
-                {liste.length === 0 ? 'La bibliothèque est vide.'
+                {erreur ? 'La bibliothèque n’a pas pu être chargée. Vérifie ta connexion, puis rouvre cette fenêtre.' : liste.length === 0 ? 'La bibliothèque est vide.'
                   : muscles.length > 1 ? 'Aucun exercice ne travaille tous ces muscles à la fois. Retire un filtre.'
                   : 'Aucun exercice trouvé.'}
               </p>

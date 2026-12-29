@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../../supabase'
+import { prevenir } from '../../components/Dialogue'
+import { pasEnregistre } from '../../utils/ecrire'
 import { isoLocal } from '../../utils/dates'
 import EnTeteClient from '../../components/EnTeteClient'
 
@@ -214,7 +216,7 @@ export default function SeancePonctuelleClient() {
     setSaving(true)
 
     const cid = await resolveClientId()
-    if (!cid) { setSaving(false); alert("Impossible de t'identifier. Reconnecte-toi puis réessaie."); return }
+    if (!cid) { setSaving(false); prevenir("Impossible de t'identifier. Reconnecte-toi puis réessaie."); return }
 
     const { data: ev, error: evErr } = await supabase.from('evenements').insert([{
       client_id: cid,
@@ -224,7 +226,7 @@ export default function SeancePonctuelleClient() {
       source: 'client',  // contrainte evenements_source_check : 'coach' | 'client'
     }]).select().single()
 
-    if (evErr || !ev) { setSaving(false); alert('Erreur lors de la création : ' + (evErr?.message || 'inconnue')); return }
+    if (evErr || !ev) { setSaving(false); pasEnregistre(evErr, "La séance n'a pas été créée."); return }
 
     let ordre = 1
     for (const ex of newExs) {

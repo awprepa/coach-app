@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabase'
+import { confirmer } from '../../components/Dialogue'
+import { ecrire, pasEnregistre } from '../../utils/ecrire'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import ClientBottomNav from '../../components/ClientBottomNav'
 import { PageLoading } from '../../components/Skeleton'
@@ -61,7 +63,7 @@ export default function TestsClient() {
       date: newDate,
       notes: newNotes || null,
     }).select().single()
-    if (error) { alert(error.message); setSaving(false); return }
+    if (error) { pasEnregistre(error, "Le résultat n'a pas été enregistré."); setSaving(false); return }
 
     setResultats(prev => ({
       ...prev,
@@ -73,8 +75,8 @@ export default function TestsClient() {
   }
 
   async function deleteResult(id) {
-    if (!window.confirm('Supprimer ce résultat ?')) return
-    await supabase.from('tests_resultats').delete().eq('id', id)
+    if (!await confirmer('Supprimer ce résultat ?', { action: 'Supprimer', danger: true })) return
+    if (!await ecrire(supabase.from('tests_resultats').delete().eq('id', id), "Le résultat n'a pas été supprimé.")) return
     setResultats(prev => ({
       ...prev,
       [selectedType.id]: prev[selectedType.id].filter(r => r.id !== id),
